@@ -3326,7 +3326,7 @@ dependencies = [
 
 [[package]]
 name = "patina-player"
-version = "0.1.0-rc1"
+version = "0.1.0"
 dependencies = [
  "pp-audio",
  "pp-desktop",
@@ -3577,7 +3577,7 @@ checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
 name = "pp-audio"
-version = "0.1.0-rc1"
+version = "0.1.0"
 dependencies = [
  "cpal",
  "fastrand",
@@ -3598,7 +3598,7 @@ dependencies = [
 
 [[package]]
 name = "pp-desktop"
-version = "0.1.0-rc1"
+version = "0.1.0"
 dependencies = [
  "notify",
  "serde",
@@ -3611,7 +3611,7 @@ dependencies = [
 
 [[package]]
 name = "pp-library"
-version = "0.1.0-rc1"
+version = "0.1.0"
 dependencies = [
  "futures-util",
  "pp-subsonic",
@@ -3633,7 +3633,7 @@ dependencies = [
 
 [[package]]
 name = "pp-styles"
-version = "0.1.0-rc1"
+version = "0.1.0"
 dependencies = [
  "pp-theme",
  "proptest",
@@ -3645,7 +3645,7 @@ dependencies = [
 
 [[package]]
 name = "pp-subsonic"
-version = "0.1.0-rc1"
+version = "0.1.0"
 dependencies = [
  "keyring",
  "md-5",
@@ -3666,7 +3666,7 @@ dependencies = [
 
 [[package]]
 name = "pp-theme"
-version = "0.1.0-rc1"
+version = "0.1.0"
 dependencies = [
  "image",
  "material-colors",

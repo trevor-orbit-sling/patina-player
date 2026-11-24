@@ -1,6 +1,6 @@
 # Maintainer: Patina Player contributors
 pkgname=patina-player
-pkgver=0.1.0_rc1
+pkgver=0.1.0
 pkgrel=1
 pkgdesc='Desktop Subsonic and Navidrome music player'
 arch=('x86_64')
