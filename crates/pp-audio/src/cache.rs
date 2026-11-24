@@ -50,7 +50,7 @@ impl StreamCache {
     pub fn new(directory: impl AsRef<Path>, limit_bytes: u64) -> io::Result<Self> {
         let inner = Disk::open(directory.as_ref(), limit_bytes)?;
         let client = Client::builder()
-            .tls_backend_native()
+            .use_rustls_tls()
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(10))
             .redirect(redirect::Policy::none())

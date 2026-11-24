@@ -23,7 +23,11 @@ multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 allow = []
-deny = []
+deny = [
+  { name = "openssl", reason = "Use rustls; no C TLS stack" },
+  { name = "openssl-sys", reason = "Use rustls; no C TLS stack" },
+  { name = "native-tls", reason = "Use rustls; no C TLS stack" },
+]
 
 [sources]
 unknown-registry = "deny"
