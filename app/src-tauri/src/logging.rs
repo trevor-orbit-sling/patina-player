@@ -59,6 +59,9 @@ struct Output;
 impl Write for Output {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let original_len = buf.len();
+        let clean = pp_subsonic::redact_text(&String::from_utf8_lossy(buf));
+        let buf = clean.as_bytes();
         let _ = io::stderr().write_all(buf);
         if let Some(dir) = directory() {
             let path = dir.join("patina.log");
@@ -75,7 +78,7 @@ impl Write for Output {
                 let _ = file.write_all(buf);
             }
         }
-        Ok(buf.len())
+        Ok(original_len)
     }
     fn flush(&mut self) -> io::Result<()> {
         io::stderr().flush()

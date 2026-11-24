@@ -1,14 +1,23 @@
 import { invoke } from '@tauri-apps/api/core';
 
+function describe(value: unknown): string {
+  if (value instanceof Error) return value.stack || value.message;
+  if (typeof value === 'string') return value;
+  try { return JSON.stringify(value) ?? String(value); }
+  catch { return String(value); }
+}
+
+function forward(level: 'warn' | 'error', args: unknown[]) {
+  void invoke('frontend_log', { level, message: args.map(describe).join(' ') }).catch(() => {});
+}
+
 if (typeof window !== 'undefined') {
   for (const level of ['warn', 'error'] as const) {
     const original = console[level].bind(console);
     console[level] = (...args: unknown[]) => {
       original(...args);
-      void invoke('frontend_log', { level }).catch(() => {});
+      forward(level, args);
     };
   }
-  window.addEventListener('unhandledrejection', () => {
-    void invoke('frontend_log', { level: 'error' }).catch(() => {});
-  });
+  window.addEventListener('unhandledrejection', (event) => forward('error', [event.reason]));
 }

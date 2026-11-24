@@ -124,19 +124,21 @@ pub async fn debug_bundle_export(app: AppHandle, path: String) -> Result<(), Str
                 .read_to_end(&mut contents)
                 .map_err(|e| e.to_string())?;
             zip.start_file(name, options).map_err(|e| e.to_string())?;
-            zip.write_all(&contents).map_err(|e| e.to_string())?;
+            let clean = pp_subsonic::redact_text(&String::from_utf8_lossy(&contents));
+            zip.write_all(clean.as_bytes()).map_err(|e| e.to_string())?;
         }
     }
     zip.finish().map_err(|e| e.to_string())?;
     Ok(())
 }
 
-// Web content may contain credentials or private library data. Record the event category only.
 #[tauri::command]
-pub fn frontend_log(level: String) {
+pub fn frontend_log(level: String, message: String) {
+    let clean = pp_subsonic::redact_text(&message);
+    let clean: String = clean.chars().take(8192).collect();
     if level == "warn" {
-        tracing::warn!("webview console warning");
+        tracing::warn!(message = %clean, "webview console warning");
     } else {
-        tracing::error!("webview console error or unhandled rejection");
+        tracing::error!(message = %clean, "webview console error or unhandled rejection");
     }
 }
