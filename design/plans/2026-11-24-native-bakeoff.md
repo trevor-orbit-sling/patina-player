@@ -79,7 +79,7 @@ number; numbers only count at load < 8.
 | Idle PSS (MiB) | 391 stable / 464 peak; load 3.54 | | | |
 | Fling PSS / CPU | 390 MiB stable / 0.98% mean; load 3.50 | | | |
 | Now Playing + spectrum PSS / CPU | No eligible active-spectrum sample; paused pass 489 MiB / 0.36%, load 5.84 | | | |
-| 50 cycles growth | −39 MiB peak PSS (499 → 460); load 6.71 / 5.28 | | | |
+| 50 cycles growth | No eligible stripped result; earlier unstripped pass −39 MiB (load 6.71 / 5.28), verified stripped pass load 17.23 | | | |
 | Cold start to first frame | 3.29 s to WebDriver visible-state acknowledgement; load 3.27 | | | |
 | Frames on time (fling / spectrum) | Fling rAF: 100% at 62.3 Hz, p95 17 ms; load 3.50. Present timestamps unavailable. | | | |
 | Binary size | 25.2 MiB stripped (`strip --strip-all`); static file size, load N/A | | | |
@@ -95,8 +95,9 @@ number; numbers only count at load < 8.
 ### Tauri measurement notes
 
 - The valid idle and fling figures above are stable medians of the last five 1-second samples from
-  the stripped release binary. The first eligible 50-cycle pass did not assert each state; a later
-  pass verified Jump and Now Playing open and close, but its cycle samples exceeded the load limit.
+  the stripped release binary. The first eligible 50-cycle pass used an unstripped binary and did
+  not assert each state; a later stripped pass verified Jump and Now Playing open and close, but its
+  cycle samples exceeded the load limit.
 - Active spectrum playback was confirmed visually and produced 49.6 received/drawn frames per
   second over 121.8 seconds, but that run's maximum system load was 17.36, so the rate and its PSS / CPU
   are excluded from the scorecard. The eligible paused reference is labeled separately above.
