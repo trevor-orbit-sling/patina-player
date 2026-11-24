@@ -8,7 +8,11 @@ export type Palette =
 export type SpecVersion = '2021' | '2025';
 export type ContrastLevel = 'very-low' | 'low' | 'default' | 'high' | 'very-high';
 export type NowPlayingSource = 'disabled' | 'material' | 'theme-mode' | 'dominant' | 'vibrant';
-export type FontChoice = 'system' | 'noto' | 'mono';
+export type FontChoice =
+  | 'system' | 'inter' | 'roboto-flex' | 'open-sans' | 'lato' | 'montserrat' | 'poppins'
+  | 'source-sans-3' | 'noto' | 'noto-sans' | 'ibm-plex-sans' | 'manrope' | 'dm-sans' | 'work-sans'
+  | 'nunito' | 'figtree' | 'outfit' | 'plus-jakarta-sans' | 'lexend' | 'lora' | 'merriweather'
+  | 'jetbrains-mono' | 'mono';
 
 export interface ThemeSettings {
   mode: ThemeMode;
