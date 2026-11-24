@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { LibraryPages, type View } from '$lib/spike-list/pages.svelte';
-  import { measure, nextFrame, type Saved } from '$lib/spike-list/timing';
+  import { calibrate, measure, nextFrame, type Saved } from '$lib/spike-list/timing';
   import '$lib/spike-list/tokens.css';
 
   let view = $state<View>('list');
@@ -12,6 +12,8 @@
   let width = $state(0);
   let top = $state(0);
   let selected = $state(0);
+  let idle: number[] | undefined;
+  let calibrating = $state(false);
   let running = $state(false);
   let saved = $state.raw<Saved>();
   let failure = $state('');
@@ -121,18 +123,24 @@
       const start = viewport.scrollTop;
       const setup = { view, columns, rowHeight, totalItems: library.total,
         viewportWidth: width, viewportHeight: height };
+      if (!idle) {
+        calibrating = true;
+        idle = await calibrate(lifetime.signal);
+        calibrating = false;
+      }
       const fetched = library.fetched;
       saved = await measure(setup, start, Math.min(48 * height, maxPx - start), move,
         () => {
           if (height !== setup.viewportHeight || width !== setup.viewportWidth)
             throw new Error('Window resized. Run the measurement again.');
           return probe();
-        }, () => library.fetched - fetched, lifetime.signal);
+        }, () => library.fetched - fetched, lifetime.signal, idle);
       selected = Math.floor(top / rowHeight) * columns;
     } catch (error) {
       failure = String(error);
     } finally {
       running = false;
+      calibrating = false;
     }
   }
 </script>
@@ -204,13 +212,13 @@
       {:else if failure}
         <strong>Measurement interrupted</strong><span>{failure}</span>
       {:else if running}
-        <strong>Measuring {grid ? 'album grid' : 'track list'}…</strong><span>10-second scroll</span>
+        <strong>{calibrating ? 'Measuring idle cadence…' : 'Measuring scroll…'}</strong><span>10 seconds</span>
       {:else if saved}
-        <strong>p95 {saved.summary.p95Ms.toFixed(2)} ms</strong>
-        <span>p50 {saved.summary.p50Ms.toFixed(2)} · p99 {saved.summary.p99Ms.toFixed(2)} ms · {saved.summary.droppedFramesAt60hz} dropped at 60 Hz</span>
+        <strong>{saved.summary.passed ? 'Pass' : 'Fail'} · {saved.summary.onTimePercent.toFixed(2)}% on time</strong>
+        <span>{saved.summary.lateFrames}/{saved.summary.frames} late · {saved.summary.rateHz.toFixed(1)} Hz · p50/p95/p99 {saved.summary.p50Ms}/{saved.summary.p95Ms}/{saved.summary.p99Ms} ms</span>
         <small title={saved.path}>{saved.path}</small>
       {:else}
-        <strong>Scroll benchmark</strong><span>10 seconds · 16.7 ms frame budget</span>
+        <strong>Scroll benchmark</strong><span>10-second scroll · 99% on-time target</span>
       {/if}
     </div>
     <button class="run" disabled={running || !library.total} onclick={benchmark}>Run benchmark</button>

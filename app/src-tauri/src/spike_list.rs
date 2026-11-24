@@ -93,6 +93,7 @@ pub(crate) struct Sample {
     view: View,
     elapsed_ms: f64,
     frame_deltas_ms: Vec<f64>,
+    idle_deltas_ms: Vec<f64>,
     viewport_width: u32,
     viewport_height: u32,
     device_pixel_ratio: f64,
@@ -115,20 +116,29 @@ pub(crate) struct Summary {
     p95_ms: f64,
     p99_ms: f64,
     dropped_frames_at_60hz: u32,
-    over_budget_frames: usize,
+    idle_interval_ms: f64,
+    late_above_ms: f64,
+    late_frames: usize,
+    on_time_percent: f64,
+    rate_hz: f64,
+    passed: bool,
     frames: usize,
 }
 
-fn summarize(deltas: &[f64]) -> Result<Summary, String> {
-    if deltas.is_empty()
-        || deltas.len() > 10_000
-        || deltas.iter().any(|d| !d.is_finite() || *d <= 0.)
-    {
+fn valid_intervals(deltas: &[f64]) -> bool {
+    !deltas.is_empty() && deltas.len() <= 10_000 && deltas.iter().all(|d| d.is_finite() && *d > 0.)
+}
+
+fn summarize(deltas: &[f64], idle: &[f64], missing: u32) -> Result<Summary, String> {
+    if !valid_intervals(deltas) || !valid_intervals(idle) {
         return Err("Invalid frame intervals".into());
     }
     let mut sorted = deltas.to_vec();
     sorted.sort_unstable_by(f64::total_cmp);
     let percentile = |p: usize| sorted[(sorted.len() * p).div_ceil(100) - 1];
+    let idle_interval_ms = idle.iter().sum::<f64>() / idle.len() as f64;
+    let late_above_ms = 1.5 * idle_interval_ms;
+    let late_frames = deltas.iter().filter(|d| **d > late_above_ms).count();
     Ok(Summary {
         p50_ms: percentile(50),
         p95_ms: percentile(95),
@@ -137,7 +147,12 @@ fn summarize(deltas: &[f64]) -> Result<Summary, String> {
             .iter()
             .map(|d| ((d / (1000. / 60.)).round() as u32).saturating_sub(1))
             .sum(),
-        over_budget_frames: deltas.iter().filter(|d| **d > 16.7).count(),
+        idle_interval_ms,
+        late_above_ms,
+        late_frames,
+        on_time_percent: 100.0 * (deltas.len() - late_frames) as f64 / deltas.len() as f64,
+        rate_hz: 1000.0 * deltas.len() as f64 / deltas.iter().sum::<f64>(),
+        passed: late_frames * 100 <= deltas.len() && missing == 0,
         frames: deltas.len(),
     })
 }
@@ -153,7 +168,11 @@ pub(crate) async fn spike_list_save(
     app: tauri::AppHandle,
     sample: Sample,
 ) -> Result<Saved, String> {
-    let summary = summarize(&sample.frame_deltas_ms)?;
+    let summary = summarize(
+        &sample.frame_deltas_ms,
+        &sample.idle_deltas_ms,
+        sample.frames_missing_visible_data,
+    )?;
     let dir = app
         .path()
         .app_data_dir()
@@ -169,7 +188,7 @@ pub(crate) async fn spike_list_save(
         View::Grid => "grid",
     };
     let path = dir.join(format!("{view}-{stamp}.json"));
-    let report = serde_json::json!({ "schemaVersion": 1, "sample": sample, "summary": summary });
+    let report = serde_json::json!({ "schemaVersion": 2, "sample": sample, "summary": summary });
     let file = File::create_new(&path).map_err(|e| e.to_string())?;
     let mut writer = BufWriter::new(file);
     serde_json::to_writer_pretty(&mut writer, &report).map_err(|e| e.to_string())?;
@@ -200,11 +219,27 @@ mod tests {
     }
 
     #[test]
+    fn exact_threshold_and_one_percent_are_inclusive() {
+        let mut deltas = vec![25.; 100];
+        deltas[0] = 26.;
+        let idle = [16., 17., 17.];
+        let s = summarize(&deltas, &idle, 0).unwrap();
+        assert_eq!(
+            (s.late_above_ms, s.late_frames, s.on_time_percent),
+            (25., 1, 99.)
+        );
+        assert!(s.passed);
+        assert!(!summarize(&deltas, &idle, 1).unwrap().passed);
+        deltas[1] = 26.;
+        assert!(!summarize(&deltas, &idle, 0).unwrap().passed);
+    }
+
+    #[test]
     fn statistics_use_nearest_rank_and_count_missed_sixtieths() {
         let mut deltas = vec![16.; 95];
         deltas.extend([33., 33., 33., 50., 50.]);
-        let s = summarize(&deltas).unwrap();
+        let s = summarize(&deltas, &[16., 17., 17.], 0).unwrap();
         assert_eq!((s.p50_ms, s.p95_ms, s.p99_ms), (16., 16., 50.));
-        assert_eq!((s.over_budget_frames, s.dropped_frames_at_60hz), (5, 7));
+        assert_eq!((s.late_frames, s.dropped_frames_at_60hz), (5, 7));
     }
 }
