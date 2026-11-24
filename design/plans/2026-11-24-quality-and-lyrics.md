@@ -135,6 +135,33 @@ true for panels; record this as a §9 decision.
 - Loading: three skeleton lines. Error: "Couldn't load lyrics" + Retry.
 - Auto-scroll is motion that runs on its own: the pause behaviour above satisfies S4.6.11.
 
+## 4. Live spectrum in Now Playing (added 2026-11-24)
+
+Trevor: "use the big Now Playing space more efficiently: a frequency bouncing thing at the bottom,
+on the level of the album art."
+
+Layout (landscape Now Playing, no lyrics): a spectrum band along the bottom of the info column,
+its baseline aligned with the bottom edge of the cover, height 25-30% of the cover, full column
+width. In Split lyrics it sits under the shrunk cover's row; in Immersive it is hidden (lyrics own
+the space). Bars rounded to radius xs, 2-3 px gap, coloured from `--md-sys-color-primary` with
+quieter bands toward `--md-sys-color-primary-container`; no gradient text, no glow (DESIGN.md §7).
+
+Data: real-time, post-DSP output (what you hear, after EQ and ReplayGain), not the file.
+48-64 log-spaced bands, 30-4 kHz… 16 kHz, dB scale with -60 dB floor, fast attack (~15 ms) and
+slower release (~200 ms) so it reads as music, not noise. 60 updates/s while visible; zero work
+when Now Playing is closed, the window is hidden or minimised, or playback is paused (bars fall to
+the floor and stop).
+
+Motion and access: this is decorative motion that runs on its own, so it needs a pause control
+(S4.6.11): a small toggle in the Now Playing "more" menu and Settings > Appearance ("Spectrum:
+On / Off", default On). Under reduced motion it is off by default (S4.6.10) and the toggle says
+why. `aria-hidden` (the waveform is the accessible progress control). Draw on one `<canvas>`
+(no per-bar DOM), at device pixel ratio, sized by ResizeObserver; budget under 1 ms per frame.
+
+Proof: captured frames at a sine sweep show the peak moving through bands in order; CPU of app +
+WebKit with spectrum on vs off (load < 8); no frames drawn while hidden/paused (counter);
+screenshots in light, dark and black with two covers; reduced-motion run.
+
 ## Worst case (S5.2)
 
 Lines of 200+ characters wrap, never truncate; CJK and RTL lines; 400-line lyrics; lyrics with
