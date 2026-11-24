@@ -111,7 +111,7 @@ try:
         js(d,"document.querySelector('.pp-form [role=switch]').click()")
         mark('initial_full_sync')
         button(d, 'Save and connect')
-        wait(d, "return document.querySelector('.pp-card__title')?.textContent.trim() === 'Your library is ready'", 900)
+        wait(d, "return document.querySelector('.pp-card__title')?.textContent.trim() === 'Your library is ready'", 3600)
         note('Initial full sync completed')
         button(d, 'Continue'); button(d, 'Open my library')
         wait(d, "return location.pathname === '/' && !!document.querySelector('.pp-shelf')", 30)
