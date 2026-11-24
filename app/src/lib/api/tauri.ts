@@ -232,6 +232,17 @@ export function createTauriApi(): TauriApi {
       get: <T>(key: string) => invoke<T | null>('settings_get', { key }),
       set: (key, value) => invoke('settings_set', { key, value }),
     },
+    prefs: {
+      get: () => invoke('prefs_get'),
+      set: (document) => invoke('prefs_set', { document }),
+      cacheUsage: () => invoke('cache_usage'),
+      clearCache: () => invoke('cache_clear'),
+      notifications: async () => (await invoke<{ notifications: boolean }>('desktop_preferences')).notifications,
+      setNotifications: (enabled) => invoke('desktop_set_notifications', { enabled }),
+      outputDevices: () => invoke('player_output_devices'),
+      setOutputDevice: (deviceId) => invoke('player_set_output_device', { deviceId }),
+      restoreQueue: (trackIds, index, positionSecs) => invoke('player_restore', { trackIds, index, positionSecs }),
+    },
     desktop: {
       preferences: () => invoke('desktop_preferences'),
       setNotifications: (enabled) => invoke('desktop_set_notifications', { enabled }),

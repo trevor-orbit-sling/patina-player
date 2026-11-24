@@ -12,7 +12,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::{oneshot, watch};
 
 const BUFFER_FRAMES: usize = 8192;
-const AUDIO_CACHE_BYTES: u64 = 1024 * 1024 * 1024;
 
 #[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -128,6 +127,10 @@ pub enum Intent {
     Clear,
     Output(DeviceSelection),
     Favourite(String, bool),
+    /// ReplayGain mode, preamp and the fallback for untagged audio (Settings > Playback).
+    Gain(pp_audio::ReplayGainSettings),
+    /// Put last session's queue back, paused, at a row and a position (Settings > General).
+    Restore(Vec<Prepared>, usize, f64),
 }
 
 enum Request {
@@ -223,12 +226,15 @@ fn stopped() -> Failure {
 
 pub struct AudioCache {
     directory: PathBuf,
+    limit: u64,
     cache: tokio::sync::OnceCell<StreamCache>,
 }
 
 impl AudioCache {
-    pub fn new(directory: PathBuf) -> Self {
+    /// `limit_mb` comes from Settings > General.
+    pub fn new(directory: PathBuf, limit_mb: u32) -> Self {
         Self {
+            limit: u64::from(limit_mb) * 1024 * 1024,
             directory: directory.join("audio"),
             cache: tokio::sync::OnceCell::new(),
         }
@@ -238,8 +244,9 @@ impl AudioCache {
         self.cache
             .get_or_try_init(|| {
                 let dir = self.directory.clone();
+                let limit = self.limit;
                 blocking(move || {
-                    StreamCache::new(dir, AUDIO_CACHE_BYTES)
+                    StreamCache::new(dir, limit)
                         .map_err(|_| Failure::new("audio-cache", "Could not open the audio cache."))
                 })
             })
@@ -345,6 +352,7 @@ struct Playback {
     seek_revision: u64,
     dirty: bool,
     stopped: bool,
+    gain: pp_audio::ReplayGainSettings,
 }
 
 impl Playback {
@@ -355,6 +363,7 @@ impl Playback {
             engine.audio.set_volume(self.view.volume);
             engine.audio.set_muted(self.view.muted);
             engine.audio.set_repeat(self.view.repeat.into());
+            engine.audio.set_replay_gain(self.gain);
             self.engine = Some(engine);
         }
         Ok(self.engine.as_mut().expect("opened engine"))
@@ -523,6 +532,27 @@ impl Playback {
                 self.unshuffled = None;
                 self.stopped = false;
             }
+            Gain(settings) => {
+                self.gain = settings;
+                if let Some(engine) = &mut self.engine {
+                    engine.audio.set_replay_gain(settings);
+                }
+            }
+            Restore(tracks, index, position) => {
+                if tracks.is_empty() || index >= tracks.len() {
+                    return Ok(());
+                }
+                let entries = self.entries(tracks);
+                let engine = self.engine()?;
+                engine.audio.set_shuffle(pp_audio::Shuffle::Off);
+                engine.restart(entries, index, true);
+                self.unshuffled = None;
+                self.stopped = false;
+                self.pump();
+                if position > 0.0 {
+                    self.seek(position)?;
+                }
+            }
             Output(selection) => {
                 if let Some(engine) = &mut self.engine {
                     engine
@@ -535,6 +565,7 @@ impl Playback {
                     engine.audio.set_volume(self.view.volume);
                     engine.audio.set_muted(self.view.muted);
                     engine.audio.set_repeat(self.view.repeat.into());
+                    engine.audio.set_replay_gain(self.gain);
                     self.engine = Some(engine);
                 }
             }
@@ -836,18 +867,34 @@ async fn prepare(app: &AppHandle, track_ids: Vec<String>) -> Result<Vec<Prepared
     .await?;
     let state = app.state::<AudioCache>();
     let cache = state.get().await?;
+    // Settings > Playback: this server's transcoding choice. None means the original file.
+    let transcode = app.state::<crate::prefs::Prefs>().transcode(&id);
     Ok(tracks
         .into_iter()
         .map(|(track, raw)| {
             let mut audio = pp_audio::QueueItem::new(
                 cache.source(StreamRequest {
-                    url: client
-                        .stream_url(&track.id, None, Some("raw"))
-                        .as_url()
-                        .clone(),
+                    url: match &transcode {
+                        Some((format, rate)) => client.stream_url(&track.id, *rate, Some(format)),
+                        None => client.stream_url(&track.id, None, Some("raw")),
+                    }
+                    .as_url()
+                    .clone(),
                     headers: Default::default(),
-                    cache_key: format!("{id}/{}:{:?}:{:?}:raw", track.id, raw.size, raw.created),
-                    extension: raw.suffix,
+                    cache_key: match &transcode {
+                        Some((format, rate)) => format!(
+                            "{id}/{}:{:?}:{:?}:{format}:{}",
+                            track.id,
+                            raw.size,
+                            raw.created,
+                            rate.unwrap_or(0)
+                        ),
+                        None => format!("{id}/{}:{:?}:{:?}:raw", track.id, raw.size, raw.created),
+                    },
+                    extension: match &transcode {
+                        Some((format, _)) => Some(format.clone()),
+                        None => raw.suffix,
+                    },
                 }),
             );
             audio.artist = Some(track.artist_id.clone());
@@ -865,6 +912,47 @@ async fn prepare(app: &AppHandle, track_ids: Vec<String>) -> Result<Vec<Prepared
             Prepared { audio, track }
         })
         .collect())
+}
+
+/// Put a saved queue back without starting playback. Tracks that have left the library are skipped.
+#[tauri::command]
+pub async fn player_restore(
+    app: AppHandle,
+    track_ids: Vec<String>,
+    index: usize,
+    position_secs: f64,
+) -> Result<(), Failure> {
+    let accounts = app.state::<Accounts>();
+    let _ops = accounts.operations.lock().await;
+    if track_ids.len() > 5_000 || !position_secs.is_finite() {
+        return Err(Failure::new(
+            "queue",
+            "That saved queue cannot be restored.",
+        ));
+    }
+    let wanted = track_ids.get(index).cloned();
+    let entries = prepare(&app, track_ids).await?;
+    let index = wanted
+        .and_then(|id| entries.iter().position(|entry| entry.track.id == id))
+        .unwrap_or(0);
+    app.state::<Control>()
+        .request(Intent::Restore(entries, index, position_secs.max(0.0)))
+        .await
+}
+
+impl AudioCache {
+    /// Bytes on disk and the limit, without opening the cache if nothing has used it yet.
+    pub async fn usage(&self) -> Result<u64, Failure> {
+        Ok(self.get().await?.stored_bytes())
+    }
+
+    /// Change the limit. The cache trims its own oldest range files to fit; nothing else is touched.
+    pub async fn set_limit(&self, bytes: u64) -> Result<(), Failure> {
+        self.get()
+            .await?
+            .set_limit(bytes)
+            .map_err(|_| Failure::new("audio-cache", "Could not resize the audio cache."))
+    }
 }
 
 #[tauri::command]

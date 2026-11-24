@@ -4,12 +4,14 @@
   import Icon from '$lib/components/Icon.svelte';
   import ServerSettings from '$lib/signin/ServerSettings.svelte';
   import Appearance from '$lib/settings/Appearance.svelte';
+  import General from '$lib/settings/General.svelte';
+  import Playback from '$lib/settings/Playback.svelte';
 
-  /* Server and Appearance are built. The other sections belong to other roadmap items and say so. */
+  /* General, Server, Playback and Appearance are built. The other sections belong to other roadmap items and say so. */
   const tabs = [
-    { id: 'general', label: 'General', arrives: 'Start-up and language options arrive with desktop integration (roadmap 1.8).' },
+    { id: 'general', label: 'General', arrives: '' },
     { id: 'server', label: 'Server', arrives: '' },
-    { id: 'playback', label: 'Playback', arrives: 'Output, gapless and ReplayGain options arrive with the playback engine (roadmap 1.5).' },
+    { id: 'playback', label: 'Playback', arrives: '' },
     { id: 'appearance', label: 'Appearance', arrives: '' },
     { id: 'now-playing', label: 'Now Playing', arrives: 'Layout options for the Now Playing view arrive with its editor (roadmap 2.3).' },
     { id: 'shortcuts', label: 'Shortcuts', arrives: 'The shortcut list arrives with desktop integration (roadmap 1.8).' },
@@ -46,6 +48,10 @@
       <Appearance />
     {:else if active === 'server'}
       <ServerSettings />
+    {:else if active === 'general'}
+      <General />
+    {:else if active === 'playback'}
+      <Playback />
     {:else}
       <div class="pp-empty"><Icon name="settings" /><p class="pp-empty__title">{current.label} settings are not built yet</p><p>{current.arrives}</p></div>
     {/if}

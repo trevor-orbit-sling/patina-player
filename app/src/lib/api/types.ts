@@ -409,4 +409,63 @@ export interface Api {
   /** Added for 1.1 and 1.3. */
   server: ServerApi;
   settings: SettingsApi;
+  /** Added for Settings > General and Playback. */
+  prefs: PrefsApi;
+}
+
+/* ---------- App preferences (Settings > General, Settings > Playback) ---------- */
+
+export type ReplayGainMode = 'off' | 'track' | 'album' | 'auto';
+
+/** How one server's audio is fetched. No entry for a server means the original file. */
+export interface Transcode {
+  /** `null` is the original file. */
+  format: 'opus' | 'mp3' | 'aac' | 'flac' | null;
+  /** kbit/s, or `null` to let the server choose. Ignored without a format. */
+  maxBitRate: number | null;
+}
+
+export interface AppPrefs {
+  /** Put the last queue back, paused where it stopped, on start-up. */
+  restoreQueue: boolean;
+  /** Closing the window while music plays hides it instead of quitting. */
+  closeToBackground: boolean;
+  /** Megabytes of audio kept on disk. The backend clamps it to 64 to 65,536. */
+  audioCacheMb: number;
+  gainMode: ReplayGainMode;
+  /** dB, -15 to 15. */
+  gainPreampDb: number;
+  /** dB applied to tracks with no ReplayGain tags, -15 to 15. */
+  gainFallbackDb: number;
+  gainPreventClipping: boolean;
+  /** By server id. */
+  transcode: Record<Id, Transcode>;
+}
+
+export interface CacheUsage {
+  coverFiles: number;
+  coverBytes: number;
+  audioBytes: number;
+  audioLimitBytes: number;
+}
+
+export interface OutputDevice {
+  /** `null` is the system default. */
+  id: Id | null;
+  name: string;
+}
+
+export interface PrefsApi {
+  get(): Promise<AppPrefs>;
+  /** Saves and applies. Answers with what was stored, which may be clamped. */
+  set(prefs: AppPrefs): Promise<AppPrefs>;
+  cacheUsage(): Promise<CacheUsage>;
+  /** Empties the cover and audio caches: only files the app itself wrote. */
+  clearCache(): Promise<CacheUsage>;
+  notifications(): Promise<boolean>;
+  setNotifications(enabled: boolean): Promise<void>;
+  outputDevices(): Promise<OutputDevice[]>;
+  setOutputDevice(deviceId: Id | null): Promise<void>;
+  /** Put a saved queue back without starting playback. Tracks no longer in the library are skipped. */
+  restoreQueue(trackIds: Id[], index: number, positionSecs: number): Promise<void>;
 }

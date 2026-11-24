@@ -2,7 +2,7 @@
  * Mock backend: a generated 100,000-track library (./library.ts) and a player that only keeps time.
  * It stands in for pp-library and pp-audio until their Tauri commands exist. No network.
  */
-import type { Api, Id, LibraryApi, PlayerApi, PlayerState, QueueItem, RepeatMode, Track, Waveform } from '../types';
+import type { Api, AppPrefs, Id, LibraryApi, PlayerApi, PlayerState, PrefsApi, QueueItem, RepeatMode, Track, Waveform } from '../types';
 import { covers } from './covers';
 import { START_QUEUE, lib, queries, search, shelves, trackAt } from './library';
 import { scenario } from './scenario';
@@ -206,5 +206,28 @@ export function createMockApi(): Api {
   /* The real library has its search index on disk. The mock builds its own shortly after start-up,
      so the first keystroke in Jump is not the one that pays for it. */
   if (typeof window !== 'undefined') setTimeout(() => search('warm up'), 400);
-  return { library, player: createPlayer(), covers, server, settings };
+  const player = createPlayer();
+  /* Preferences in the mock live for the session and change nothing: there is no audio to change. */
+  let prefs: AppPrefs = {
+    restoreQueue: false, closeToBackground: false, audioCacheMb: 1024, gainMode: 'off', gainPreampDb: 0, gainFallbackDb: 0,
+    gainPreventClipping: true, transcode: {},
+  };
+  let notifications = true;
+  let usage = { coverFiles: 412, coverBytes: 38_400_000, audioBytes: 512_000_000, audioLimitBytes: 1024 * 1024 * 1024 };
+  const prefsApi: PrefsApi = {
+    get: async () => prefs,
+    set: async (next) => {
+      prefs = { ...next, audioCacheMb: Math.min(65_536, Math.max(64, Math.round(next.audioCacheMb))) };
+      usage = { ...usage, audioLimitBytes: prefs.audioCacheMb * 1024 * 1024, audioBytes: Math.min(usage.audioBytes, prefs.audioCacheMb * 1024 * 1024) };
+      return prefs;
+    },
+    cacheUsage: async () => usage,
+    clearCache: async () => (usage = { ...usage, coverFiles: 0, coverBytes: 0, audioBytes: 0 }),
+    notifications: async () => notifications,
+    setNotifications: async (enabled) => { notifications = enabled; },
+    outputDevices: async () => [{ id: null, name: 'System default' }, { id: 'mock-usb', name: 'Scarlett 2i2 USB (sample)' }],
+    setOutputDevice: async () => {},
+    restoreQueue: async (trackIds, index) => { await player.playNow(trackIds, index); await player.pause(); },
+  };
+  return { library, player, covers, server, settings, prefs: prefsApi };
 }

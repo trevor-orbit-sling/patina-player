@@ -34,6 +34,47 @@ impl Cache {
     }
 }
 
+impl Cache {
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+}
+
+/// A cached cover is a regular file, directly in the cover folder, named by 64 lowercase hex digits.
+/// Anything else in there was not put there by this cache and is never counted or deleted.
+fn ours(entry: &fs::DirEntry) -> Option<u64> {
+    let name = entry.file_name();
+    let name = name.to_str()?;
+    if name.len() != 64 || !name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+    // `DirEntry::metadata` does not follow symlinks, so a link is not mistaken for a file.
+    let meta = entry.metadata().ok()?;
+    meta.is_file().then_some(meta.len())
+}
+
+pub fn usage(dir: &Path) -> (u64, u64) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| ours(&entry))
+        .fold((0, 0), |(files, bytes), size| (files + 1, bytes + size))
+}
+
+/// Deletes cached covers one named file at a time. Never recursive, never a folder.
+pub fn clear(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if ours(&entry).is_some() {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn mime(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0x89, b'P', b'N', b'G', 13, 10, 26, 10, ..] => Some("image/png"),

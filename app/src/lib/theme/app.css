@@ -724,6 +724,12 @@
   @media (prefers-reduced-motion: reduce) { .pp-progress.is-waiting .pp-progress__fill { animation: none; inline-size: 100%; opacity: 0.5; } }
   .pp-inline-icon { display: inline-block; vertical-align: -3px; margin-inline-end: 6px; }
   .pp-sync-now { margin-inline-start: var(--pp-space-3); min-block-size: 24px; font-size: var(--pp-text-s); }
+  .pp-set-row > .pp-select, .pp-set-row .pp-cluster .pp-select { max-inline-size: min(280px, 40cqi); text-overflow: ellipsis; }
+  .pp-set-row--switch { align-items: start; }
+  .pp-set-row--switch .pp-switch { margin-block-start: 2px; }
+  .pp-set-group__msg { padding: 0 var(--pp-space-4) var(--pp-space-3) calc(var(--pp-space-4) + 20px + var(--pp-space-3)); }
+  .pp-db { min-inline-size: 7ch; text-align: end; }
+  .pp-slider:disabled { opacity: 0.45; }
   .pp-write-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--pp-space-1) var(--pp-space-3); align-items: start; padding-block: var(--pp-space-2); }
   .pp-write-row .pp-switch { margin-block-start: 2px; }
   .pp-server-row__section { grid-column: 2 / -1; margin-block-start: var(--pp-space-3); display: grid; gap: var(--pp-space-1); }
