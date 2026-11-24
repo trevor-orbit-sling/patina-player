@@ -23,7 +23,8 @@
 
   /* Scrolling over the volume controls changes the volume (roadmap 1.6). */
   function volumeWheel(event: WheelEvent) {
-    if (!ps || !event.deltaY) return;
+    if (!ps || !event.deltaY || !(event.target instanceof Element)
+      || !event.target.closest('.pp-slider, [aria-label="Mute"], [aria-label="Unmute"]')) return;
     event.preventDefault();
     void api.player.setVolume(Math.min(1, Math.max(0, (ps.muted ? 0 : ps.volume) + (event.deltaY < 0 ? 0.05 : -0.05))));
   }

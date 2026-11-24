@@ -13,6 +13,7 @@
   let reload = $state(0);
   let scroll = $state<HTMLDivElement>();
   let following = $state(true);
+  let scrollTarget: number | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const position = $derived(player.positionSecs);
   const offset = $derived((lyrics?.offsetMs ?? 0) + (lyrics?.adjustmentMs ?? 0));
@@ -26,6 +27,7 @@
     loadError = false;
     saveError = false;
     following = true;
+    scrollTarget = null;
     clearTimeout(timer);
     void api.player.lyrics(id).then((data) => {
       if (request.live) lyrics = data;
@@ -60,6 +62,7 @@
       const line = viewport.querySelector<HTMLElement>('[aria-current="true"]');
       if (!line) return;
       viewport.scrollTop = line.offsetTop - (viewport.clientHeight - line.offsetHeight) / 2;
+      scrollTarget = viewport.scrollTop;
     });
   });
 
@@ -115,6 +118,10 @@
     {#if saveError}<p class="status" role="status">Couldn’t save the timing adjustment.</p>{/if}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (the scroll region needs keyboard scrolling) -->
     <div class="lines" bind:this={scroll} tabindex="0" role="region" aria-label="Lyric lines"
+      onscroll={(event) => {
+        if (scrollTarget === event.currentTarget.scrollTop) scrollTarget = null;
+        else pauseFollow();
+      }}
       onwheel={pauseFollow} ontouchmove={pauseFollow}
       onkeydown={(event) => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) pauseFollow(); }}
       onfocusin={(event) => { if ((event.target as HTMLElement).matches(':focus-visible')) pauseFollow(); }}
