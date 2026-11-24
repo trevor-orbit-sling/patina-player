@@ -9,6 +9,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { loadFont } from './fonts';
 import type { ThemePayload, ThemeSettings } from './types';
 
 const ROLE_PREFIX = '--md-sys-color-';
@@ -31,6 +32,7 @@ class Theme {
   /** Set when the last change could not be saved or computed. Plain words, shown on Settings. */
   error = $state('');
   #appliedRev = -1;
+  #fontLoad = 0;
   #reduce: MediaQueryList | null = null;
   #dark: MediaQueryList | null = null;
 
@@ -98,7 +100,12 @@ class Theme {
     root.dataset.ppMode = payload.mode;
     for (const name of roles) root.style.setProperty(name, payload.tokens[name]);
     root.style.setProperty('--pp-shape-scale', String(payload.settings.radius));
-    root.style.setProperty('--pp-font-ui', `var(--pp-font-${payload.settings.font})`);
+    const fontRevision = ++this.#fontLoad;
+    void loadFont(payload.settings.font).then(() => {
+      if (fontRevision === this.#fontLoad) {
+        root.style.setProperty('--pp-font-ui', `var(--pp-font-${payload.settings.font})`);
+      }
+    });
     this.payload = payload;
     return true;
   }

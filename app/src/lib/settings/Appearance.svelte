@@ -51,7 +51,18 @@
     { value: 'dominant', label: 'Dominant colour' }, { value: 'vibrant', label: 'Vibrant colour' },
   ];
   const fonts: { value: FontChoice; label: string }[] = [
-    { value: 'system', label: 'System default' }, { value: 'noto', label: 'Noto Sans' }, { value: 'mono', label: 'Monospace' },
+    { value: 'system', label: 'System default' },
+    { value: 'inter', label: 'Inter' }, { value: 'roboto-flex', label: 'Roboto Flex' },
+    { value: 'open-sans', label: 'Open Sans' }, { value: 'lato', label: 'Lato' },
+    { value: 'montserrat', label: 'Montserrat' }, { value: 'poppins', label: 'Poppins' },
+    { value: 'source-sans-3', label: 'Source Sans 3' }, { value: 'noto-sans', label: 'Noto Sans' },
+    { value: 'ibm-plex-sans', label: 'IBM Plex Sans' }, { value: 'manrope', label: 'Manrope' },
+    { value: 'dm-sans', label: 'DM Sans' }, { value: 'work-sans', label: 'Work Sans' },
+    { value: 'nunito', label: 'Nunito' }, { value: 'figtree', label: 'Figtree' },
+    { value: 'outfit', label: 'Outfit' }, { value: 'plus-jakarta-sans', label: 'Plus Jakarta Sans' },
+    { value: 'lexend', label: 'Lexend' }, { value: 'lora', label: 'Lora' },
+    { value: 'merriweather', label: 'Merriweather' }, { value: 'jetbrains-mono', label: 'JetBrains Mono' },
+    { value: 'mono', label: 'Monospace (system)' },
   ];
   const checkLabels: Record<ContrastCheck['id'], string> = {
     text: 'Text on surface', 'secondary-text': 'Secondary text on panels', 'primary-label': 'Primary button label',
@@ -134,6 +145,7 @@
           <select class="pp-select" aria-label="Font" value={s.font} onchange={(event) => set({ font: event.currentTarget.value as FontChoice })}>
             {#each fonts as font (font.value)}<option value={font.value}>{font.label}</option>{/each}
           </select></div>
+        <p class="font-sample" aria-live="polite" style:font-family="var(--pp-font-{s.font})">Aa Bb Cc · 0123456789 · Now playing</p>
       </section>
     </div>
 
@@ -169,4 +181,5 @@
 <style>
   .error { margin-block-end: var(--pp-space-4); }
   .source { font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); }
+  .font-sample { margin: 0 0 var(--pp-space-4) var(--pp-space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--pp-text-m); font-variant-numeric: tabular-nums; }
 </style>
