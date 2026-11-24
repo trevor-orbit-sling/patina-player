@@ -1,0 +1,19 @@
+{
+  "eventColumns": [
+    "epochMs",
+    "focused",
+    "hidden"
+  ],
+  "events": [
+    [
+      1795493392410,
+      true,
+      false
+    ],
+    [
+      1795493468558,
+      true,
+      false
+    ]
+  ]
+}
