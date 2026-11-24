@@ -77,7 +77,7 @@ export async function measure(setup: Setup, startPx: number, distance: number,
   console.timeStamp('fling-end');
   const endPx = probe().scrollTop;
   return invoke<Saved>('spike_list_save', { sample: {
-    ...setup, startPx, peakPx, endPx, elapsedMs: previous - first, frameDeltasMs, idleDeltasMs,
+    ...setup, startPx, peakPx, endPx, startedAtEpochMs: performance.timeOrigin + first, elapsedMs: previous - first, frameDeltasMs, idleDeltasMs,
     peakMountedItems, framesMissingVisibleData, pagesFetched: pagesFetched(),
     devicePixelRatio, userAgent: navigator.userAgent
   } });

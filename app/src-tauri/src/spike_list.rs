@@ -96,6 +96,7 @@ pub(crate) fn spike_list_page(view: View, offset: u32, limit: u32) -> Page {
 pub(crate) struct Sample {
     view: View,
     elapsed_ms: f64,
+    started_at_epoch_ms: f64,
     frame_deltas_ms: Vec<f64>,
     idle_deltas_ms: Vec<f64>,
     viewport_width: u32,

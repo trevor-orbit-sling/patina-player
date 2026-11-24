@@ -173,14 +173,13 @@
     onkeydown={keydown} onscroll={() => { top = viewport.scrollTop; }}
     onwheel={(e) => { if (running) e.preventDefault(); }}>
     <div class="extent" style:height={rows * rowHeight + 'px'}>
-      <div class="window" class:tiles={grid} bind:this={windowEl}
-        style:transform={grid ? undefined : 'translate3d(0,' + firstRow * rowHeight + 'px,0)'}
+      <div class="window" bind:this={windowEl}
         style:--columns={columns} style:--row={rowHeight + 'px'} style:--cover={cover + 'px'}>
         {#each indexes as index (index)}
           {@const item = library.at(index)}
           <!-- svelte-ignore a11y_click_events_have_key_events (keyboard focus stays on the composite viewport) -->
           <div class:tile={grid} class:palette1={grid && index % 3 === 1} class:palette2={grid && index % 3 === 2}
-            style:top={grid ? Math.floor(index / columns) * rowHeight + 'px' : undefined}
+            style:top={Math.floor(index / columns) * rowHeight + 'px'}
             style:left={grid ? (index % columns) * 100 / columns + '%' : undefined}
             style:--angle={grid ? (27 + (index % 9) * 19) + 'deg' : undefined}
             class:track={!grid} class:table-columns={!grid}
@@ -245,16 +244,14 @@
   .table-head { flex: none; height: 33px; background: var(--panel); color: var(--quiet); font-size: 12px; border-block: 1px solid var(--line); }
   .viewport { contain: strict; overflow: auto; flex: 1; min-height: 0; position: relative; overscroll-behavior: contain; }
   .extent { position: relative; }
-  .window { will-change: transform; position: absolute; inset: 0 0 auto; }
-  .track { height: var(--row); color: var(--quiet); box-sizing: border-box; border-bottom: 1px solid var(--line); }
+  /* Keep retained items at fixed content coordinates as the scroll window slides. */
+  .window { position: absolute; inset: 0 0 auto; }
+  .track { position: absolute; inset-inline: 0; contain: strict; height: var(--row); color: var(--quiet); box-sizing: border-box; border-bottom: 1px solid var(--line); }
   .track, .tile, header { user-select: none; }
   .track > *, .tile > strong, .tile > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .track .title, .tile strong { color: var(--ink); font-weight: 540; }
   .track > :first-child, .track > :last-child, .readout { font-variant-numeric: tabular-nums; }
   .selected { background: var(--selected); box-shadow: inset 3px 0 var(--accent); }
-  /* Retained albums stay at the same content coordinates as the viewport moves.
-     Moving a common tile layer invalidated several screens of gradient covers. */
-  .tiles { will-change: auto; }
   .tile { position: absolute; width: calc(100% / var(--columns)); box-sizing: border-box; height: var(--row); padding: 10px; }
   .tile > * { display: block; }
   .tile small { color: var(--quiet); margin-top: 2px; }
