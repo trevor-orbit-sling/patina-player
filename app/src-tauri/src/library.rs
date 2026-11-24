@@ -847,22 +847,13 @@ pub fn tracks_for_queue(
     conn: &Connection,
     server: &str,
     ids: Vec<String>,
-) -> Result<Vec<(Track, pp_subsonic::Track)>, Failure> {
+) -> Result<Vec<Option<(Track, pp_subsonic::Track)>>, Failure> {
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {} FROM items i WHERE i.server=? AND i.kind='track' AND i.id=?",
         track_cols()
     ))?;
     ids.into_iter()
-        .map(|id| {
-            stmt.query_row(params![server, id], track_row)
-                .optional()?
-                .ok_or_else(|| {
-                    Failure::new(
-                        "track-missing",
-                        "A selected track is no longer in the library.",
-                    )
-                })
-        })
+        .map(|id| Ok(stmt.query_row(params![server, id], track_row).optional()?))
         .collect()
 }
 

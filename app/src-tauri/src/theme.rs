@@ -220,6 +220,8 @@ pub struct ThemePayload {
     pub from_cover: bool,
     /// The desktop accent, when the desktop has one.
     pub system_accent: Option<String>,
+    /// Whether the active Omarchy palette could be read.
+    pub omarchy_available: bool,
     pub checks: Vec<ContrastCheck>,
     pub presets: Vec<SeedPreset>,
     /// Set when the cover could not be read. The base colours are used instead.
@@ -432,6 +434,7 @@ impl Inner {
             seed: hex(seed),
             from_cover: cover_seed.is_some(),
             system_accent: self.hints.accent.map(hex),
+            omarchy_available: self.omarchy.is_some(),
             presets: vec![
                 SeedPreset {
                     id: "verdigris",

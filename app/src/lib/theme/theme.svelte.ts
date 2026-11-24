@@ -44,8 +44,8 @@ class Theme {
     this.#dark = matchMedia('(prefers-color-scheme: dark)');
     this.#dark.addEventListener('change', (event) => void this.#send('system', 'theme_system', { dark: event.matches }));
     // Other windows (and Rust itself, once the player re-themes on track change) reach us here.
-    void listen<ThemePayload>('theme:changed', (event) => this.#apply(event.payload));
     try {
+      await listen<ThemePayload>('theme:changed', (event) => this.#apply(event.payload));
       this.#apply(await invoke<ThemePayload>('theme_get', { systemDark: this.#dark.matches }));
     } catch (error) {
       this.error = `Could not load the theme, so the default colours are showing. ${String(error)}`;

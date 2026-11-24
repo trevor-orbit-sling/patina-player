@@ -122,6 +122,16 @@ impl Capture {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+
+    fn exact_samples(&self, value: f32) -> usize {
+        fs::read(&self.path)
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|&&sample| f32::from_le_bytes(sample) == value)
+            .count()
+    }
 }
 
 impl Drop for Capture {
@@ -239,16 +249,11 @@ fn unplug_recovers_on_default_and_follows_a_later_default_change() {
         device.selection() == &DeviceSelection::SystemDefault
             && p.position()
                 .is_some_and(|pos| pos.time() > before.time() + Duration::from_millis(120))
+            // The device clock can advance before parec has written its buffers to disk.
+            && fallback_capture.exact_samples(0.25) > 2048
     });
     let recovered = player.position().unwrap();
-    let fallback_pcm = fallback_capture.finish();
-    assert!(
-        fallback_pcm
-            .iter()
-            .filter(|&&sample| sample == 0.25)
-            .count()
-            > 2048
-    );
+    fallback_capture.finish();
     println!(
         "PipeWire unplug: {:?} → {:?} via {}",
         before.time(),
@@ -291,9 +296,9 @@ fn unplug_recovers_on_default_and_follows_a_later_default_change() {
     drive_until(&mut player, &mut device, |p, _| {
         p.position()
             .is_some_and(|pos| pos.time() > at_route_change.time() + Duration::from_millis(250))
+            && monitor.exact_samples(0.25) > 2048
     });
-    let routed_pcm = monitor.finish();
-    assert!(routed_pcm.iter().filter(|&&sample| sample == 0.25).count() > 2048);
+    monitor.finish();
     assert_eq!(player.position().unwrap().track, track);
     println!("PipeWire route change: continued on the new default null sink");
 }

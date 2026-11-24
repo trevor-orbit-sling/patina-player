@@ -721,6 +721,77 @@
 @layer utilities {
   .visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+/* Shared product and master styles for onboarding and settings. */
+@layer components {
+  /* ---------- Sign-in: the welcome card and Settings > Server ---------- */
+  .pp-welcome { min-block-size: 100dvh; display: grid; grid-template-rows: var(--pp-headerbar) minmax(0, 1fr); background: var(--md-sys-color-surface); }
+  .pp-welcome__bar { display: flex; align-items: center; justify-content: space-between; padding-inline: var(--pp-space-2); }
+  .pp-welcome__body { display: grid; place-items: center; padding: var(--pp-space-4) var(--pp-space-5) var(--pp-space-7); overflow-y: auto; }
+  .pp-card { inline-size: min(480px, 100%); display: grid; gap: var(--pp-space-4); padding: var(--pp-space-5); border-radius: var(--pp-radius-l); background: var(--md-sys-color-surface-container-low); }
+  .pp-card__title { font-size: var(--pp-text-xl); font-weight: 650; letter-spacing: -0.01em; }
+  .pp-card__lede { color: var(--md-sys-color-on-surface-variant); }
+  .pp-onboard { inline-size: min(560px, 100%); gap: var(--pp-space-5); }
+  .pp-card__title:focus { outline: 0; }
+  .pp-steps { display: flex; gap: var(--pp-space-4); padding: 0; margin: 0; list-style: none; font-size: var(--pp-text-xs); font-weight: 650; color: var(--md-sys-color-on-surface-variant); flex-wrap: wrap; }
+  .pp-steps__step { display: inline-flex; align-items: center; gap: 6px; }
+  .pp-steps__step.is-current { color: var(--md-sys-color-on-surface); }
+  .pp-steps__mark { display: inline-grid; place-items: center; inline-size: 20px; block-size: 20px; border-radius: var(--pp-radius-full); background: var(--md-sys-color-surface-container-highest); }
+  .pp-steps__step.is-current .pp-steps__mark { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+  .pp-steps__step.is-done .pp-steps__mark { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+  .pp-steps__mark .pp-icon { inline-size: 12px; block-size: 12px; stroke-width: 3; }
+  .pp-onboard__points { display: grid; gap: var(--pp-space-3); }
+  .pp-onboard__points li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--pp-space-3); align-items: start; }
+  .pp-onboard__points .pp-icon { color: var(--md-sys-color-primary); margin-block-start: 2px; }
+  .pp-syncbox { display: grid; gap: var(--pp-space-3); }
+  .pp-progress.is-waiting .pp-progress__fill { animation: pp-progress-slide 1.6s var(--pp-ease-in-out) infinite alternate; }
+  @keyframes pp-progress-slide { from { transform: translateX(0); } to { transform: translateX(186%); } }
+  @media (prefers-reduced-motion: reduce) { .pp-progress.is-waiting .pp-progress__fill { animation: none; inline-size: 100%; opacity: 0.5; } }
+  .pp-inline-icon { display: inline-block; vertical-align: -3px; margin-inline-end: 6px; }
+  .pp-sync-now { margin-inline-start: var(--pp-space-3); min-block-size: 24px; font-size: var(--pp-text-s); }
+  .pp-set-row > .pp-select, .pp-set-row .pp-cluster .pp-select { max-inline-size: min(280px, 40cqi); text-overflow: ellipsis; }
+  .pp-set-row__opts > .pp-select { min-inline-size: 0; max-inline-size: 100%; text-overflow: ellipsis; }
+  .pp-set-row--switch { align-items: start; }
+  .pp-set-row--switch .pp-switch { margin-block-start: 2px; }
+  .pp-set-group__msg { padding: 0 var(--pp-space-4) var(--pp-space-3) calc(var(--pp-space-4) + 20px + var(--pp-space-3)); }
+  .pp-db { min-inline-size: 7ch; text-align: end; }
+  .pp-slider:disabled { opacity: 0.45; }
+  .pp-write-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--pp-space-1) var(--pp-space-3); align-items: start; padding-block: var(--pp-space-2); }
+  .pp-write-row .pp-switch { margin-block-start: 2px; }
+  .pp-server-row__section { grid-column: 2 / -1; margin-block-start: var(--pp-space-3); display: grid; gap: var(--pp-space-1); }
+  .pp-server-row__section > .pp-label { color: var(--md-sys-color-on-surface-variant); }
+  .pp-form { display: grid; gap: var(--pp-space-4); }
+  .pp-form__row { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--pp-space-1); }
+  .pp-form__row > .pp-set-row__opts { grid-column: 1; }
+  .pp-form__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pp-space-3); }
+  .pp-label { font-weight: 600; font-size: var(--pp-text-s); }
+  .pp-help { font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); }
+  .pp-form__switch { display: flex; align-items: center; gap: var(--pp-space-3); }
+  .pp-form__switch .pp-help { flex: 1; }
+  .pp-form__actions { display: flex; flex-wrap: wrap; gap: var(--pp-space-2); justify-content: flex-end; align-items: center; }
+  .pp-form__actions .pp-help { margin-inline-end: auto; }
+  .pp-field__action { flex: none; min-block-size: 24px; padding-inline: var(--pp-space-2); margin-inline-end: calc(var(--pp-space-2) * -1); border-radius: var(--pp-radius-xs); font-size: var(--pp-text-xs); font-weight: 650; color: var(--md-sys-color-on-surface-variant); }
+  .pp-field__action:is(:hover, .is-hover) { background: var(--pp-state-hover); color: var(--md-sys-color-on-surface); }
+  .pp-btn.is-busy:not(.pp-btn--primary)::after { border-color: var(--md-sys-color-on-surface); border-inline-end-color: transparent; }
+  .pp-probe { display: grid; gap: var(--pp-space-2); padding: var(--pp-space-3); border-radius: var(--pp-radius-s); background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container); }
+  .pp-probe__head { display: flex; align-items: center; gap: var(--pp-space-2); font-weight: 650; }
+  .pp-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--pp-space-1) var(--pp-space-4); font-size: var(--pp-text-s); }
+  .pp-facts dt { opacity: 0.86; }
+  .pp-facts dd { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
+  .pp-tags { display: flex; flex-wrap: wrap; gap: var(--pp-space-1); }
+  .pp-tag { font-size: var(--pp-text-xs); padding: 2px 6px; border-radius: var(--pp-radius-xs); background: color-mix(in oklab, currentColor 12%, transparent); }
+  .pp-mono { font-family: var(--pp-font-mono); font-size: var(--pp-text-xs); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; cursor: text; }
+  .pp-banner--stack { align-items: flex-start; }
+  .pp-banner--stack .pp-banner__text { display: grid; gap: var(--pp-space-1); }
+  .pp-banner--stack > .pp-icon { margin-block-start: 2px; }
+  .pp-server-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: var(--pp-space-1) var(--pp-space-3); padding: var(--pp-space-3) var(--pp-space-4); align-items: start; }
+  .pp-server-row + .pp-server-row { box-shadow: inset 0 1px 0 var(--md-sys-color-outline-variant); }
+  .pp-server-row > .pp-icon { color: var(--md-sys-color-on-surface-variant); margin-block-start: 2px; }
+  .pp-server-row__name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-server-row__tools { display: flex; gap: var(--pp-space-2); align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .pp-server-row .pp-facts { grid-column: 2 / -1; margin-block-start: var(--pp-space-2); }
+  .pp-set-group__body { padding: var(--pp-space-3) var(--pp-space-4) var(--pp-space-4); }
+  .pp-settings--one { grid-template-columns: minmax(0, 640px); }
+}
 /* Master page scaffolding only (the bar, section headings, specimen frames). Not product CSS. */
 @layer page {
   html { scroll-padding-block-start: 64px; background: var(--pp-mock-desk); }
@@ -742,6 +813,8 @@
   .mp-barwin { container: ppwin / inline-size; border-radius: 12px; overflow: clip; box-shadow: 0 0 0 1px var(--md-sys-color-outline-variant); margin-block-end: 16px; }
   .mp-panel { border-radius: 12px; padding: 24px; box-shadow: 0 0 0 1px var(--md-sys-color-outline-variant); }
   .mp-specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 32px 40px; }
+  .mp-settings { container: ppwin / inline-size; }
+  [data-onboarding] .pp-card { align-self: start; }
   .mp-spec__title { font-size: var(--pp-text-m); font-weight: 700; margin-block-end: 12px; }
   .mp-spec__body { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; }
   .mp-spec__note { margin-block-start: 12px; font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); max-inline-size: 65ch; -webkit-user-select: text; user-select: text; }
@@ -862,7 +935,7 @@
     </div></div>
 </header>
 <nav class="mp-toc" aria-label="Sections">
-  <a href="#home">Home</a><a href="#albums">Album grid</a><a href="#tracks">Track table</a><a href="#jump">Jump</a><a href="#nowplaying">Now Playing</a><a href="#transport">Transport bar</a><a href="#settings">Settings, Appearance</a><a href="#components">Components</a><a href="#tokens">Tokens</a>
+  <a href="#home">Home</a><a href="#albums">Album grid</a><a href="#tracks">Track table</a><a href="#jump">Jump</a><a href="#nowplaying">Now Playing</a><a href="#transport">Transport bar</a><a href="#settings">Settings, Appearance</a><a href="#onboarding">Onboarding</a><a href="#general-settings">Settings rows</a><a href="#servers">Servers</a><a href="#components">Components</a><a href="#tokens">Tokens</a>
 </nav>
 <main id="main">
   <section class="mp-section" id="home" data-section="home">
@@ -893,6 +966,18 @@
   <section class="mp-section" id="settings" data-section="settings">
     <div class="mp-head"><h2>Settings, Appearance</h2><p>Same controls, in the same order, as Symfonium's "Theme, font and colors". Every chip re-themes this whole page.</p></div>
     <div class="mp-win"><div data-win="settings" style="--pp-win-h:1180px"></div></div>
+  </section>
+  <section class="mp-section" id="onboarding" data-section="onboarding">
+    <div class="mp-head"><h2>Onboarding</h2></div>
+    <div class="mp-panel pp-app"><div class="mp-specs" data-onboarding></div></div>
+  </section>
+  <section class="mp-section" id="general-settings" data-section="general-settings">
+    <div class="mp-head"><h2>Settings rows</h2></div>
+    <div class="mp-panel pp-app mp-settings" data-general-settings></div>
+  </section>
+  <section class="mp-section" id="servers" data-section="servers">
+    <div class="mp-head"><h2>Settings, Server</h2></div>
+    <div class="mp-panel pp-app mp-settings" data-servers></div>
   </section>
   <section class="mp-section" id="components" data-section="components">
     <div class="mp-head"><h2>Components, every state pinned</h2></div>
@@ -1004,6 +1089,115 @@ const ACTIONS = [
   { name: 'Open settings: Equaliser', icon: 'sliders-horizontal', keys: '' },
   { name: 'Sync library now', icon: 'refresh-cw', keys: 'F5' },
 ];
+/* Pinned onboarding and settings states, using the product's component markup. */
+function specimenSwitch(key, label, help, layout = 'settings', badge = '') {
+  const id = `spec-${key}`;
+  const button = `<button type="button" class="pp-switch" role="switch" data-toggle="${key}" aria-checked="false"
+    aria-labelledby="${id}" aria-describedby="${id}-help"></button>`;
+  if (layout === 'settings') return `<div class="pp-set-row pp-set-row--switch"><span></span>
+    <span><span class="pp-set-row__label" id="${id}">${label}</span><br><span class="pp-set-row__help" id="${id}-help">${help}</span></span>${button}</div>`;
+  return `<div class="${layout}">${button}<span class="pp-help"><strong class="pp-label" id="${id}">${label}</strong>${badge}<br>
+    <span id="${id}-help">${help}</span></span></div>`;
+}
+
+function onboardingCards() {
+  const steps = ['Welcome', 'Connect', 'Library', 'Appearance'];
+  const progress = (current) => `<ol class="pp-steps" aria-label="Set-up steps, ${steps[current]}">
+    ${steps.map((name, i) => `<li class="pp-steps__step${i === current ? ' is-current' : i < current ? ' is-done' : ''}" ${i === current ? 'aria-current="step"' : ''}>
+      <span class="pp-steps__mark" aria-hidden="true">${i < current ? icon('check') : i + 1}</span>${name}</li>`).join('')}
+    </ol>`;
+  const action = (label, quiet = false) => `<button type="button" class="pp-btn pp-btn--${quiet ? 'quiet' : 'primary'}" aria-disabled="true">${label}</button>`;
+  const card = (i, heading, help, body, actions) => `<section class="pp-card pp-onboard" aria-labelledby="spec-ob-${i}">
+    ${progress(i)}
+    <div><h3 class="pp-card__title" id="spec-ob-${i}">${heading}</h3><p class="pp-card__lede">${help}</p></div>
+    ${body}<div class="pp-form__actions">${actions}</div>
+  </section>`;
+  return [
+    card(0, 'Welcome to Patina Player', 'A desktop player for the music on your Navidrome or other Subsonic server.',
+      `<ul class="pp-onboard__points" role="list">
+        <li>${icon('server')}<span>Your library stays on your server. Patina keeps a local index so browsing and search are instant.</span></li>
+        <li>${icon('check')}<span>Nothing on the server is changed unless you turn that on later, in Settings.</span></li>
+        <li>${icon('palette')}<span>The window takes its colours from the cover that is playing.</span></li>
+      </ul>`, action('Connect a server')),
+    card(1, 'Connect to your music server', 'Sign in once and Patina reconnects by itself.',
+      `<div class="pp-form">
+        <div class="pp-form__row"><label class="pp-label" for="spec-url">Server address</label>
+          <div class="pp-field"><input id="spec-url" type="url" value="https://music.example.org"></div></div>
+        <div class="pp-form__pair">
+          <div class="pp-form__row"><label class="pp-label" for="spec-user">Username</label><div class="pp-field"><input id="spec-user" autocomplete="username" value="listener"></div></div>
+          <div class="pp-form__row"><label class="pp-label" for="spec-pass">Password</label><div class="pp-field is-invalid"><input id="spec-pass" type="password" autocomplete="current-password" aria-invalid="true" aria-describedby="spec-pass-error"></div>
+            <p class="pp-field-msg" id="spec-pass-error">${icon('triangle-alert')}The server rejected that username or password.</p></div>
+        </div>
+        ${specimenSwitch('plainHttp', 'Allow plain HTTP', 'Only use this on a network you trust.', 'pp-form__switch')}
+      </div>`, action('Back', true) + action('Save and connect')),
+    card(2, 'Syncing your library', 'Albums appear as they arrive. You can carry on while the library syncs.',
+      `<div class="pp-syncbox" role="status">
+        <div class="pp-progress is-waiting" role="progressbar" aria-label="Library sync" aria-valuetext="412 albums fetched so far">
+          <div class="pp-progress__fill" style="--pp-fill:35%"></div></div>
+        <dl class="pp-facts"><dt>Found on the server</dt><dd>500 albums so far</dd>
+          <dt>Fetched this sync</dt><dd>412 albums · 4,936 tracks</dd></dl>
+      </div>`, action('Skip the rest', true) + action('Continue while it syncs')),
+    card(3, 'How should it look?', 'Both can be changed at any time in Settings.',
+      `<div class="pp-form"><div class="pp-form__row"><span class="pp-label">Light or dark</span>
+        ${opts('Light or dark', radio('themeMode', 'system-ld', 'Match the desktop', icon('monitor')) +
+          radio('themeMode', 'light', 'Light', icon('sun')) + radio('themeMode', 'dark', 'Dark', icon('moon')) +
+          radio('themeMode', 'black', 'Black', icon('moon', 'pp-icon--solid')))}
+        </div>${specimenSwitch('followCover', 'Follow the cover', 'The window takes its colours from the track that is playing.', 'pp-form__switch')}</div>`,
+      action('Back', true) + action('Open my library')),
+  ].join('');
+}
+
+function settingsRows() {
+  return `<div class="pp-settings pp-settings--one"><div>
+    <section class="pp-set-group" aria-labelledby="spec-start"><div class="pp-set-group__head"><h3 class="pp-set-group__title" id="spec-start">Start-up</h3></div>
+      ${specimenSwitch('restoreQueue', 'Pick up where you stopped', 'Put the last queue back when Patina starts, paused at the same place in the same track.')}
+    </section>
+    <section class="pp-set-group" aria-labelledby="spec-desktop"><div class="pp-set-group__head"><h3 class="pp-set-group__title" id="spec-desktop">Desktop</h3></div>
+      ${specimenSwitch('closeToBackground', 'Keep playing when the window is closed', 'With music playing, closing the window hides it and the music carries on. Open Patina again, or use the desktop’s media controls, to bring it back. With nothing playing, closing quits.')}
+    </section>
+    <section class="pp-set-group" aria-labelledby="spec-cache"><div class="pp-set-group__head"><h3 class="pp-set-group__title" id="spec-cache">Cache</h3></div>
+      ${row('server', '<label for="spec-cache-limit">Audio kept on disk</label>', 'The oldest audio is dropped first when the cache fills.', '',
+        '<select class="pp-select" id="spec-cache-limit"><option>512 MB</option><option selected>1 GB</option><option>2 GB</option></select>')}
+      <p class="pp-set-row__help pp-set-group__msg" role="status">118 MB of 1 GB audio · 8 MB in 24 covers</p>
+    </section>
+    <section class="pp-set-group" aria-labelledby="spec-output"><div class="pp-set-group__head"><h3 class="pp-set-group__title" id="spec-output">Output</h3></div>
+      ${row('volume-2', '<label for="spec-output-device">Play through</label>', '“System default” follows whatever the desktop is set to.',
+        '<div class="pp-set-row__opts"><select class="pp-select" id="spec-output-device"><option>System default</option><option>Desktop speakers — Analog Stereo</option><option>Monitor — HDMI</option></select></div>')}
+    </section>
+  </div></div>`;
+}
+
+function serverRows() {
+  const action = (label, style = '') => `<button type="button" class="pp-btn${style ? ' pp-btn--' + style : ''}" aria-disabled="true">${label}</button>`;
+  const permissions = [
+    ['stars', 'Stars', 'When you favourite or unfavourite a track here, star or unstar it on the server too.'],
+    ['plays', 'Plays', 'Report what you play, so the server’s play counts and scrobbling stay current.'],
+    ['playlists', 'Playlists', 'Let playlists you create or change here be saved on the server.'],
+    ['playQueue', 'Play queue', 'Save your queue and position on the server, so another player can pick up where you stopped.'],
+  ];
+  return `<div class="pp-settings pp-settings--one"><div>
+    <section class="pp-set-group" aria-labelledby="spec-servers"><div class="pp-set-group__head"><h3 class="pp-set-group__title" id="spec-servers">Servers</h3>${action('Add server', 'quiet')}</div>
+      <div class="pp-server-row">${icon('server')}<div style="min-inline-size:0">
+        <p class="pp-server-row__name" title="Home library">Home library <span class="pp-tag">In use</span></p>
+        <p class="pp-set-row__help pp-server-row__name" title="listener at https://music.example.org">listener at https://music.example.org</p>
+      </div><div class="pp-server-row__tools">${action('Test connection')}${action('Edit', 'quiet')}${action('Remove…', 'quiet')}</div>
+      <dl class="pp-facts"><dt>Server</dt><dd>Navidrome 0.64.2</dd><dt>Subsonic API</dt><dd>1.16.1 · OpenSubsonic</dd>
+        <dt>Extensions</dt><dd><span class="pp-tags"><span class="pp-tag">transcodeOffset</span></span></dd>
+        <dt>Last synced</dt><dd>Just now <button class="pp-btn pp-sync-now" aria-disabled="true">Sync now</button></dd></dl>
+      <div class="pp-server-row__section" role="group" aria-labelledby="spec-writes">
+        <p class="pp-label" id="spec-writes">Changes Patina may make on this server</p>
+        <p class="pp-help">All off to start with. Patina only reads your library unless you allow more.</p>
+        ${permissions.map(([key, label, help], i) => specimenSwitch(key, label,
+          help + (i ? ' This build saves your choice for when it can send these.' : ''), 'pp-write-row',
+          i ? ' <span class="pp-tag">Not sent yet</span>' : '')).join('')}
+      </div></div>
+      <div class="pp-server-row">${icon('server')}<div style="min-inline-size:0">
+        <p class="pp-server-row__name" title="Archive of studio recordings and concert recordings">Archive of studio recordings and concert recordings</p>
+        <p class="pp-set-row__help pp-server-row__name" title="listener at https://archive.example.org">listener at https://archive.example.org</p>
+      </div><div class="pp-server-row__tools">${action('Use this server')}${action('Test connection')}</div></div>
+    </section>
+  </div></div>`;
+}
 /* Master UI page behaviour. Stand-ins for what Rust owns in the app: the colour engine (precomputed
    schemes), the library (data.js) and search ranking. The markup and classes are the part to copy. */
 
@@ -1022,7 +1216,7 @@ let uid = 0;
 /* ------------------------------------------------------------------ theme: the engine stand-in */
 const S = JSON.parse($('#pp-schemes').textContent);
 const DEFAULTS = { themeMode: 'dark', source: 'custom', seed: 'verdigris', style: 'TonalSpot', contrast: 2, np: 'disabled', ignoreSurfaces: false, instant: false, radius: 1, font: 'system' };
-const state = { ...DEFAULTS, chrome: 'gnome', track: 0, playing: false, pos: 0.38, customSeed: 'verdigris' };
+const state = { ...DEFAULTS, restoreQueue: true, followCover: true, chrome: 'gnome', track: 0, playing: false, pos: 0.38, customSeed: 'verdigris' };
 const FONTS = { system: null, noto: '"Noto Sans", "Noto Sans CJK JP", sans-serif', mono: 'var(--pp-font-mono)' };
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const reduceQuery = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1348,7 +1542,12 @@ const pageSettings = () => `<div class="pp-main" tabindex="-1">
     <div class="pp-settings"><div>
       <section class="pp-set-group"><div class="pp-set-group__head"><h2 class="pp-set-group__title">Theme and colours</h2><button class="pp-btn pp-btn--quiet" data-act="reset-theme">Restore defaults</button></div>
         ${row('moon', 'Theme mode', '', opts('Theme mode', radio('themeMode', 'system-ld', 'System light/dark', icon('monitor')) + radio('themeMode', 'light', 'Light', icon('sun')) + radio('themeMode', 'dark', 'Dark', icon('moon')) + radio('themeMode', 'black', 'Black', icon('moon', 'pp-icon--solid')) + radio('themeMode', 'system-lb', 'System light/black', icon('monitor'))))}
-        ${row('paint-roller', 'Default colour source', '', opts('Default colour source', radio('source', 'system', 'System accent', icon('monitor')) + radio('source', 'custom', 'Custom colour', icon('pipette')) + radio('source', 'theme', 'Custom theme', icon('palette'), 'aria-disabled="true" title="Import a theme file first (Settings, Styles)"')))}
+        ${row('paint-roller', 'Default colour source', 'Used when nothing is playing, or when now playing colours are off.',
+          opts('Default colour source', radio('source', 'system', 'System accent', icon('monitor')) +
+            radio('source', 'omarchy', 'Omarchy theme', icon('palette'), 'aria-disabled="true" title="No active Omarchy theme found."') +
+            radio('source', 'custom', 'Custom colour', icon('pipette')) +
+            radio('source', 'theme', 'Custom theme', icon('palette'), 'aria-disabled="true" title="Importing theme files arrives with styles (v0.2)"')) +
+          '<p class="pp-set-row__help pp-set-row__opts" role="status">No active Omarchy theme found.</p>')}
         ${row('pipette', 'Seed colour', 'Used when the source is Custom colour.', `<div class="pp-set-row__opts" data-seed-row><div class="pp-cluster" role="radiogroup" aria-label="Seed colour">${Object.entries(S.seeds).filter(([, v]) => v.kind !== 'system').map(([k, v]) => radio('seed', k, v.label.replace(' cover', ''), `<span class="pp-chip__swatch" style="--swatch:var(--pp-seed-${k})"></span>`)).join('')}</div><button class="pp-btn" data-act="pick">Pick…</button></div>`)}
         ${row('palette', 'Palette style', '', opts('Palette style', S.styles.map((s) => radio('style', s, s)).join('')))}
         ${row('layers', 'Colour spec version', '', opts('Colour spec version', '<button class="pp-chip" role="radio" aria-checked="true">2021</button><button class="pp-chip" role="radio" aria-checked="false" aria-disabled="true" title="This page carries 2021 sample schemes only">2025</button>'))}
@@ -1523,6 +1722,9 @@ function boot() {
     $$('nav[aria-label], aside[aria-label], section[aria-label]', el).forEach((l) => l.setAttribute('aria-label', `${l.getAttribute('aria-label')} (${el.dataset.win} specimen)`)); });
   $$('[data-jump]').forEach((el) => mountJump(el, el.dataset.jump));
   $$('[data-transport]').forEach((el) => (el.innerHTML = transport()));
+  $('[data-onboarding]').innerHTML = onboardingCards();
+  $('[data-general-settings]').innerHTML = settingsRows();
+  $('[data-servers]').innerHTML = serverRows();
   $$('[data-gallery]').forEach((el) => (el.innerHTML = gallery()));
   $$('[data-swatch-table]').forEach((el) => (el.innerHTML = S.roles.map((r) => `<div class="mp-role"><span class="mp-role__chip" style="background:var(--md-sys-color-${r})"></span><code>--md-sys-color-${r}</code></div>`).join('')));
   syncNowPlaying(); setPlaying(false); applyTheme();

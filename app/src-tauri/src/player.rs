@@ -7,11 +7,18 @@ use pp_audio::{
     DeviceOutput, DeviceSelection, Player as Audio, PlayerEvent, StreamCache, StreamRequest,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, path::PathBuf, sync::mpsc, time::Duration};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, mpsc},
+    time::{Duration, Instant},
+};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::{oneshot, watch};
 
 const BUFFER_FRAMES: usize = 8192;
+const MAX_SESSION_TRACKS: usize = 5_000;
+const SESSION_CHECKPOINT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,6 +98,26 @@ pub struct Snapshot {
     pub queue_len: usize,
     pub next_cover: Option<String>,
     pub seek_revision: u64,
+    session_ids: Option<Arc<[String]>>,
+}
+
+impl Snapshot {
+    fn checkpoint(&self, settings: &crate::settings::Settings) {
+        let Some(ids) = self.session_ids.as_deref() else {
+            return;
+        };
+        let index = self.state.index.max(0) as usize;
+        let start = (index + 1).saturating_sub(MAX_SESSION_TRACKS);
+        let end = (start + MAX_SESSION_TRACKS).min(ids.len());
+        let _ = settings.set(
+            "session.queue".into(),
+            serde_json::json!({
+                "ids": &ids[start..end],
+                "index": index - start,
+                "positionSecs": self.state.position_secs,
+            }),
+        );
+    }
 }
 
 #[derive(Clone)]
@@ -160,7 +187,7 @@ impl Control {
                         }
                         Ok(Request::Command(intent, reply)) => {
                             let result = player.apply(intent);
-                            player.publish(&app, &view, true);
+                            player.publish(&app, &view);
                             if let Some(reply) = reply {
                                 let _ = reply.send(result);
                             } else if let Err(error) = result {
@@ -177,7 +204,7 @@ impl Control {
                         let _ = app.emit("player:error", error);
                     }
                     if player.dirty {
-                        player.publish(&app, &view, false);
+                        player.publish(&app, &view);
                     }
                 }
             })?;
@@ -186,6 +213,10 @@ impl Control {
 
     pub fn view(&self) -> watch::Receiver<Snapshot> {
         self.view.clone()
+    }
+
+    pub fn checkpoint(&self, settings: &crate::settings::Settings) {
+        self.view.borrow().checkpoint(settings);
     }
 
     pub async fn clear(&self) -> Result<(), Failure> {
@@ -353,6 +384,7 @@ struct Playback {
     dirty: bool,
     stopped: bool,
     gain: pp_audio::ReplayGainSettings,
+    last_checkpoint: Option<Instant>,
 }
 
 impl Playback {
@@ -420,6 +452,7 @@ impl Playback {
                     if !entries.is_empty() {
                         let index = self.view.index.max(0) as usize;
                         engine.restart(entries, index, true);
+                        self.view.position_secs = 0.0;
                     }
                 }
             }
@@ -724,6 +757,7 @@ impl Playback {
             let entries = engine.ordered();
             if index < entries.len() {
                 engine.restart(entries, index, paused);
+                self.view.position_secs = 0.0;
             }
         }
     }
@@ -737,7 +771,7 @@ impl Playback {
         error
     }
 
-    fn publish(&mut self, app: &AppHandle, sender: &watch::Sender<Snapshot>, command: bool) {
+    fn publish(&mut self, app: &AppHandle, sender: &watch::Sender<Snapshot>) {
         self.dirty = false;
         let mut next_cover = None;
         if let Some(engine) = &mut self.engine {
@@ -769,9 +803,8 @@ impl Playback {
             {
                 self.view.position_secs = position.time().as_secs_f64();
             } else if sender.borrow().seek_revision == self.seek_revision
-                && (command
-                    || current.as_ref().map(|row| &row.queue_id)
-                        != self.view.current.as_ref().map(|row| &row.queue_id))
+                && current.as_ref().map(|row| &row.queue_id)
+                    != self.view.current.as_ref().map(|row| &row.queue_id)
             {
                 self.view.position_secs = 0.0;
             }
@@ -794,22 +827,42 @@ impl Playback {
             };
             next_cover = next_id.and_then(|id| engine.entries[&id].public.track.cover_id.clone());
         }
+        let old = sender.borrow();
+        let queue_changed = old.state.queue_revision != self.view.queue_revision;
+        let session_ids = if queue_changed {
+            Some(self.queue().into_iter().map(|row| row.track.id).collect())
+        } else {
+            old.session_ids.clone()
+        };
         let snapshot = Snapshot {
             state: self.view.clone(),
             queue_len: self.order.len(),
             next_cover,
             seek_revision: self.seek_revision,
+            session_ids,
         };
-        let old = sender.borrow();
         if *old == snapshot {
             return;
         }
-        let queue_changed = old.state.queue_revision != self.view.queue_revision;
         let queue_id = self.view.current.as_ref().map(|row| &row.queue_id);
-        let position_changed = old.state.position_secs != self.view.position_secs
-            || old.state.current.as_ref().map(|row| &row.queue_id) != queue_id;
+        let track_changed = old.state.current.as_ref().map(|row| &row.queue_id) != queue_id;
+        let position_changed = old.state.position_secs != self.view.position_secs || track_changed;
+        let checkpoint = queue_changed
+            || track_changed
+            || old.seek_revision != self.seek_revision
+            || old.state.status != self.view.status
+            || (position_changed
+                && self
+                    .last_checkpoint
+                    .is_none_or(|at| at.elapsed() >= SESSION_CHECKPOINT));
         drop(old);
         sender.send_replace(snapshot);
+        if checkpoint {
+            sender
+                .borrow()
+                .checkpoint(&app.state::<crate::settings::Settings>());
+            self.last_checkpoint = Some(Instant::now());
+        }
         if queue_changed {
             let _ = app.emit("player:queue", self.view.queue_revision);
         }
@@ -853,6 +906,24 @@ fn output_error(_: pp_audio::Error) -> Failure {
 }
 
 async fn prepare(app: &AppHandle, track_ids: Vec<String>) -> Result<Vec<Prepared>, Failure> {
+    prepare_rows(app, track_ids)
+        .await?
+        .into_iter()
+        .map(|row| {
+            row.ok_or_else(|| {
+                Failure::new(
+                    "track-missing",
+                    "A selected track is no longer in the library.",
+                )
+            })
+        })
+        .collect()
+}
+
+async fn prepare_rows(
+    app: &AppHandle,
+    track_ids: Vec<String>,
+) -> Result<Vec<Option<Prepared>>, Failure> {
     if track_ids.is_empty() {
         return Ok(vec![]);
     }
@@ -871,45 +942,51 @@ async fn prepare(app: &AppHandle, track_ids: Vec<String>) -> Result<Vec<Prepared
     let transcode = app.state::<crate::prefs::Prefs>().transcode(&id);
     Ok(tracks
         .into_iter()
-        .map(|(track, raw)| {
-            let mut audio = pp_audio::QueueItem::new(
-                cache.source(StreamRequest {
-                    url: match &transcode {
-                        Some((format, rate)) => client.stream_url(&track.id, *rate, Some(format)),
-                        None => client.stream_url(&track.id, None, Some("raw")),
-                    }
-                    .as_url()
-                    .clone(),
-                    headers: Default::default(),
-                    cache_key: match &transcode {
-                        Some((format, rate)) => format!(
-                            "{id}/{}:{:?}:{:?}:{format}:{}",
-                            track.id,
-                            raw.size,
-                            raw.created,
-                            rate.unwrap_or(0)
-                        ),
-                        None => format!("{id}/{}:{:?}:{:?}:raw", track.id, raw.size, raw.created),
-                    },
-                    extension: match &transcode {
-                        Some((format, _)) => Some(format.clone()),
-                        None => raw.suffix,
-                    },
-                }),
-            );
-            audio.artist = Some(track.artist_id.clone());
-            audio.album = Some(track.album_id.clone());
-            audio.duration =
-                (track.duration_secs > 0).then(|| Duration::from_secs(track.duration_secs as u64));
-            if let Some(gain) = raw.replay_gain {
-                audio.replay_gain = pp_audio::ReplayGain {
-                    track_gain_db: gain.track_gain,
-                    track_peak: gain.track_peak,
-                    album_gain_db: gain.album_gain,
-                    album_peak: gain.album_peak,
-                };
-            }
-            Prepared { audio, track }
+        .map(|row| {
+            row.map(|(track, raw)| {
+                let mut audio = pp_audio::QueueItem::new(
+                    cache.source(StreamRequest {
+                        url: match &transcode {
+                            Some((format, rate)) => {
+                                client.stream_url(&track.id, *rate, Some(format))
+                            }
+                            None => client.stream_url(&track.id, None, Some("raw")),
+                        }
+                        .as_url()
+                        .clone(),
+                        headers: Default::default(),
+                        cache_key: match &transcode {
+                            Some((format, rate)) => format!(
+                                "{id}/{}:{:?}:{:?}:{format}:{}",
+                                track.id,
+                                raw.size,
+                                raw.created,
+                                rate.unwrap_or(0)
+                            ),
+                            None => {
+                                format!("{id}/{}:{:?}:{:?}:raw", track.id, raw.size, raw.created)
+                            }
+                        },
+                        extension: match &transcode {
+                            Some((format, _)) => Some(format.clone()),
+                            None => raw.suffix,
+                        },
+                    }),
+                );
+                audio.artist = Some(track.artist_id.clone());
+                audio.album = Some(track.album_id.clone());
+                audio.duration = (track.duration_secs > 0)
+                    .then(|| Duration::from_secs(track.duration_secs as u64));
+                if let Some(gain) = raw.replay_gain {
+                    audio.replay_gain = pp_audio::ReplayGain {
+                        track_gain_db: gain.track_gain,
+                        track_peak: gain.track_peak,
+                        album_gain_db: gain.album_gain,
+                        album_peak: gain.album_peak,
+                    };
+                }
+                Prepared { audio, track }
+            })
         })
         .collect())
 }
@@ -924,19 +1001,24 @@ pub async fn player_restore(
 ) -> Result<(), Failure> {
     let accounts = app.state::<Accounts>();
     let _ops = accounts.operations.lock().await;
-    if track_ids.len() > 5_000 || !position_secs.is_finite() {
+    if track_ids.len() > MAX_SESSION_TRACKS || !position_secs.is_finite() {
         return Err(Failure::new(
             "queue",
             "That saved queue cannot be restored.",
         ));
     }
-    let wanted = track_ids.get(index).cloned();
-    let entries = prepare(&app, track_ids).await?;
-    let index = wanted
-        .and_then(|id| entries.iter().position(|entry| entry.track.id == id))
-        .unwrap_or(0);
+    let rows = prepare_rows(&app, track_ids).await?;
+    let keep_position = rows.get(index).is_some_and(Option::is_some);
+    let surviving_before = rows.iter().take(index).flatten().count();
+    let entries: Vec<_> = rows.into_iter().flatten().collect();
+    let index = surviving_before.min(entries.len().saturating_sub(1));
+    let position = if keep_position {
+        position_secs.max(0.0)
+    } else {
+        0.0
+    };
     app.state::<Control>()
-        .request(Intent::Restore(entries, index, position_secs.max(0.0)))
+        .request(Intent::Restore(entries, index, position))
         .await
 }
 

@@ -56,11 +56,14 @@
       <div class="pp-set-row">
         <Icon name="speaker" />
         <span><label class="pp-set-row__label" for="p-device">Play through</label><br /><span class="pp-set-row__help">“System default” follows whatever the desktop is set to.</span></span>
-        {#if devices}
-          <select class="pp-select" id="p-device" value={devices.some((device) => device.id === chosen) ? chosen ?? '' : ''} onchange={(event) => setDevice(event.currentTarget.value)}>
-            {#each devices as device (device.id ?? '')}<option value={device.id ?? ''}>{device.name}</option>{/each}
-          </select>
-        {:else if !deviceError}<span class="pp-skel" style:inline-size="160px" style:block-size="32px"></span>{/if}
+        <span></span>
+        <div class="pp-set-row__opts">
+          {#if devices}
+            <select class="pp-select" id="p-device" value={devices.some((device) => device.id === chosen) ? chosen ?? '' : ''} onchange={(event) => setDevice(event.currentTarget.value)}>
+              {#each devices as device (device.id ?? '')}<option value={device.id ?? ''}>{device.name}</option>{/each}
+            </select>
+          {:else if !deviceError}<span class="pp-skel" style:inline-size="160px" style:block-size="32px"></span>{/if}
+        </div>
       </div>
       {#if deviceError}<p class="pp-field-msg pp-set-group__msg" role="alert"><Icon name="triangle-alert" /><span>{deviceError}</span></p>{/if}
     </section>

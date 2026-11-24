@@ -53,8 +53,7 @@ pub struct Document {
 impl Default for Document {
     fn default() -> Self {
         Self {
-            // Off until it has been tried on a machine with sound: the proof session has no audio output.
-            restore_queue: false,
+            restore_queue: true,
             close_to_background: false,
             audio_cache_mb: 1024,
             gain_mode: GainMode::Off,
