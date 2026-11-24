@@ -133,7 +133,7 @@
 <style>
   .pp-quality-control { display: inline-flex; align-items: center; gap: var(--pp-space-2); position: relative; }
   .compact { gap: var(--pp-space-1); }
-  .compact select { max-inline-size: 130px; }
+  .compact select { max-inline-size: 130px; padding-inline: var(--pp-space-2); }
   .actual { display: inline-flex; align-items: center; gap: var(--pp-space-1); white-space: nowrap; font-size: var(--pp-text-xs); color: var(--md-sys-color-on-surface-variant); }
   .quality-error { position: absolute; inset-block-end: calc(100% + var(--pp-space-2)); inset-inline-end: 0; z-index: 2; inline-size: max-content; max-inline-size: 240px; padding: var(--pp-space-2); background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); border-radius: var(--pp-radius-s); }
   dialog { inline-size: min(400px, calc(100% - 32px)); padding: var(--pp-space-5); border: 0; border-radius: var(--pp-radius-l); background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); box-shadow: var(--pp-shadow-float); }
