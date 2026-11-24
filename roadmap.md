@@ -156,6 +156,8 @@ Design guidance:
 
 ## Phase 1: v0.1 Daily driver
 
+Progress: 1.1, 1.2, 1.5, 1.7, 1.8 backends merged; app shell merged. Title bar manually checked by Trevor on his live GNOME desktop (drag, maximise, resize, minimise, close) on 2026-11-24.
+
 ### 1.1 Server connection
 
 Goal: connect to one or more Subsonic servers safely.
