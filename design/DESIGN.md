@@ -22,7 +22,7 @@ There is no brand guide, logo, website or UI yet. `app/src` is an empty SvelteKi
 | `roadmap.md` Phase 0 design guidance | "Calm, dense, album art first. Colour comes from the music, not from chrome." | Adopted as the thesis |
 | Symfonium on Trevor's phone (local research, not in the repo) | Material 3 dynamic colour end to end. Chip rows for settings. 8 px-ish corners, not pills. Play button bottom-left on a cover. Waveform progress. | Structure and controls mirrored. No assets or theme files copied |
 | PATINA family name | Patina is the green film on aged copper | Default seed is verdigris `#3E9E8F`. Proposed, needs approval |
-| Desktop | Fedora 45, GNOME (Adwaita Sans) first, KDE (Noto Sans, Breeze) second | System font, system title bar |
+| Desktop | Fedora 45, GNOME (Adwaita Sans) first, KDE (Noto Sans, Breeze) second | System font, integrated themed title bar |
 | Voice | None yet | Proposed in section 5 |
 
 ### Direction (S1.2)
@@ -145,10 +145,13 @@ Sizes are in rem so the desktop text-scale setting applies.
 
 ## 3. Layout and surfaces
 
-- **Window:** system title bar, then three columns (sidebar, browser, queue), then the transport bar
+- **Window:** integrated title bar (merged with the header bar), then three columns (sidebar, browser, queue), then the transport bar
   across the full width.
-- **Title bar:** drawn by the desktop on both GNOME and KDE in v0.1. The master page shows a
-  neutral mock of it, and a third "Integrated" option as a sketch only (see open questions).
+- **Title bar (decided by Trevor 2026-11-24):** our own, integrated with the header bar and themed
+  from the same tokens, like GNOME's own apps. Window decorations off in Tauri; the header bar is the
+  drag region (double-click maximises, right-click opens the window menu) and carries minimise,
+  maximise and close buttons placed per the desktop's button layout setting. Resize edges and
+  keyboard window shortcuts must keep working. The master page's "Integrated" sketch becomes the spec.
 - **Header bar (46 px):** Back, Forward, the Jump field with its Ctrl K hint, queue toggle.
 - **Sidebar:** server switcher at the top, Home, Library, Playlists, then Settings and sync status
   at the bottom. Order never changes.
@@ -253,6 +256,5 @@ Each is on the master page with its states pinned (`#components`) and in use in 
 | 9 | Taste captured | S6.9 | n/a | No corrections yet |
 
 Known gaps: WebKitGTK rendering (`color-mix`, `@property` transitions, `popover`, container
-queries, SVG `mask`) is unproven until the app shell runs this page. The "Integrated" title bar is a
-sketch. Colour spec 2025, the colour picker and "Custom theme" are shown but not live on the page.
+queries, SVG `mask`) is unproven until the app shell runs this page. Colour spec 2025, the colour picker and "Custom theme" are shown but not live on the page.
 The mapping of the five now-playing colour sources to engine calls is a guess.
