@@ -134,6 +134,7 @@ pub fn run() {
             server::server_list,
             server::server_remove,
             server::server_set_active,
+            server::server_rename,
             server::server_writes,
             server::server_set_writes,
             server::library_sync_status,

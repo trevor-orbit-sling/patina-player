@@ -67,11 +67,17 @@ impl From<pp_library::Error> for Failure {
         match error {
             pp_library::Error::Protocol(error) => error.into(),
             pp_library::Error::Busy => Self::new("busy", "A library sync is already running."),
-            pp_library::Error::Inconsistent(why) => Self::new("library", format!("The server's answer did not add up: {why}.")),
+            pp_library::Error::Inconsistent(why) => Self::new(
+                "library",
+                format!("The server's answer did not add up: {why}."),
+            ),
             pp_library::Error::Cancelled => Self::new("cancelled", "The sync was cancelled."),
             other => {
                 eprintln!("patina-player: library error: {other:?}");
-                Self::new("library", format!("Could not read or update the local library ({other})."))
+                Self::new(
+                    "library",
+                    format!("Could not read or update the local library ({other})."),
+                )
             }
         }
     }
@@ -144,12 +150,7 @@ impl Credentials {
             ));
         }
         let info = client.verify().await?;
-        let name = self.name.trim();
-        let name = if name.is_empty() {
-            client.server_address()
-        } else {
-            name.to_owned()
-        };
+        let name = display_name(&self.name, &client.server_address());
         Ok((client, info, name))
     }
 }
@@ -322,10 +323,22 @@ impl Accounts {
                 [&server.id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             );
-            let (name, active) = match stored {
+            let (name, active): (String, bool) = match stored {
                 Ok(value) => value,
-                Err(rusqlite::Error::QueryReturnedNoRows) => (server.address.clone(), false),
+                Err(rusqlite::Error::QueryReturnedNoRows) => (host_name(&server.address), false),
                 Err(error) => return Err(error.into()),
+            };
+            // Before names defaulted to the host, an unnamed server was saved under its whole
+            // address. Those become the host name once; a name the user typed is left alone.
+            let name = if is_address(&name, &server.address) {
+                let host = host_name(&server.address);
+                connection.execute(
+                    "UPDATE patina_accounts SET name=? WHERE id=?",
+                    params![host, server.id],
+                )?;
+                host
+            } else {
+                name
             };
             profiles.push(Profile {
                 server,
@@ -546,6 +559,71 @@ pub async fn server_set_writes(
         Ok(())
     })
     .await
+}
+
+/// The part of a server address people recognise: `music.example.net`, or `127.0.0.1:4533`.
+/// No scheme, sign-in, path or trailing slash.
+pub(crate) fn host_name(address: &str) -> String {
+    let rest = address.trim();
+    let rest = rest.split_once("://").map_or(rest, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    if host.is_empty() {
+        address.trim().to_owned()
+    } else {
+        host.to_lowercase()
+    }
+}
+
+/// True when a saved name is only the server's address written out.
+fn is_address(name: &str, address: &str) -> bool {
+    let plain = |text: &str| text.trim().trim_end_matches('/').to_lowercase();
+    let name = plain(name);
+    !name.is_empty() && (name == plain(address) || name.contains("://"))
+}
+
+const NAME_LIMIT: usize = 80;
+
+/// The name to show for a server: what the user typed, or its host name when they typed nothing.
+fn display_name(typed: &str, address: &str) -> String {
+    let typed = typed.split_whitespace().collect::<Vec<_>>().join(" ");
+    if typed.is_empty() {
+        host_name(address)
+    } else {
+        let cut: String = typed.chars().take(NAME_LIMIT).collect();
+        cut.trim_end().to_owned()
+    }
+}
+
+/// Rename a saved server. An empty name puts the host name back. Nothing is sent to the server.
+#[tauri::command]
+pub async fn server_rename(
+    state: State<'_, Accounts>,
+    id: String,
+    name: String,
+) -> Result<ServerProfile, Failure> {
+    let _ops = state.operations.lock().await;
+    let mut profile = state
+        .profile(&id)
+        .ok_or_else(|| Failure::new("account", "That music server is no longer configured."))?;
+    profile.name = display_name(&name, &profile.server.address);
+    let db = state.db.clone();
+    let stored = profile.clone();
+    blocking(move || Ok(save_profile(&account_db(&db)?, &stored)?)).await?;
+    if let Some(saved) = state
+        .profiles
+        .write()
+        .unwrap()
+        .iter_mut()
+        .find(|saved| saved.server.id == id)
+    {
+        saved.name.clone_from(&profile.name);
+        profile.active = saved.active;
+        profile.server.last_sync = saved.server.last_sync;
+    }
+    Ok(profile.into())
 }
 
 fn account_db(path: &Path) -> rusqlite::Result<Connection> {
@@ -803,6 +881,97 @@ mod tests {
         });
         assert_eq!(failure.code, "server");
         assert!(!failure.message.contains("untrusted response"));
+    }
+
+    #[test]
+    fn a_server_is_named_after_its_host_unless_the_user_names_it() {
+        assert_eq!(host_name("https://music.example.net/"), "music.example.net");
+        assert_eq!(
+            host_name("https://Music.Example.net/navidrome/"),
+            "music.example.net"
+        );
+        assert_eq!(host_name("http://127.0.0.1:4533"), "127.0.0.1:4533");
+        assert_eq!(
+            host_name("https://me:secret@music.example.net/x?y#z"),
+            "music.example.net"
+        );
+        assert_eq!(host_name("music.example.net"), "music.example.net");
+        assert_eq!(
+            display_name("  ", "https://music.example.net/"),
+            "music.example.net"
+        );
+        assert_eq!(
+            display_name("  Home   server ", "https://music.example.net/"),
+            "Home server"
+        );
+        assert_eq!(
+            display_name(&"x".repeat(200), "https://a.b/")
+                .chars()
+                .count(),
+            NAME_LIMIT
+        );
+        assert!(is_address(
+            "https://music.example.net",
+            "https://music.example.net/"
+        ));
+        assert!(is_address(
+            "HTTPS://music.example.net/",
+            "https://music.example.net/"
+        ));
+        assert!(!is_address("Home server", "https://music.example.net/"));
+        assert!(!is_address(
+            "music.example.net",
+            "https://music.example.net/"
+        ));
+    }
+
+    /// A profile saved before names defaulted to the host: its name is the whole address.
+    #[test]
+    fn servers_named_by_their_address_become_the_host_name_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let ids = {
+            let accounts = Accounts::open(dir.path()).unwrap();
+            let info: ServerInfo = serde_json::from_value(serde_json::json!({
+                "ping": { "status": "ok", "version": "1.16.1" }, "extensions": [], "auth_mode": "SaltedToken"
+            }))
+            .unwrap();
+            let db = account_db(&accounts.db).unwrap();
+            let mut ids = Vec::new();
+            for (address, name) in [
+                ("https://music.example.net", "https://music.example.net/"),
+                ("https://other.example.net", "Kitchen"),
+            ] {
+                let client = Client::new(
+                    address,
+                    "listener",
+                    AuthMode::SaltedToken,
+                    Secret::new("not-used"),
+                    ConnectionOptions::default(),
+                )
+                .unwrap();
+                let id = account_id(&client);
+                accounts.library.save_server(&id, &client, &info).unwrap();
+                db.execute(
+                    "INSERT INTO patina_accounts(id,name,active) VALUES(?,?,0)",
+                    params![id, name],
+                )
+                .unwrap();
+                ids.push(id);
+            }
+            ids
+        };
+        let accounts = Accounts::open(dir.path()).unwrap();
+        assert_eq!(accounts.profile(&ids[0]).unwrap().name, "music.example.net");
+        assert_eq!(accounts.profile(&ids[1]).unwrap().name, "Kitchen");
+        let stored: String = account_db(&accounts.db)
+            .unwrap()
+            .query_row(
+                "SELECT name FROM patina_accounts WHERE id=?",
+                [&ids[0]],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, "music.example.net");
     }
 
     #[tokio::test]
