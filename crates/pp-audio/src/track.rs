@@ -1,8 +1,12 @@
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{
+    Arc,
+    mpsc::{self, Receiver, TryRecvError},
+};
 use std::thread;
 use std::time::Duration;
 
 use crate::resample::scale_frames;
+use crate::stream_info::StreamMeasurement;
 use crate::{AudioSpec, Decoder, Error, ReplayGain, Result, Source, SymphoniaDecoder};
 
 enum Decode {
@@ -14,6 +18,8 @@ pub(crate) struct OpenTrack {
     decode: Decode,
     first_block: Option<Vec<f32>>,
     pub(crate) spec: AudioSpec,
+    pub(crate) source: Arc<dyn Source>,
+    pub(crate) stream: StreamMeasurement,
     pub(crate) duration: Option<Duration>,
     pub(crate) replay_gain: ReplayGain,
     pub(crate) next_frame: u64,
@@ -23,8 +29,8 @@ pub(crate) struct OpenTrack {
 }
 
 impl OpenTrack {
-    pub(crate) fn open(source: &dyn Source, device: AudioSpec, seek: Duration) -> Result<Self> {
-        let mut decoder = SymphoniaDecoder::open(source)?;
+    pub(crate) fn open(source: Arc<dyn Source>, device: AudioSpec, seek: Duration) -> Result<Self> {
+        let mut decoder = SymphoniaDecoder::open(&*source)?;
         let spec = decoder.spec();
         if spec.channels != device.channels
             && !matches!((spec.channels, device.channels), (1, 2) | (2, 1))
@@ -46,6 +52,7 @@ impl OpenTrack {
 
         let duration = decoder.duration();
         let replay_gain = decoder.replay_gain();
+        let stream = decoder.stream_measurement();
         let decode = if source.background_io() {
             let (sender, receiver) = mpsc::sync_channel(4);
             thread::Builder::new()
@@ -68,6 +75,8 @@ impl OpenTrack {
             decode,
             first_block: Some(block),
             spec,
+            source,
+            stream,
             duration,
             replay_gain,
             next_frame: scale_frames(frame, spec.rate, device.rate),

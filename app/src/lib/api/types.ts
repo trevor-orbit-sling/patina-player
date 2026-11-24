@@ -155,6 +155,15 @@ export interface PlayerState {
   queueRevision: number;
   revision: number;
   seekRevision: number;
+  stream: AudioStreamInfo | null;
+  seekPending: boolean;
+}
+
+export interface AudioStreamInfo {
+  codec: string;
+  sampleRate: number;
+  bitDepth: number | null;
+  bitrateKbps: number | null;
 }
 
 export interface SearchResults {
@@ -279,6 +288,8 @@ export interface PlayerApi {
   subscribeWaveform(listener: (update: WaveformUpdate) => void): () => void;
   lyrics(queueId: Id): Promise<TrackLyrics | null>;
   adjustLyrics(queueId: Id, deltaMs: number): Promise<number>;
+  applyQuality(queueId: Id): Promise<PlayerState>;
+  qualityFormats(queueId: Id): Promise<NonNullable<Transcode['format']>[] | null>;
 }
 
 export interface TrackLyrics {

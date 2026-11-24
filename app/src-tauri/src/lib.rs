@@ -180,6 +180,8 @@ pub fn run() {
             player::player_play_list,
             player::player_shuffle_all,
             player::player_waveform,
+            player::player_apply_quality,
+            player::player_quality_formats,
             lyrics::player_lyrics,
             lyrics::player_adjust_lyrics,
             player::player_set_favourite,

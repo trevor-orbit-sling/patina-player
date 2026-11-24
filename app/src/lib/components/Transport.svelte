@@ -8,6 +8,7 @@
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Lyrics from './Lyrics.svelte';
+  import QualityControl from './QualityControl.svelte';
   import { menu } from './menu.svelte';
   import Wave from './Wave.svelte';
 
@@ -61,6 +62,7 @@
       <span class="pp-time">{clock(track.durationSecs)}</span>
     </div>
     <div class="pp-transport__tools" onwheel={volumeWheel}>
+      <QualityControl compact />
       <button class="pp-icon-btn" aria-label="Lyrics" title="Lyrics" aria-expanded={lyricsOpen}
         aria-controls="transport-lyrics" popovertarget="transport-lyrics"><Icon name="mic-vocal" /></button>
       <div id="transport-lyrics" popover="auto" class="lyrics-panel" bind:this={lyricsPanel}

@@ -464,6 +464,42 @@ impl Client {
         }
         MediaUrl(self.url("stream", &params))
     }
+    /// Check a format through the optional OpenSubsonic transcoding extension.
+    pub async fn supports_transcode(&self, id: &str, format: &str) -> Result<bool> {
+        let container = if format == "opus" { "ogg" } else { format };
+        let profile = serde_json::json!({
+            "name": "Patina Player",
+            "platform": "Linux",
+            "maxAudioBitrate": 192000,
+            "maxTranscodingAudioBitrate": 192000,
+            "directPlayProfiles": [],
+            "transcodingProfiles": [{
+                "container": container, "audioCodec": format,
+                "protocol": "http", "maxAudioChannels": 2
+            }]
+        });
+        let result = self
+            .http
+            .post(self.url(
+                "getTranscodeDecision",
+                &[("mediaId", id), ("mediaType", "song")],
+            ))
+            .timeout(Duration::from_secs(4))
+            .header(CONTENT_TYPE, "application/json")
+            .body(profile.to_string())
+            .send()
+            .await
+            .map_err(transport)?;
+        if !result.status().is_success() {
+            return Err(Error::Protocol("transcoding discovery failed"));
+        }
+        let data = result.bytes().await.map_err(transport)?;
+        let response = self.envelope(&data)?;
+        let decision = &response["transcodeDecision"];
+        Ok(decision["canTranscode"].as_bool() == Some(true)
+            && decision["transcodeStream"]["codec"].as_str() == Some(format))
+    }
+
     pub fn download_url(&self, id: &str) -> MediaUrl {
         MediaUrl(self.url("download", &[("id", id)]))
     }

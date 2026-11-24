@@ -82,7 +82,7 @@ function createPlayer(): PlayerApi {
   let queue: QueueItem[] = rows(START_QUEUE);
   let state: PlayerState = {
     status: queue.length ? 'paused' : 'stopped', current: queue[0] ?? null, index: queue.length ? 0 : -1,
-    positionSecs: 0, volume: 0.7, muted: false, shuffle: false, repeat: 'all', queueRevision: 0, revision: 0, seekRevision: 0,
+    positionSecs: 0, volume: 0.7, muted: false, shuffle: false, repeat: 'all', queueRevision: 0, revision: 0, seekRevision: 0, stream: null, seekPending: false,
   };
   const listeners = new Set<(state: PlayerState) => void>();
   const set = (patch: Partial<PlayerState>) => {
@@ -200,6 +200,8 @@ function createPlayer(): PlayerApi {
     subscribeWaveform: () => () => {},
     lyrics: async () => null,
     adjustLyrics: async () => 0,
+    applyQuality: async () => state,
+    qualityFormats: async () => null,
     async waveform(queueId) {
       const trackId = queue.find((row) => row.queueId === queueId)?.track.id ?? queueId;
       let wave = waveforms.get(trackId);

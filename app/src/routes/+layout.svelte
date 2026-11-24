@@ -57,6 +57,7 @@
     const key = event.key.toLowerCase();
     const ctrl = event.ctrlKey && !event.altKey && !event.shiftKey;
     if (path === '/welcome' || path.startsWith('/spike')) return;
+    if (event.target instanceof HTMLElement && event.target.closest('dialog[open]')) return;
     if (path === '/mini') {
       if (event.key === ' ' && !typing(event.target) && !(event.target as HTMLElement | null)?.closest('button, [role="slider"]')) { event.preventDefault(); void player.toggle(); }
       return;

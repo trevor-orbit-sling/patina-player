@@ -10,6 +10,7 @@
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Lyrics from './Lyrics.svelte';
+  import QualityControl from './QualityControl.svelte';
   import { menu } from './menu.svelte';
   import QueueList from './QueueList.svelte';
   import Wave from './Wave.svelte';
@@ -99,7 +100,7 @@
           <h1 class="pp-np__title pp-selectable" title={track.title}>{track.title}</h1>
           <p class="pp-np__album pp-selectable" title={track.album}>{track.album}</p>
           <p class="pp-np__artist pp-selectable" title={track.artist}>{track.artist}</p>
-          {#if track.quality}<p class="pp-np__quality"><Icon name="audio-lines" /><span>{track.quality}</span></p>{/if}
+          <div class="pp-np__quality"><QualityControl /></div>
         </div>
         <div>
           <Wave class="pp-wave--xl" trackId={track.id} queueId={ps.current?.queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />

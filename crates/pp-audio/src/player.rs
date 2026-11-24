@@ -11,6 +11,7 @@ use crate::decoder::frames_to_duration;
 use crate::dsp::{Dsp, Parameters, Prepared};
 use crate::queue::Queue;
 use crate::resample::{Converter, scale_frames};
+use crate::stream_info::StreamMeasurement;
 use crate::track::OpenTrack;
 use crate::transition::{Envelope, Overlap, Transport};
 use crate::{
@@ -244,10 +245,12 @@ struct Span {
     remaining: u64,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Playback {
     id: u64,
     track: TrackId,
+    source: Arc<dyn Source>,
+    stream: StreamMeasurement,
     duration: Option<Duration>,
     heard: u64,
     end_frame: u64,
@@ -264,6 +267,7 @@ struct Restart {
 impl Restart {
     fn reached_end(&self) -> bool {
         self.playback
+            .as_ref()
             .and_then(|p| p.duration)
             .is_some_and(|duration| self.time >= duration)
     }
@@ -271,6 +275,7 @@ impl Restart {
 
 struct PendingSeek {
     restart: Restart,
+    source: Arc<dyn Source>,
     open: SeekOpen,
 }
 
@@ -421,9 +426,11 @@ impl Player {
 
     pub(crate) fn attach_output(&mut self, pipeline: Pipeline, device: DeviceId) {
         self.observe();
-        let pending_seek = self.pending_seek.take().map(|pending| pending.restart);
-        let was_seeking = pending_seek.is_some();
-        let restart = pending_seek.or_else(|| {
+        let pending_seek = self.pending_seek.take();
+        let pending_source = pending_seek
+            .as_ref()
+            .map(|pending| Arc::clone(&pending.source));
+        let restart = pending_seek.map(|pending| pending.restart).or_else(|| {
             if self.is_finished() {
                 None
             } else {
@@ -447,10 +454,10 @@ impl Player {
             restart
         });
         if restart.is_some() {
-            let target = restart.as_ref().map(|restart| restart.time);
             self.reset(restart);
-            if let Some(target) = target.filter(|_| was_seeking)
-                && let Err(error) = self.seek(target)
+            if let Some(source) = pending_source
+                && let Some(restart) = self.resume_point()
+                && let Err(error) = self.open_seek(restart, source)
             {
                 self.emit(PlayerEvent::Error(error.to_string()));
             }
@@ -703,7 +710,8 @@ impl Player {
 
     fn waveform_target(&self, track: TrackId) -> Option<(&WaveformCache, &str, &Arc<dyn Source>)> {
         let item = self.queue.items.get(&track)?;
-        let source = item.source.waveform_target();
+        let active = self.active_source(track).unwrap_or(&item.source);
+        let source = active.waveform_target();
         let cache = self
             .waveform_cache
             .as_ref()
@@ -712,7 +720,7 @@ impl Player {
             .waveform_key
             .as_deref()
             .or_else(|| source.map(|(_, key)| key))?;
-        Some((cache, key, &item.source))
+        Some((cache, key, active))
     }
 
     fn request_waveform(&self, track: TrackId) {
@@ -751,11 +759,89 @@ impl Player {
         self.refresh_state();
     }
 
+    pub fn seek_pending(&self) -> bool {
+        self.pending_seek.is_some()
+    }
+
     pub fn position(&self) -> Option<Position> {
         if self.pending_seek.is_some() {
             return None;
         }
         self.pipeline.clock.position(self.pipeline.spec.rate)
+    }
+
+    fn active_source(&self, id: TrackId) -> Option<&Arc<dyn Source>> {
+        self.timeline
+            .iter()
+            .find(|playback| playback.track == id)
+            .map(|playback| &playback.source)
+            .or_else(|| {
+                self.restart
+                    .as_ref()
+                    .and_then(|restart| restart.playback.as_ref())
+                    .filter(|playback| playback.track == id)
+                    .map(|playback| &playback.source)
+            })
+    }
+
+    pub fn current_source(&self) -> Option<&Arc<dyn Source>> {
+        let id = self.current_track()?;
+        self.active_source(id)
+            .or_else(|| self.queue.items.get(&id).map(|item| &item.source))
+    }
+
+    pub fn stream_info(&self) -> Option<crate::StreamInfo> {
+        self.timeline.front().map(|playback| playback.stream.info())
+    }
+
+    /// Update sources used for future opens, including items already in the queue.
+    pub fn update_sources(&mut self, sources: HashMap<TrackId, Arc<dyn Source>>) {
+        self.observe();
+        if self
+            .prefetch
+            .as_ref()
+            .is_some_and(|(id, _)| sources.contains_key(id))
+        {
+            self.prefetch = None;
+        }
+        if self
+            .loading
+            .as_ref()
+            .is_some_and(|(id, _)| sources.contains_key(id))
+        {
+            self.loading = None;
+        }
+        let buffered_old_next = self
+            .timeline
+            .iter()
+            .skip(1)
+            .any(|p| sources.contains_key(&p.track));
+        for (id, source) in sources {
+            if let Some(item) = self.queue.items.get_mut(&id) {
+                item.source = source;
+            }
+        }
+        if buffered_old_next && self.pending_seek.is_none() {
+            self.reset(self.resume_point());
+        }
+    }
+
+    /// Reopen the currently selected row with its new source and keep its rendered position.
+    pub fn reload_source(&mut self) -> Result<Option<Duration>> {
+        self.observe();
+        let Some(restart) = self.resume_point() else {
+            return Ok(None);
+        };
+        let source = Arc::clone(&self.queue.items[&restart.track].source);
+        if self
+            .current_source()
+            .is_some_and(|current| Arc::ptr_eq(current, &source))
+        {
+            return Ok(None);
+        }
+        let time = restart.time;
+        self.open_seek(restart, source)?;
+        Ok(Some(time))
     }
 
     pub fn buffered_frames(&self) -> usize {
@@ -784,6 +870,7 @@ impl Player {
         if let Some(PendingSeek {
             restart,
             open: SeekOpen::Loading(..),
+            ..
         }) = &mut self.pending_seek
         {
             restart.time = time;
@@ -791,14 +878,19 @@ impl Player {
         }
         let mut restart = self.resume_point().ok_or(Error::Seek)?;
         restart.time = time;
-        let source = &self.queue.items[&restart.track].source;
+        let source = self.current_source().cloned().ok_or(Error::Seek)?;
+        self.open_seek(restart, source)
+    }
+
+    fn open_seek(&mut self, restart: Restart, source: Arc<dyn Source>) -> Result<()> {
+        let time = restart.time;
         let open = if source.background_io() {
             SeekOpen::Loading(
                 time,
-                spawn_open(Arc::clone(source), self.pipeline.spec, time)?,
+                spawn_open(Arc::clone(&source), self.pipeline.spec, time)?,
             )
         } else {
-            let replacement = OpenTrack::open(&**source, self.pipeline.spec, time)?;
+            let replacement = OpenTrack::open(Arc::clone(&source), self.pipeline.spec, time)?;
             if self.pipeline.transport.settings().seek_ms == 0
                 || self.position().is_none()
                 || self.pipeline.transport.silent.load(SeqCst)
@@ -809,7 +901,11 @@ impl Player {
             }
             SeekOpen::Ready(Box::new(replacement))
         };
-        self.pending_seek = Some(PendingSeek { restart, open });
+        self.pending_seek = Some(PendingSeek {
+            restart,
+            source,
+            open,
+        });
         self.pipeline.transport.begin_seek();
         self.refresh_state();
         Ok(())
@@ -825,17 +921,21 @@ impl Player {
         {
             return Ok(());
         }
-        let PendingSeek { mut restart, open } = self.pending_seek.take().expect("pending seek");
+        let PendingSeek {
+            mut restart,
+            source,
+            open,
+        } = self.pending_seek.take().expect("pending seek");
         let replacement = match open {
             SeekOpen::Ready(track) => *track,
             SeekOpen::Loading(at, job) => {
                 let result = job.join().map_err(|_| Error::Prefetch);
                 if at != restart.time {
-                    let source = Arc::clone(&self.queue.items[&restart.track].source);
-                    let job = spawn_open(source, self.pipeline.spec, restart.time)?;
+                    let job = spawn_open(Arc::clone(&source), self.pipeline.spec, restart.time)?;
                     self.pending_seek = Some(PendingSeek {
                         open: SeekOpen::Loading(restart.time, job),
                         restart,
+                        source,
                     });
                     return Ok(());
                 }
@@ -845,8 +945,8 @@ impl Player {
         restart.playback = self
             .timeline
             .front()
-            .copied()
             .filter(|playback| playback.track == restart.track)
+            .cloned()
             .or(restart.playback);
         self.apply_seek(restart, replacement);
         Ok(())
@@ -866,7 +966,7 @@ impl Player {
         if let Err(error) = self.finish_seek() {
             self.pipeline.transport.complete_seek();
             self.last_position_event = None;
-            self.emit(PlayerEvent::Error(error.to_string()));
+            self.emit(PlayerEvent::SeekFailed(error.to_string()));
         }
         self.refresh_state();
         if let Some(position) = self.position() {
@@ -1006,11 +1106,11 @@ impl Player {
             return Some(Restart {
                 track,
                 time: restart.time,
-                playback: restart.playback,
+                playback: restart.playback.clone(),
             });
         }
-        let playback = self.timeline.front().copied();
-        let time = playback.map_or(Duration::ZERO, |playback| {
+        let playback = self.timeline.front().cloned();
+        let time = playback.as_ref().map_or(Duration::ZERO, |playback| {
             let elapsed = frames_to_duration(playback.end_frame, self.pipeline.spec.rate);
             // Round back to the consumed frame on a same-rate restart.
             elapsed + Duration::from_nanos(u64::from(playback.end_frame != 0))
@@ -1094,6 +1194,8 @@ impl Player {
             .unwrap_or(Playback {
                 track: index,
                 id: track.playback,
+                source: Arc::clone(&track.source),
+                stream: track.stream.clone(),
                 duration,
                 heard: 0,
                 end_frame: track.next_frame,
@@ -1101,6 +1203,8 @@ impl Player {
                 played: false,
             });
         playback.id = track.playback;
+        playback.source = Arc::clone(&track.source);
+        playback.stream = track.stream.clone();
         playback.end_frame = track.next_frame;
         self.timeline.push_back(playback);
         self.next = self.queue.successor(index);
@@ -1303,7 +1407,13 @@ impl Player {
             return take_open(&mut self.prefetch);
         }
 
-        let source = &self.queue.items[&index].source;
+        let source = self
+            .restart
+            .as_ref()
+            .and_then(|restart| restart.playback.as_ref())
+            .map_or(&self.queue.items[&index].source, |playback| {
+                &playback.source
+            });
         if source.background_io() {
             if self.loading.as_ref().is_none_or(|(id, _)| *id != index) {
                 self.loading = Some((
@@ -1313,7 +1423,7 @@ impl Player {
             }
             return take_open(&mut self.loading);
         }
-        OpenTrack::open(&**source, self.pipeline.spec, seek).map(Some)
+        OpenTrack::open(Arc::clone(source), self.pipeline.spec, seek).map(Some)
     }
 
     fn prefetch_next(&mut self) -> Result<()> {
@@ -1362,7 +1472,7 @@ fn spawn_open(
 ) -> Result<JoinHandle<Result<OpenTrack>>> {
     Ok(thread::Builder::new()
         .name("pp-audio-open".into())
-        .spawn(move || OpenTrack::open(&*source, spec, seek))?)
+        .spawn(move || OpenTrack::open(source, spec, seek))?)
 }
 
 fn take_open(

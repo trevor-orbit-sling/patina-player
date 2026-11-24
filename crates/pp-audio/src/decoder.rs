@@ -1,4 +1,7 @@
-use std::sync::OnceLock;
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicU32, Ordering::Relaxed},
+};
 use std::time::Duration;
 
 use symphonia::core::codecs::audio::well_known::{
@@ -14,7 +17,8 @@ use symphonia::core::meta::{Metadata, RawTag, RawValue};
 use symphonia::core::units::{TimeBase, Timestamp};
 
 use crate::source::{MediaReader, SourceReader};
-use crate::{AudioSpec, Error, ReplayGain, Result, Source};
+use crate::stream_info::StreamMeasurement;
+use crate::{AudioSpec, Error, ReplayGain, Result, Source, StreamInfo};
 
 pub trait Decoder: Send {
     fn spec(&self) -> AudioSpec;
@@ -39,6 +43,9 @@ pub struct SymphoniaDecoder {
     seek_frame: Option<i64>,
     duration: Option<Duration>,
     gain: ReplayGain,
+    stream: StreamMeasurement,
+    packet_bytes: u64,
+    packet_frames: u64,
 }
 
 impl SymphoniaDecoder {
@@ -70,6 +77,7 @@ impl SymphoniaDecoder {
             .and_then(|params| params.audio())
             .ok_or(Error::NoTrack)?;
         let codec = params.codec;
+        let bit_depth = params.bits_per_coded_sample.or(params.bits_per_sample);
         let decoder =
             codecs.make_audio_decoder(params, &AudioDecoderOptions::default().gapless(true))?;
         let params = decoder.codec_params();
@@ -84,6 +92,17 @@ impl SymphoniaDecoder {
                 .map(|channels| channels.count())
                 .filter(|&count| count > 0)
                 .ok_or(Error::NoTrack)?,
+        };
+        let stream = StreamMeasurement {
+            format: StreamInfo {
+                codec: codecs
+                    .get_audio_decoder(codec)
+                    .map_or("audio", |decoder| decoder.codec.info.short_name),
+                sample_rate: spec.rate,
+                bit_depth: bit_depth.or(params.bits_per_sample),
+                bitrate_kbps: None,
+            },
+            bitrate: Arc::new(AtomicU32::new(0)),
         };
         let track_id = track.id;
         let time_base = track
@@ -141,6 +160,9 @@ impl SymphoniaDecoder {
             seek_frame: None,
             duration,
             gain,
+            stream,
+            packet_bytes: 0,
+            packet_frames: 0,
         })
     }
 
@@ -162,6 +184,10 @@ impl SymphoniaDecoder {
             return Err(Error::Seek);
         }
         Ok(wanted)
+    }
+
+    pub(crate) fn stream_measurement(&self) -> StreamMeasurement {
+        self.stream.clone()
     }
 
     pub fn duration(&self) -> Option<Duration> {
@@ -251,6 +277,25 @@ impl Decoder for SymphoniaDecoder {
                 || audio.spec().channels().count() != self.spec.channels
             {
                 return Err(Error::FormatChanged);
+            }
+
+            // Publish a running bitrate from actual packets, independent of the requested cap.
+            if self.packet_frames < u64::from(self.spec.rate) * 8 {
+                self.packet_bytes += packet.data.len() as u64;
+                self.packet_frames += timestamp_frames(
+                    i64::try_from(packet.block_dur().get()).unwrap_or(i64::MAX),
+                    self.time_base,
+                    self.spec.rate,
+                )
+                .max(0) as u64;
+                if self.packet_frames >= u64::from(self.spec.rate) / 10 {
+                    let kbps = (u128::from(self.packet_bytes) * 8 * u128::from(self.spec.rate)
+                        + u128::from(self.packet_frames) * 500)
+                        / (u128::from(self.packet_frames) * 1000);
+                    self.stream
+                        .bitrate
+                        .store(kbps.min(u128::from(u32::MAX)) as u32, Relaxed);
+                }
             }
 
             let packet_trim = |duration: symphonia::core::units::Duration| {

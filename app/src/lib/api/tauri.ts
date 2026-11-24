@@ -211,6 +211,8 @@ export function createTauriApi(): TauriApi {
       subscribeWaveform: (listener) => subscribe('player:waveform', listener),
       lyrics: (queueId) => invoke('player_lyrics', { queueId }),
       adjustLyrics: (queueId, deltaMs) => invoke('player_adjust_lyrics', { queueId, deltaMs }),
+      applyQuality: (queueId) => invoke('player_apply_quality', { queueId }),
+      qualityFormats: (queueId) => invoke('player_quality_formats', { queueId }),
       outputDevices: () => invoke('player_output_devices'),
       setOutputDevice: (deviceId) => invoke('player_set_output_device', { deviceId }),
     },

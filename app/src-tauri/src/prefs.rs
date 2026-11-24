@@ -107,6 +107,7 @@ impl Document {
 pub struct Prefs {
     dir: PathBuf,
     document: Mutex<Document>,
+    saving: tokio::sync::Mutex<()>,
 }
 
 impl Prefs {
@@ -119,6 +120,7 @@ impl Prefs {
         Self {
             dir: dir.to_owned(),
             document: Mutex::new(document),
+            saving: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -126,11 +128,14 @@ impl Prefs {
         self.document.lock().unwrap().clone()
     }
 
-    /// The format and bitrate to ask this server for, or `None` for the original file.
-    pub fn transcode(&self, server: &str) -> Option<(String, Option<u32>)> {
-        let document = self.document.lock().unwrap();
-        let choice = document.transcode.get(server)?;
-        Some((choice.format.clone()?, choice.max_bit_rate))
+    pub fn transcode(&self, server: &str) -> Transcode {
+        self.document
+            .lock()
+            .unwrap()
+            .transcode
+            .get(server)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn close_to_background(&self) -> bool {
@@ -155,6 +160,7 @@ pub fn prefs_get(state: State<'_, Prefs>) -> Document {
 pub async fn prefs_set(app: AppHandle, document: Document) -> Result<Document, Failure> {
     let next = document.checked()?;
     let state = app.state::<Prefs>();
+    let _saving = state.saving.lock().await;
     let previous = state.get();
     let dir = state.dir.clone();
     let stored = next.clone();
@@ -170,6 +176,21 @@ pub async fn prefs_set(app: AppHandle, document: Document) -> Result<Document, F
     })
     .await?;
     *state.document.lock().unwrap() = next.clone();
+    if next.transcode != previous.transcode {
+        let control = app.state::<player::Control>();
+        for id in previous.transcode.keys().chain(
+            next.transcode
+                .keys()
+                .filter(|id| !previous.transcode.contains_key(*id)),
+        ) {
+            if previous.transcode.get(id) != next.transcode.get(id) {
+                let choice = next.transcode.get(id).cloned().unwrap_or_default();
+                control
+                    .request(player::Intent::Quality(id.clone(), choice))
+                    .await?;
+            }
+        }
+    }
     if next.gain() != previous.gain() {
         apply_gain(&app);
     }

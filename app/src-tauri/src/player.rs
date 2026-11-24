@@ -1,6 +1,7 @@
 //! One owner pumps pp-audio and serializes playback intents from IPC and MPRIS.
 use crate::{
     library::{self, Browse, Mirror, Track, tracks_for_queue},
+    prefs::Transcode,
     server::{Accounts, Failure, blocking},
 };
 use pp_audio::{
@@ -69,6 +70,8 @@ pub struct PlayerState {
     pub queue_revision: u64,
     pub revision: u64,
     pub seek_revision: u64,
+    pub stream: Option<pp_audio::StreamInfo>,
+    pub seek_pending: bool,
 }
 
 impl Default for PlayerState {
@@ -85,6 +88,8 @@ impl Default for PlayerState {
             queue_revision: 0,
             revision: 0,
             seek_revision: 0,
+            stream: None,
+            seek_pending: false,
         }
     }
 }
@@ -128,12 +133,44 @@ impl Snapshot {
 pub struct Prepared {
     audio: pp_audio::QueueItem,
     track: Track,
+    media: Media,
 }
 
 #[derive(Clone)]
 struct Entry {
     public: QueueItem,
     audio: pp_audio::QueueItem,
+    media: Media,
+}
+
+#[derive(Clone)]
+struct Media {
+    server: String,
+    client: pp_subsonic::Client,
+    track_id: String,
+    cache: StreamCache,
+    original: StreamRequest,
+    quality: Transcode,
+}
+
+impl Media {
+    fn source(&self) -> pp_audio::StreamSource {
+        let mut request = self.original.clone();
+        if let Some(format) = self.quality.format.as_deref() {
+            request.url = self
+                .client
+                .stream_url(&self.track_id, self.quality.max_bit_rate, Some(format))
+                .as_url()
+                .clone();
+            request.cache_key = format!(
+                "{}:{format}:{}",
+                request.cache_key.trim_end_matches(":raw"),
+                self.quality.max_bit_rate.unwrap_or_default()
+            );
+            request.extension = Some(format.into());
+        }
+        self.cache.source(request)
+    }
 }
 
 pub enum Intent {
@@ -160,6 +197,8 @@ pub enum Intent {
     Favourite(String, bool),
     /// ReplayGain mode, preamp and the fallback for untagged audio (Settings > Playback).
     Gain(pp_audio::ReplayGainSettings),
+    Quality(String, Transcode),
+    ReloadQuality(String),
     /// Put last session's queue back, paused, at a row and a position (Settings > General).
     Restore(Vec<Prepared>, usize, f64),
 }
@@ -236,7 +275,7 @@ impl Control {
         let _ = self.tx.send(Request::Command(intent, None));
     }
 
-    async fn request(&self, intent: Intent) -> Result<(), Failure> {
+    pub(crate) async fn request(&self, intent: Intent) -> Result<(), Failure> {
         let (reply, receiver) = oneshot::channel();
         self.tx
             .send(Request::Command(intent, Some(reply)))
@@ -371,7 +410,13 @@ impl Engine {
                 PlayerEvent::Position(_)
                 | PlayerEvent::QueueChanged(_)
                 | PlayerEvent::TrackChanged(_) => changed = true,
-                PlayerEvent::Error(_) => {
+                PlayerEvent::SeekFailed(_) => {
+                    error = Some(Failure::new(
+                        "seek",
+                        "Could not open audio at that position.",
+                    ));
+                }
+                PlayerEvent::Error(_) if error.is_none() => {
                     error = Some(Failure::new(
                         "audio",
                         "Playback encountered an audio error.",
@@ -398,6 +443,7 @@ struct Playback {
     gain: pp_audio::ReplayGainSettings,
     last_checkpoint: Option<Instant>,
     waveform_track: Option<pp_audio::TrackId>,
+    waveform_source: Option<Arc<dyn pp_audio::Source>>,
     waveform_ready: bool,
     waveform_checked: Option<Instant>,
 }
@@ -427,6 +473,7 @@ impl Playback {
                         track: prepared.track,
                     },
                     audio: prepared.audio,
+                    media: prepared.media,
                 }
             })
             .collect()
@@ -586,6 +633,36 @@ impl Playback {
                 self.gain = settings;
                 if let Some(engine) = &mut self.engine {
                     engine.audio.set_replay_gain(settings);
+                }
+            }
+            Quality(server, quality) => {
+                if let Some(engine) = &mut self.engine {
+                    let mut sources = HashMap::new();
+                    for (&id, entry) in &mut engine.entries {
+                        if entry.media.server == server && entry.media.quality != quality {
+                            entry.media.quality = quality.clone();
+                            entry.audio.source = Arc::new(entry.media.source());
+                            sources.insert(id, Arc::clone(&entry.audio.source));
+                        }
+                    }
+                    if !sources.is_empty() {
+                        engine.audio.update_sources(sources);
+                    }
+                }
+            }
+            ReloadQuality(queue_id) => {
+                if let Some(engine) = &mut self.engine
+                    && engine
+                        .audio
+                        .current_track()
+                        .and_then(|id| engine.entries.get(&id))
+                        .is_some_and(|entry| entry.public.queue_id == queue_id)
+                    && let Some(position) = engine.audio.reload_source().map_err(|_| {
+                        Failure::new("quality", "Could not switch the playing track’s quality.")
+                    })?
+                {
+                    self.view.position_secs = position.as_secs_f64();
+                    self.view.seek_revision += 1;
                 }
             }
             Restore(tracks, index, position) => {
@@ -800,8 +877,13 @@ impl Playback {
         self.waveform_checked = Some(Instant::now());
         let Some(engine) = &self.engine else { return };
         let id = engine.audio.current_track();
-        let changed = self.waveform_track != id;
+        let source = engine.audio.current_source();
+        let changed = self.waveform_track != id
+            || matches!((&self.waveform_source, source), (Some(old), Some(new)) if !Arc::ptr_eq(old, new));
         self.waveform_track = id;
+        if changed {
+            self.waveform_source = source.cloned();
+        }
         if changed {
             self.waveform_ready = false;
         }
@@ -825,7 +907,7 @@ impl Playback {
         // The decoder reports a failure once through its event stream.
         let _ = engine.output.pump(&mut engine.audio);
         let (changed, error) = engine.drain();
-        self.dirty |= changed;
+        self.dirty |= changed || engine.audio.seek_pending() != self.view.seek_pending;
         error
     }
 
@@ -867,6 +949,8 @@ impl Playback {
                 self.view.position_secs = 0.0;
             }
             self.view.current = current;
+            self.view.stream = engine.audio.stream_info();
+            self.view.seek_pending = engine.audio.seek_pending();
             self.view.status = match engine.state {
                 _ if self.stopped => Status::Stopped,
                 pp_audio::PlayerState::Playing | pp_audio::PlayerState::Buffering => {
@@ -1019,28 +1103,20 @@ async fn prepare_rows(
     .await?;
     let state = app.state::<AudioCache>();
     let cache = state.get().await?;
-    // Settings > Playback: this server's transcoding choice. None means the original file.
-    let transcode = app.state::<crate::prefs::Prefs>().transcode(&id);
+    let quality = app.state::<crate::prefs::Prefs>().transcode(&id);
     Ok(tracks
         .into_iter()
         .map(|row| {
             row.map(|(track, raw)| {
-                let mut request = original_stream(&id, &client, &raw);
-                if let Some((format, rate)) = &transcode {
-                    request.url = client
-                        .stream_url(&track.id, *rate, Some(format))
-                        .as_url()
-                        .clone();
-                    request.cache_key = format!(
-                        "{id}/{}:{:?}:{:?}:{format}:{}",
-                        track.id,
-                        raw.size,
-                        raw.created,
-                        rate.unwrap_or(0)
-                    );
-                    request.extension = Some(format.clone());
-                }
-                let mut audio = pp_audio::QueueItem::new(cache.source(request));
+                let media = Media {
+                    server: id.clone(),
+                    client: client.clone(),
+                    track_id: track.id.clone(),
+                    cache: cache.clone(),
+                    original: original_stream(&id, &client, &raw),
+                    quality: quality.clone(),
+                };
+                let mut audio = pp_audio::QueueItem::new(media.source());
                 audio.artist = Some(track.artist_id.clone());
                 audio.album = Some(track.album_id.clone());
                 audio.duration = (track.duration_secs > 0)
@@ -1053,7 +1129,11 @@ async fn prepare_rows(
                         album_peak: gain.album_peak,
                     };
                 }
-                Prepared { audio, track }
+                Prepared {
+                    audio,
+                    track,
+                    media,
+                }
             })
         })
         .collect())
@@ -1149,6 +1229,41 @@ action!(player_play_queue_item(queue_id: String) => Intent::GoTo(queue_id));
 action!(player_move_queue_item(queue_id: String, before_queue_id: Option<String>) => Intent::Move(queue_id, before_queue_id));
 action!(player_remove_queue_item(queue_id: String) => Intent::Remove(queue_id));
 action!(player_clear_queue() => Intent::Clear);
+
+#[tauri::command]
+pub async fn player_quality_formats(
+    app: AppHandle,
+    queue_id: String,
+) -> Result<Option<Vec<&'static str>>, Failure> {
+    let state = app.state::<Control>().view().borrow().state.clone();
+    let Some(row) = state.current.filter(|row| row.queue_id == queue_id) else {
+        return Ok(None);
+    };
+    let accounts = app.state::<Accounts>();
+    let (id, client) = accounts.client().await?;
+    if !accounts.supports(&id, "transcoding") {
+        return Ok(None);
+    }
+    let (opus, mp3) = tokio::join!(
+        client.supports_transcode(&row.track.id, "opus"),
+        client.supports_transcode(&row.track.id, "mp3"),
+    );
+    Ok(Some(
+        [(opus?, "opus"), (mp3?, "mp3")]
+            .into_iter()
+            .filter_map(|(available, format)| available.then_some(format))
+            .collect(),
+    ))
+}
+
+#[tauri::command]
+pub async fn player_apply_quality(
+    queue_id: String,
+    control: State<'_, Control>,
+) -> Result<PlayerState, Failure> {
+    control.request(Intent::ReloadQuality(queue_id)).await?;
+    Ok(control.view.borrow().state.clone())
+}
 
 #[tauri::command]
 pub async fn player_play_now(
