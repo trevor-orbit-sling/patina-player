@@ -8,6 +8,7 @@ for name in sys.argv[1:]:
     path = Path(name)
     groups = defaultdict(lambda: defaultdict(int))
     processes = defaultdict(set)
+    per_process = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
     rejected = defaultdict(set)
     loads = defaultdict(list)
     with path.open(newline='') as f:
@@ -19,9 +20,13 @@ for name in sys.argv[1:]:
             loads[key].append(float(row['load_1m']))
             groups[key][elapsed] += int(row['pss_kib'])
             processes[key].add(row['process'])
+            per_process[key][row['process']][elapsed] += int(row['pss_kib'])
     print(f'\n{path}\nExcluded samples without recorded load below 8: {sum(map(len, rejected.values()))}')
     print(f'phase | samples | first MiB | median MiB | last MiB | peak MiB | load range | processes')
     for phase, samples in groups.items():
         values = [samples[t]/1024 for t in sorted(samples)]
         suffix = f' (INVALID: {len(rejected[phase])} high-load samples omitted)' if rejected[phase] else ''
         print(f'{phase}{suffix} | {len(values)} | {values[0]:.1f} | {statistics.median(values):.1f} | {values[-1]:.1f} | {max(values):.1f} | {min(loads[phase]):.2f}–{max(loads[phase]):.2f} | {", ".join(sorted(processes[phase]))}')
+        for process, samples_by_time in sorted(per_process[phase].items()):
+            p = [samples_by_time[t]/1024 for t in sorted(samples_by_time)]
+            print(f'  {process} | {len(p)} | {p[0]:.1f} | {statistics.median(p):.1f} | {p[-1]:.1f} | {max(p):.1f}')
