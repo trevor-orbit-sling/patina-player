@@ -1,0 +1,38 @@
+/* Master page scaffolding only (the bar, section headings, specimen frames). Not product CSS. */
+@layer page {
+  html { scroll-padding-block-start: 64px; background: var(--pp-mock-desk); }
+  body.mp { margin: 0; background: var(--pp-mock-desk); color: var(--pp-mock-sysbar-ink); font: var(--pp-text-m)/1.5 var(--pp-font-ui); --pp-win-h: clamp(600px, calc(100vh - 150px), 860px); }
+  .mp :focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+  .mp-skip { position: absolute; inset-inline-start: 8px; inset-block-start: -48px; z-index: 30; padding: 8px 12px; border-radius: var(--pp-radius-s); background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+  .mp-skip:focus { inset-block-start: 8px; }
+  .mp-bar { position: sticky; inset-block-start: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-block-size: 48px; padding: 8px 16px; background: var(--md-sys-color-surface-container); box-shadow: 0 1px 0 var(--md-sys-color-outline-variant); }
+  .mp-bar__name { font-weight: 700; margin-inline-end: auto; white-space: nowrap; }
+  .mp-bar__name span { font-weight: 400; color: var(--md-sys-color-on-surface-variant); }
+  .mp-bar__group { display: flex; align-items: center; gap: 8px; font-size: var(--pp-text-xs); color: var(--md-sys-color-on-surface-variant); }
+  .mp-toc { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 12px 16px 0; font-size: var(--pp-text-s); max-inline-size: 1480px; margin-inline: auto; }
+  .mp-toc a, .mp-head a { color: inherit; text-underline-offset: 3px; }
+  .mp-section { max-inline-size: 1480px; margin-inline: auto; padding: 24px 16px 8px; }
+  .mp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-block-end: 12px; }
+  .mp-head h2 { font-size: var(--pp-text-l); font-weight: 700; margin: 0; }
+  .mp-head p { margin: 0; font-size: var(--pp-text-s); opacity: 0.82; max-inline-size: 90ch; }
+  .mp-win { border-radius: 12px; overflow: clip; box-shadow: var(--pp-shadow-float), 0 0 0 1px var(--md-sys-color-outline-variant); }
+  .mp-barwin { container: ppwin / inline-size; border-radius: 12px; overflow: clip; box-shadow: 0 0 0 1px var(--md-sys-color-outline-variant); margin-block-end: 16px; }
+  .mp-panel { border-radius: 12px; padding: 24px; box-shadow: 0 0 0 1px var(--md-sys-color-outline-variant); }
+  .mp-specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 32px 40px; }
+  .mp-spec__title { font-size: var(--pp-text-m); font-weight: 700; margin-block-end: 12px; }
+  .mp-spec__body { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; }
+  .mp-spec__note { margin-block-start: 12px; font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); max-inline-size: 65ch; -webkit-user-select: text; user-select: text; }
+  .mp-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 24px; }
+  .mp-role { display: flex; align-items: center; gap: 12px; font-size: var(--pp-text-xs); -webkit-user-select: text; user-select: text; }
+  .mp-role__chip { inline-size: 40px; block-size: 24px; border-radius: var(--pp-radius-xs); box-shadow: inset 0 0 0 1px var(--md-sys-color-outline-variant); flex: none; }
+  .mp-role code, .mp-kv code { font-family: var(--pp-font-mono); }
+  .mp-kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; align-items: center; font-size: var(--pp-text-s); }
+  .mp-kv dt { color: var(--md-sys-color-on-surface-variant); }
+  .mp-kv dd { margin: 0; min-inline-size: 0; }
+  .mp-shape { display: inline-grid; place-items: center; inline-size: 64px; block-size: 44px; margin-inline-end: 8px; background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-size: var(--pp-text-xs); }
+  .mp-space { display: inline-block; block-size: 12px; background: var(--md-sys-color-primary); border-radius: 2px; margin-inline-end: 8px; vertical-align: middle; }
+  @media (max-width: 1150px) { .mp-bar__group > span, .mp-bar__name span { display: none; } .mp-bar { gap: 8px; padding-inline: 12px; } }
+  [data-only] .mp-toc, [data-only] .mp-head, [data-only] .mp-section[hidden] { display: none; }
+  [data-only] body.mp { --pp-win-h: calc(100vh - 96px); }
+  [data-only] .mp-section { padding-block: 16px; }
+}

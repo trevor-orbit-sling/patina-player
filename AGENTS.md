@@ -1,6 +1,6 @@
 # Patina Player: agent rules
 
-Read `roadmap.md` first. Your task names a roadmap item; its Definition of done and Proof method are your contract.
+Read `roadmap.md` first. For any UI work also read `design/DESIGN.md` and match `design/master.html`. Your task names a roadmap item; its Definition of done and Proof method are your contract.
 
 ## Layout
 - `crates/pp-*`: Rust libraries (no Tauri dependency). `app/src-tauri`: Tauri 2 shell. `app/src`: SvelteKit (static) + TypeScript UI.
