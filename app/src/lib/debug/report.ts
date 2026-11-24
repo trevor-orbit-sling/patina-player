@@ -23,6 +23,14 @@ export function serverLine(server: DiagnosticsSnapshot['server']): string {
 
 export function syncLine(sync: DiagnosticsSnapshot['sync']): string {
   const at = when(sync?.finishedAt);
+  const line = outcome(sync, at);
+  if (sync?.albums == null || sync.status === 'running') return line;
+  const n = new Intl.NumberFormat('en-AU');
+  const took = sync.durationMs == null ? '' : ` in ${sync.durationMs >= 10_000 ? Math.round(sync.durationMs / 1000) : (sync.durationMs / 1000).toFixed(1)} s`;
+  return `${line} · ${n.format(sync.albums)} albums and ${n.format(sync.tracks ?? 0)} tracks fetched${took}`;
+}
+
+function outcome(sync: DiagnosticsSnapshot['sync'], at: string): string {
   switch (sync?.status) {
     case 'running': return 'Syncing now';
     case 'complete': return at ? `Finished ${at}` : 'Finished';
@@ -84,7 +92,7 @@ export function reportText(snapshot: DiagnosticsSnapshot | null, log: string[] |
     '',
     `Cache: ${cacheLine(s.cache)}`,
     `Memory (PSS): ${megabytes(s.memory?.totalPssBytes)}`,
-    ...(s.memory?.processes ?? []).map((p) => `  ${p.name} (${p.pid}): PSS ${megabytes(p.pssBytes)}, RSS ${megabytes(p.rssBytes)}`),
+    ...(s.memory?.processes ?? []).map((p) => `  ${p.name} (${p.pid}): PSS ${megabytes(p.pssBytes)}${p.rssBytes == null ? '' : `, RSS ${megabytes(p.rssBytes)}`}`),
     '',
     `Audio output: ${s.audio?.output ?? 'Not reported'}`,
     `Stream: ${streamLine(s.audio)}`,

@@ -151,6 +151,40 @@ async function save(draft: ServerDraft): Promise<SaveResult> {
   }
 }
 
+/** `diagnostics_snapshot` as the backend sends it (app/src-tauri/src/diagnostics.rs). */
+interface BackendDiagnostics {
+  appVersion?: string; gitCommit?: string | null; webkitGtkVersion?: string | null; gtkVersion?: string | null; debugBuild?: boolean;
+  lastSync?: { at?: number; ok?: boolean; error?: string | null; albums?: number; tracks?: number; durationMs?: number } | null;
+  memory?: { process?: string; pid: number; pssBytes?: number | null; rssBytes?: number | null }[] | null;
+  audio?: { output?: string | null; streamFormat?: { codec?: string | null; sampleRate?: number | null; channels?: number | null; bitDepth?: number | null; bitrateKbps?: number | null } | null } | null;
+}
+
+/**
+ * Into the shape the UI reads. The backend's `server` and `cache` groups are left out on purpose:
+ * the window already has both in more detail (the server's name and API version, covers and audio
+ * apart), and Settings > About falls back to those.
+ */
+function diagnosticsFromBackend(raw: BackendDiagnostics): DiagnosticsSnapshot {
+  // The kernel cuts a process name to 15 characters ("WebKitWebProces"): give the known ones their whole name back.
+  const whole = (name: string) => ['WebKitWebProcess', 'WebKitNetworkProcess', 'WebKitGPUProcess'].find((known) => name.length === 15 && known.startsWith(name)) ?? name;
+  const processes = (raw.memory ?? []).map((p) => ({ pid: p.pid, name: p.process ? whole(p.process) : `process ${p.pid}`, pssBytes: p.pssBytes ?? 0, rssBytes: p.rssBytes ?? null }));
+  const last = raw.lastSync;
+  const stream = raw.audio?.streamFormat;
+  return {
+    app: { version: raw.appVersion ?? null, commit: raw.gitCommit ?? null, debugBuild: raw.debugBuild ?? import.meta.env.DEV },
+    runtime: { webkitGtk: raw.webkitGtkVersion ?? null, gtk: raw.gtkVersion ?? null },
+    sync: last ? {
+      status: last.ok ? 'complete' : 'error', finishedAt: last.at ? new Date(last.at * 1000).toISOString() : null, error: last.error ?? null,
+      albums: last.albums ?? null, tracks: last.tracks ?? null, durationMs: last.durationMs ?? null,
+    } : undefined,
+    memory: processes.length ? { processes, totalPssBytes: processes.reduce((sum, p) => sum + p.pssBytes, 0) } : null,
+    audio: raw.audio ? {
+      output: raw.audio.output ?? null,
+      stream: stream ? { codec: stream.codec ?? null, sampleRate: stream.sampleRate ?? null, bitDepth: stream.bitDepth ?? null, channels: stream.channels ?? null, bitRateKbps: stream.bitrateKbps ?? null } : null,
+    } : null,
+  };
+}
+
 /** patina-player-debug-20261124-1912.zip: sorts by date, and two exports a minute apart do not collide. */
 export function bundleName(now = new Date()): string {
   const two = (n: number) => String(n).padStart(2, '0');
@@ -256,13 +290,14 @@ export function createTauriApi(): TauriApi {
       restoreQueue: (trackIds, index, positionSecs) => invoke('player_restore', { trackIds, index, positionSecs }),
     },
     diagnostics: {
-      snapshot: () => invoke<DiagnosticsSnapshot>('diagnostics_snapshot'),
+      snapshot: async () => diagnosticsFromBackend(await invoke<BackendDiagnostics>('diagnostics_snapshot')),
       logTail: (lines) => invoke<string[]>('log_tail', { lines }),
       openLogFolder: () => invoke('log_open_folder'),
       exportBundle: (path) => invoke('debug_bundle_export', { path }),
       defaultBundlePath: async () => {
-        const { downloadDir, join } = await import('@tauri-apps/api/path');
-        return join(await downloadDir(), bundleName());
+        const { downloadDir, homeDir, join } = await import('@tauri-apps/api/path');
+        // Not every session has a Downloads folder set (a bare window manager, a test session): home is next best.
+        return join(await downloadDir().catch(() => homeDir()), bundleName());
       },
     },
     desktop: {

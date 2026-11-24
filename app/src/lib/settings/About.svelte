@@ -36,10 +36,14 @@
     snapshot = {
       ...base,
       server: base.server ?? (active ? { name: active.name, ...active.probe } : null),
-      sync: base.sync ?? {
-        status: status.status, error: status.status === 'error' ? status.error.message : null,
-        finishedAt: status.status === 'complete' ? new Date(status.finishedAt * 1000).toISOString() : active?.lastSyncedAt ?? null,
-      },
+      // A sync that is running or has just failed is told by the live status: it carries the
+      // error's own words, where the backend's record of the last sync keeps only its code.
+      sync: status.status === 'running' ? { status: 'running' }
+        : status.status === 'error' ? { ...base.sync, status: 'error', error: status.error.message }
+        : base.sync ?? {
+          status: status.status,
+          finishedAt: status.status === 'complete' ? new Date(status.finishedAt * 1000).toISOString() : active?.lastSyncedAt ?? null,
+        },
       cache: base.cache ?? (cache.status === 'fulfilled' ? cache.value : null),
     };
     log = tail.status === 'fulfilled' ? tail.value.map(redact) : null;
@@ -119,6 +123,8 @@
   }
   debug.start();
   const s = $derived(snapshot ?? {});
+  /** The backend may report resident size too; the column only shows when it does. */
+  const resident = $derived(s.memory?.processes?.some((process) => process.rssBytes != null) ?? false);
 </script>
 
 <div class="pp-settings pp-settings--one pp-settings--wide">
@@ -127,7 +133,7 @@
       <div class="pp-banner pp-banner--stack" role="alert" style:margin-block-end="var(--pp-space-4)">
         <Icon name="triangle-alert" />
         <div class="pp-banner__text">
-          <span>This build can’t report its own diagnostics. What the window already knows is shown below; the versions, memory and audio rows need the backend.</span>
+          <span>The diagnostics couldn’t be read. What the window already knows is shown below; the versions, memory and audio rows are missing until it works.</span>
           <span class="pp-mono">{failure}</span>
         </div>
         <button class="pp-btn" onclick={load}>Try again</button>
@@ -203,15 +209,15 @@
           {#if s.memory?.processes?.length}
             <table class="pp-report-table">
               <caption class="visually-hidden">Memory used by Patina Player and its web processes</caption>
-              <thead><tr><th scope="col">Process</th><th scope="col" class="is-num">In use (PSS)</th><th scope="col" class="is-num">Resident (RSS)</th></tr></thead>
+              <thead><tr><th scope="col">Process</th><th scope="col" class="is-num">In use (PSS)</th>{#if resident}<th scope="col" class="is-num">Resident (RSS)</th>{/if}</tr></thead>
               <tbody>
                 {#each s.memory.processes as process (process.pid)}
-                  <tr><th scope="row">{process.name} <span class="pp-facts__aside">{process.pid}</span></th><td class="is-num">{megabytes(process.pssBytes)}</td><td class="is-num">{megabytes(process.rssBytes)}</td></tr>
+                  <tr><th scope="row">{process.name} <span class="pp-facts__aside">{process.pid}</span></th><td class="is-num">{megabytes(process.pssBytes)}</td>{#if resident}<td class="is-num">{megabytes(process.rssBytes)}</td>{/if}</tr>
                 {/each}
               </tbody>
-              <tfoot><tr><th scope="row">Total</th><td class="is-num">{megabytes(s.memory.totalPssBytes ?? s.memory.processes.reduce((sum, p) => sum + p.pssBytes, 0))}</td><td></td></tr></tfoot>
+              <tfoot><tr><th scope="row">Total</th><td class="is-num">{megabytes(s.memory.totalPssBytes ?? s.memory.processes.reduce((sum, p) => sum + p.pssBytes, 0))}</td>{#if resident}<td></td>{/if}</tr></tfoot>
             </table>
-            <p class="pp-help" style:margin-block-start="var(--pp-space-2)">PSS counts shared memory once across processes, so the total is what Patina really costs. RSS counts it in every process.</p>
+            <p class="pp-help" style:margin-block-start="var(--pp-space-2)">PSS counts shared memory once across processes, so the total is what Patina really costs.{resident ? ' RSS counts it in every process.' : ''}</p>
           {:else}
             <p class="pp-help">Not reported.</p>
           {/if}

@@ -22,7 +22,7 @@ function snapshot(): DiagnosticsSnapshot {
     },
     sync: failed
       ? { status: 'error', finishedAt: '2026-11-24T19:12:04+08:00', error: 'The server’s answer did not add up: album 6zbP5qoAEa1vKtzMt5WNCx reports 14 songs and returned 13.' }
-      : { status: 'complete', finishedAt: '2026-11-24T19:12:04+08:00', error: null },
+      : { status: 'complete', finishedAt: '2026-11-24T19:12:04+08:00', error: null, albums: 12, tracks: 148, durationMs: 5800 },
     cache: { coverFiles: 412, coverBytes: 38_400_000, audioBytes: 512_000_000, audioLimitBytes: 1024 * MB },
     memory: {
       totalPssBytes: 118 * MB + web + 41 * MB,

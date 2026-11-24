@@ -458,10 +458,14 @@ export interface DiagnosticsSnapshot {
     openSubsonic?: boolean; extensions?: { name: string; versions: number[] }[];
   } | null;
   /** The last sync. `error` is the real error text, not a summary. `finishedAt` is ISO 8601. */
-  sync?: { status?: 'idle' | 'running' | 'complete' | 'error'; finishedAt?: string | null; error?: string | null } | null;
+  sync?: {
+    status?: 'idle' | 'running' | 'complete' | 'error'; finishedAt?: string | null; error?: string | null;
+    /** What that sync fetched and how long it took, when the backend recorded it. */
+    albums?: number | null; tracks?: number | null; durationMs?: number | null;
+  } | null;
   cache?: Partial<CacheUsage> | null;
   /** The app's own process and its WebKit processes. PSS shares shared pages out fairly, so the total is honest. */
-  memory?: { totalPssBytes?: number; processes?: { pid: number; name: string; rssBytes: number; pssBytes: number }[] } | null;
+  memory?: { totalPssBytes?: number; processes?: { pid: number; name: string; pssBytes: number; rssBytes?: number | null }[] } | null;
   audio?: {
     output?: string | null;
     /** `null` while nothing is playing. */

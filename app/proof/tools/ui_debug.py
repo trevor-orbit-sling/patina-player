@@ -202,7 +202,7 @@ if want("mock"):
         log.note(not js(d, "return !!document.querySelector('.pp-devlay')"), "its own close button hides it; with the switch off again the shortcut is dead")
         log.note(not errors(d), f"console errors: {errors(d)}")
 
-    log.section("Diagnostics states: a failed sync, and a backend without the commands")
+    log.section("Diagnostics states: a failed sync, and a backend whose diagnostics commands fail")
     quit_fully()
     with app(scenario="syncerror", size=(1280, 800)) as d:
         go(d, "/settings?section=about", 0.8)
@@ -213,8 +213,8 @@ if want("mock"):
     with app(scenario="nodiag", size=(1280, 800)) as d:
         go(d, "/settings?section=about", 0.8)
         banner = text(d, "#settings-panel .pp-banner"); facts = js(d, "return [...document.querySelectorAll('.pp-facts--report dt')].map((dt) => dt.textContent.trim() + ': ' + dt.nextElementSibling.textContent.replace(/\\s+/g, ' ').trim())")
-        log.note("can’t report its own diagnostics" in banner and "Try again" in banner and "Server: Navidrome 0.58.0 (mock) · Sample library" in facts and "WebKitGTK: Not reported" in facts and any(f.startswith("Cache: 488 MB") for f in facts),
-                 f"no diagnostics commands: a banner with Try again, and the page still shows what the window knows: {facts}")
+        log.note("diagnostics couldn’t be read" in banner and "Try again" in banner and "Server: Navidrome 0.58.0 (mock) · Sample library" in facts and "WebKitGTK: Not reported" in facts and any(f.startswith("Cache: 488 MB") for f in facts),
+                 f"diagnostics command failing: a banner with Try again, and the page still shows what the window knows: {facts}")
         log.note("can’t be read" in text(d, "[aria-labelledby=ab-log]"), f"log group: “{text(d, '[aria-labelledby=ab-log] .pp-help')}”")
         shot(d, "debug-about-nodiag.png")
     quit_fully()
@@ -273,9 +273,30 @@ if want("real"):
         go(d, "/settings?section=about", 1.2)
         banner = text(d, "#settings-panel .pp-banner")
         facts = js(d, "return [...document.querySelectorAll('.pp-facts--report dt')].map((dt) => dt.textContent.trim() + ': ' + dt.nextElementSibling.textContent.replace(/\\s+/g, ' ').trim())")
-        have = banner is None
-        log.note(None, f"diagnostics commands present in this build: {have}" + ("" if have else f" (banner: “{banner[:150]}”)"))
-        log.note(any(f.startswith("Server: Navidrome 0.64") for f in facts) and any(f.startswith("Last sync: Finished") for f in facts) and any(f.startswith("Cache: ") and "Not reported" not in f for f in facts), f"facts: {facts}")
+        log.note(banner is None, f"the backend's diagnostics commands answer (no banner): {banner}")
+        fact = lambda name: next((f.split(': ', 1)[1] for f in facts if f.startswith(name + ': ')), '')
+        log.note(fact("Patina Player").startswith("0.1.0") and fact("WebKitGTK")[:1].isdigit() and fact("GTK")[:1].isdigit(), f"versions from the backend: Patina Player {fact('Patina Player')}, WebKitGTK {fact('WebKitGTK')}, GTK {fact('GTK')}")
+        log.note(fact("Server").startswith("Navidrome 0.64") and "Dev Navidrome" in fact("Server") and "OpenSubsonic" in fact("Subsonic API") and fact("Extensions") not in ("", "None reported"), f"server: {fact('Server')}; API {fact('Subsonic API')}; extensions {fact('Extensions')}")
+        log.note(fact("Last sync").startswith("Finished") and "albums" in fact("Last sync") and "audio" in fact("Cache") and "covers" in fact("Cache") and fact("Stream") == "Nothing is playing", f"last sync: {fact('Last sync')}; cache: {fact('Cache')}; output: {fact('Audio output')}; stream: {fact('Stream')}")
+        mem = js(d, "return [...document.querySelectorAll('.pp-report-table tbody tr')].map((r) => r.textContent.replace(/\\s+/g, ' ').trim())")
+        total = text(d, ".pp-report-table tfoot")
+        log.note(len(mem) >= 2 and mem[0].startswith("patina-player") and any(m.startswith("WebKitWebProcess ") for m in mem) and "MB" in total, f"memory per process (load {open('/proc/loadavg').read().split()[0]}, debug build, not a measurement): {mem}; {total}")
+        lines = js(d, "return (document.querySelector('.pp-log')?.textContent || '').split('\\n')")
+        log.note(len(lines) > 5 and len(lines) <= 200 and not any(PASSWORD in line for line in lines), f"log: {len(lines)} lines from the real log file, none contains the password; newest: {lines[-1][:140]}")
+        js(d, CAPTURE); button(d, "Copy diagnostics", "#settings-panel")
+        copied = js(d, "return window.__ppCopied") or ""
+        leaks = [w for w in [PASSWORD, "http://127.0.0.1:4533", "&t=", "&s=", "u=admin"] if w in copied]
+        log.note("Version: 0.1.0" in copied and "Memory (PSS):" in copied and not leaks, f"Copy diagnostics on the real backend: {len(copied.splitlines())} lines, leaked words: {leaks}")
+        bundle = profile / "bundle" / "patina-debug.zip"; bundle.parent.mkdir()
+        button(d, "Export a debug bundle", "#settings-panel")
+        offered = js(d, "return document.getElementById('ab-path').value")
+        type_into(d, "#ab-path", str(bundle)); keys(d, Keys.ENTER); wait(d, "return !document.getElementById('ab-path')", 30); time.sleep(0.3)
+        import zipfile
+        names = zipfile.ZipFile(bundle).namelist() if bundle.exists() else []
+        blob = b"".join(zipfile.ZipFile(bundle).read(n) for n in names) if names else b""
+        log.note(offered.endswith(".zip") and "patina-player-debug-" in offered and "diagnostics.json" in names and len(names) >= 2 and PASSWORD.encode() not in blob,
+                 f"Export a debug bundle: offered {offered}; wrote {bundle} with {names}; the password is not in it")
+        go(d, "/settings?section=about", 0.8)
         shot(d, "debug-real-about.png")
         js(d, "document.querySelector(\"[role=switch][aria-labelledby='ab-overlay-l']\").click()"); time.sleep(0.4)
         log.note(call(d, "settings_get", {"key": "debug"}) == {"overlay": True}, "the overlay switch is saved by the backend (settings key “debug”)")
@@ -286,7 +307,7 @@ if want("real"):
         ok = len(rows) >= 4 and all(len(r) == 4 and int(r[1]) >= 1 and float(r[2]) >= 0 and float(r[3]) >= float(r[2]) for r in rows) and [float(r[3]) for r in rows] == sorted((float(r[3]) for r in rows), reverse=True)
         log.note(ok, f"backend call timings, slowest first, p50 <= p95: {rows}")
         head = text(d, ".pp-devlay__facts")
-        log.note(int(head.split("Frames")[1].split("fps")[0]) > 0, f"overlay: {head}")
+        log.note(int(head.split("Frames")[1].split("fps")[0]) > 0 and "PSS" in head, f"overlay, with memory from the backend: {head}")
         shot(d, "debug-real-overlay.png")
         log.note(not errors(d), f"console errors: {errors(d)}")
     keyring.terminate()

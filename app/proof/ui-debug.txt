@@ -31,7 +31,7 @@ PASS  console errors: []
 
 Sync states in the server block and the footer (mock sync)
 PASS  while syncing: dot pp-status-dot--syncing, footer “Syncing: 2,400 albums · 30,000 tracks”, tooltip “Sample library listener at music.example.net Syncing: 5,600 albums so far Last synced 24 Nov 2026, 5:12 am”
-PASS  after it finishes the footer line is gone and the tooltip says: “Sample library listener at music.example.net Synced 24 Nov 2026, 8:49 pm”
+PASS  after it finishes the footer line is gone and the tooltip says: “Sample library listener at music.example.net Synced 24 Nov 2026, 9:18 pm”
 
 Onboarding asks for an optional name (mock first run)
 PASS  Connect step fields, in order: ['Server address', 'Username', 'Password', 'Name optional']
@@ -40,13 +40,13 @@ PASS  saved with no name typed: named “music.example.net” (no scheme, no sla
 
 Settings > About & diagnostics (mock)
 PASS  tabs, the last one fully visible: ['General', 'Server', 'Playback', 'Appearance', 'Now Playing', 'Shortcuts', 'About']
-PASS  facts: ['Patina Player: 0.1.0 (21d0c21)', 'WebKitGTK: 2.50.1', 'GTK: 3.24.51', 'Server: Navidrome 0.58.0 (mock) · Sample library', 'Subsonic API: 1.16.1 · OpenSubsonic', 'Extensions: transcodeOffsetformPostsongLyricsindexBasedQueue', 'Last sync: Finished 24 Nov 2026, 7:12 pm', 'Cache: 488 MB of 1.0 GB audio · 37 MB in 412 covers', 'Audio output: Scarlett 2i2 USB (sample)', 'Stream: FLAC · 44.1 kHz · 16 bit · stereo · 987 kbit/s']
-PASS  memory, per process with a total: ['ProcessIn use (PSS)Resident (RSS)', 'patina-player 48211118 MB164 MB', 'WebKitWebProcess 48240246 MB304 MB', 'WebKitNetworkProcess 4823641 MB72 MB', 'Total405 MB']
+PASS  facts: ['Patina Player: 0.1.0 (21d0c21)', 'WebKitGTK: 2.50.1', 'GTK: 3.24.51', 'Server: Navidrome 0.58.0 (mock) · Sample library', 'Subsonic API: 1.16.1 · OpenSubsonic', 'Extensions: transcodeOffsetformPostsongLyricsindexBasedQueue', 'Last sync: Finished 24 Nov 2026, 7:12 pm · 12 albums and 148 tracks fetched in 5.8 s', 'Cache: 488 MB of 1.0 GB audio · 37 MB in 412 covers', 'Audio output: Scarlett 2i2 USB (sample)', 'Stream: FLAC · 44.1 kHz · 16 bit · stereo · 987 kbit/s']
+PASS  memory, per process with a total: ['ProcessIn use (PSS)Resident (RSS)', 'patina-player 48211118 MB164 MB', 'WebKitWebProcess 48240242 MB300 MB', 'WebKitNetworkProcess 4823641 MB72 MB', 'Total401 MB']
 PASS  log: 8 lines, scrolled to the newest, keyboard reachable, long lines scroll sideways inside the box
 PASS  a line the backend failed to redact is redacted on screen; leaked words: []
-PASS  Copy diagnostics: button says Copied, 1670 characters, 31 lines, leaked words: []
+PASS  Copy diagnostics: button says Copied, 1714 characters, 31 lines, leaked words: []
       Patina Player diagnostics
-      Copied 2026-11-24T12:49:25.947Z
+      Copied 2026-11-24T13:18:48.403Z
       
       Version: 0.1.0 (21d0c21)
       WebKitGTK: 2.50.1
@@ -56,12 +56,12 @@ PASS  Copy diagnostics: button says Copied, 1670 characters, 31 lines, leaked wo
       Server: Navidrome 0.58.0 (mock)
       Subsonic API: 1.16.1 (OpenSubsonic)
       Extensions: transcodeOffset v1, formPost v1, songLyrics v1, indexBasedQueue v1
-      Last sync: Finished 24 Nov 2026, 7:12 pm
+      Last sync: Finished 24 Nov 2026, 7:12 pm · 12 albums and 148 tracks fetched in 5.8 s
       
       Cache: 488 MB of 1.0 GB audio · 37 MB in 412 covers
-      Memory (PSS): 405 MB
+      Memory (PSS): 401 MB
         patina-player (48211): PSS 118 MB, RSS 164 MB
-        WebKitWebProcess (48240): PSS 246 MB, RSS 304 MB
+        WebKitWebProcess (48240): PSS 242 MB, RSS 300 MB
         WebKitNetworkProcess (48236): PSS 41 MB, RSS 72 MB
       
       Audio output: Scarlett 2i2 USB (sample)
@@ -78,15 +78,15 @@ PASS  targets under 24 px: []
 Developer overlay (this build's UI bundle is a release one: off until switched on)
 PASS  Ctrl+Shift+D does nothing while the Settings switch is off
 PASS  switch on, saved as {"overlay":true}
-PASS  Ctrl+Shift+D shows it, below the header bar, without taking focus: Developer Reset Frames60 fps · longest 20 ms Player events0 /s Memory 401 MB PSSapp 118 MB · web 242 MB · network 41 MB Backend call timings, slowest firstBackend callnp50p95 msNo backend calls yet
+PASS  Ctrl+Shift+D shows it, below the header bar, without taking focus: Developer Reset Frames59 fps · longest 19 ms Player events0 /s Memory 403 MB PSSapp 118 MB · web 244 MB · network 41 MB Backend call timings, slowest firstBackend callnp50p95 msNo backend calls yet
 PASS  it stays up across pages
 PASS  Ctrl+Shift+D hides it again
 PASS  its own close button hides it; with the switch off again the shortcut is dead
 PASS  console errors: []
 
-Diagnostics states: a failed sync, and a backend without the commands
+Diagnostics states: a failed sync, and a backend whose diagnostics commands fail
 PASS  the last sync's real error text is shown: “The server’s answer did not add up: album 6zbP5qoAEa1vKtzMt5WNCx reports 14 songs and returned 13.”
-PASS  no diagnostics commands: a banner with Try again, and the page still shows what the window knows: ['Patina Player: Not reported', 'WebKitGTK: Not reported', 'GTK: Not reported', 'Server: Navidrome 0.58.0 (mock) · Sample library', 'Subsonic API: 1.16.1 · OpenSubsonic', 'Extensions: transcodeOffsetformPostsongLyricsindexBasedQueue', 'Last sync: Finished 24 Nov 2026, 5:12 am', 'Cache: 488 MB of 1.0 GB audio · 37 MB in 412 covers', 'Audio output: Not reported', 'Stream: Not reported']
+PASS  diagnostics command failing: a banner with Try again, and the page still shows what the window knows: ['Patina Player: Not reported', 'WebKitGTK: Not reported', 'GTK: Not reported', 'Server: Navidrome 0.58.0 (mock) · Sample library', 'Subsonic API: 1.16.1 · OpenSubsonic', 'Extensions: transcodeOffsetformPostsongLyricsindexBasedQueue', 'Last sync: Finished 24 Nov 2026, 5:12 am', 'Cache: 488 MB of 1.0 GB audio · 37 MB in 412 covers', 'Audio output: Not reported', 'Stream: Not reported']
 PASS  log group: “The log can’t be read from here. Command diagnostics_snapshot not found”
 INFO  first run redirects to set-up: /welcome
 
@@ -94,16 +94,22 @@ Real backend, local Navidrome only
 PASS  onboarding with the name left empty: saved as “127.0.0.1:4533” for http://127.0.0.1:4533/
 PASS  the sync step speaks of the host, not the URL: “Patina is reading 127.0.0.1:4533. You can carry on: the app works while this finishes, and albums appear as they arrive.”
 PASS  sidebar says “127.0.0.1:4533”; sync is running: dot pp-status-dot--syncing, footer “Syncing: 0 albums · 0 tracks”
-PASS  sync complete: the footer line is empty (“”), dot pp-status-dot--synced, tooltip “127.0.0.1:4533 admin at 127.0.0.1:4533 Synced 24 Nov 2026, 8:52 pm”
+PASS  sync complete: the footer line is empty (“”), dot pp-status-dot--synced, tooltip “127.0.0.1:4533 admin at 127.0.0.1:4533 Synced 24 Nov 2026, 9:20 pm”
 PASS  renamed from the sidebar through server_rename: “Dev Navidrome”
-PASS  server_rename with a blank name: “127.0.0.1:4533”, still active, last sync kept (2026-11-24T12:52:18Z)
+PASS  server_rename with a blank name: “127.0.0.1:4533”, still active, last sync kept (2026-11-24T13:20:47Z)
 PASS  renaming a server that is not saved: “That music server is no longer configured.”
 
 About & diagnostics and the overlay on the real backend
-INFO  diagnostics commands present in this build: False (banner: “This build can’t report its own diagnostics. What the window already knows is shown below; the versions, memory and audio rows need the backend. Comma”)
-PASS  facts: ['Patina Player: Not reported', 'WebKitGTK: Not reported', 'GTK: Not reported', 'Server: Navidrome 0.64.2 (10114574) · Dev Navidrome', 'Subsonic API: 1.16.1 · OpenSubsonic', 'Extensions: transcodeOffsetformPostsongLyricsindexBasedQueuetranscodingplaybackReporttopSongsByArtistId', 'Last sync: Finished 24 Nov 2026, 8:52 pm', 'Cache: 0 MB of 1.0 GB audio · 0 MB in 0 covers', 'Audio output: Not reported', 'Stream: Not reported']
+PASS  the backend's diagnostics commands answer (no banner): None
+PASS  versions from the backend: Patina Player 0.1.0 (48172716d7fa), WebKitGTK 2.54.2, GTK 3.24.52
+PASS  server: Navidrome 0.64.2 (10114574) · Dev Navidrome; API 1.16.1 · OpenSubsonic; extensions transcodeOffsetformPostsongLyricsindexBasedQueuetranscodingplaybackReporttopSongsByArtistId
+PASS  last sync: Finished 24 Nov 2026, 9:20 pm · 8,003 albums and 100,006 tracks fetched in 86 s; cache: 0 MB of 1.0 GB audio · 0 MB in 0 covers; output: Not reported; stream: Nothing is playing
+PASS  memory per process (load 26.98, debug build, not a measurement): ['patina-player 31558147 MB', 'WebKitWebProcess 31599125 MB', 'WebKitNetworkProcess 3157816 MB']; Total289 MB
+PASS  log: 200 lines from the real log file, none contains the password; newest: 2026-11-24T13:20:47.798341Z  INFO patina_player_lib::server: library sync complete albums=8003 tracks=100006 elapsed_ms=85617
+PASS  Copy diagnostics on the real backend: 223 lines, leaked words: []
+PASS  Export a debug bundle: offered /home/trevor/patina-player-debug-20261124-2121.zip; wrote /tmp/pp-ui-debug-l773la4s/bundle/patina-debug.zip with ['diagnostics.json', 'patina.log']; the password is not in it
 PASS  the overlay switch is saved by the backend (settings key “debug”)
-PASS  backend call timings, slowest first, p50 <= p95: [['library_counts', '2', '124', '124'], ['library_tracks', '2', '42.0', '42.0'], ['library_home', '3', '23.0', '36.0'], ['library_artists', '2', '32.0', '32.0'], ['library_playlists', '2', '28.0', '28.0'], ['library_albums', '2', '24.0', '24.0'], ['settings_get', '5', '10.0', '20.0'], ['diagnostics_snapshot4 failed', '4', '4.0', '19.0']]
-PASS  overlay: Frames62 fps · longest 25 ms Player events0 /s Memory not reported by this build
+PASS  backend call timings, slowest first, p50 <= p95: [['debug_bundle_export', '1', '596', '596'], ['library_counts', '2', '79.0', '79.0'], ['library_tracks', '2', '33.0', '33.0'], ['library_home', '3', '11.0', '31.0'], ['diagnostics_snapshot', '3', '20.0', '30.0'], ['library_albums', '2', '22.0', '22.0'], ['settings_get', '5', '4.0', '16.0'], ['library_playlists', '2', '15.0', '15.0']]
+PASS  overlay, with memory from the backend: Frames62 fps · longest 18 ms Player events0 /s Memory 328 MB PSSapp 157 MB · web 154 MB · network 17 MB
 PASS  console errors: []
 INFO  0 failures
