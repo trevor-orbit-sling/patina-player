@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use reqwest::blocking::{Client, Response};
 use reqwest::header::{
@@ -175,6 +175,11 @@ impl Disk {
             let (_, size) = self.files.remove(&name).expect("indexed LRU entry");
             self.lru.remove(&(used, name));
             self.bytes -= size;
+            tracing::info!(
+                bytes = size,
+                remaining_bytes = self.bytes,
+                "audio cache eviction"
+            );
         }
         Ok(())
     }
@@ -279,8 +284,39 @@ struct Page {
     ranged: bool,
 }
 
-struct Body {
+struct TrackedResponse {
     response: Response,
+    started: Instant,
+    bytes: u64,
+    endpoint: &'static str,
+}
+impl std::ops::Deref for TrackedResponse {
+    type Target = Response;
+    fn deref(&self) -> &Response {
+        &self.response
+    }
+}
+impl Read for TrackedResponse {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.response.read(buf)?;
+        self.bytes += n as u64;
+        Ok(n)
+    }
+}
+impl Drop for TrackedResponse {
+    fn drop(&mut self) {
+        tracing::debug!(
+            http_method = "GET",
+            endpoint = self.endpoint,
+            status = self.response.status().as_u16(),
+            duration_ms = self.started.elapsed().as_millis(),
+            bytes = self.bytes,
+            "Subsonic HTTP request"
+        );
+    }
+}
+struct Body {
+    response: TrackedResponse,
     position: u64,
     total: Option<u64>,
     partial_page: Vec<u8>,
@@ -384,7 +420,13 @@ impl HttpReader {
         Ok(())
     }
 
-    fn request(&self, from: u64, end: u64) -> io::Result<Response> {
+    fn request(&self, from: u64, end: u64) -> io::Result<TrackedResponse> {
+        let started = Instant::now();
+        let endpoint = match self.source.request.url.path().rsplit('/').next() {
+            Some("stream.view") => "stream",
+            Some("download.view") => "download",
+            _ => "media",
+        };
         let mut headers = self.source.request.headers.clone();
         headers.insert(
             RANGE,
@@ -401,7 +443,22 @@ impl HttpReader {
             .get(self.source.request.url.clone())
             .headers(headers)
             .send()
-            .map_err(http_error)
+            .map_err(|error| {
+                tracing::warn!(
+                    http_method = "GET",
+                    endpoint,
+                    duration_ms = started.elapsed().as_millis(),
+                    bytes = 0,
+                    "Subsonic HTTP request failed"
+                );
+                http_error(error)
+            })
+            .map(|response| TrackedResponse {
+                response,
+                started,
+                bytes: 0,
+                endpoint,
+            })
             .and_then(|response| {
                 if response
                     .headers()
@@ -545,7 +602,7 @@ impl HttpReader {
     }
 }
 
-fn content_range(response: &Response, from: u64, end: u64) -> io::Result<(u64, u64)> {
+fn content_range(response: &TrackedResponse, from: u64, end: u64) -> io::Result<(u64, u64)> {
     fn parse(value: &str) -> Option<(u64, u64, u64)> {
         let (range, total) = value.strip_prefix("bytes ")?.split_once('/')?;
         let (start, last) = range.split_once('-')?;

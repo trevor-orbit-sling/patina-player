@@ -93,6 +93,7 @@ impl SymphoniaDecoder {
                 .filter(|&count| count > 0)
                 .ok_or(Error::NoTrack)?,
         };
+        tracing::info!(codec = ?codec, sample_rate = spec.rate, channels = spec.channels, "audio stream format");
         let track_id = track.id;
         let time_base = track
             .time_base
