@@ -395,8 +395,6 @@ fn cached_five_minute_waveform_is_ready_during_first_play() {
     );
     drop(download);
     let before = server.requests();
-    assert!(cache.waveform(key).unwrap().is_none());
-
     let (mut player, mut output) = Player::new(
         AudioSpec {
             rate: 48_000,

@@ -168,6 +168,7 @@ enum Request {
     WarmOutput,
     Command(Intent, Option<oneshot::Sender<Result<(), Failure>>>),
     Queue(oneshot::Sender<Vec<QueueItem>>),
+    Waveform(String, oneshot::Sender<Option<Waveform>>),
 }
 
 #[derive(Clone)]
@@ -201,6 +202,9 @@ impl Control {
                         Ok(Request::Queue(reply)) => {
                             let _ = reply.send(player.queue());
                         }
+                        Ok(Request::Waveform(queue_id, reply)) => {
+                            let _ = reply.send(player.waveform(&queue_id));
+                        }
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
@@ -210,6 +214,7 @@ impl Control {
                     if player.dirty {
                         player.publish(&app, &view);
                     }
+                    player.poll_waveform(&app);
                 }
             })?;
         Ok(Self { tx, view: snapshot })
@@ -392,6 +397,9 @@ struct Playback {
     stopped: bool,
     gain: pp_audio::ReplayGainSettings,
     last_checkpoint: Option<Instant>,
+    waveform_track: Option<pp_audio::TrackId>,
+    waveform_ready: bool,
+    waveform_checked: Option<Instant>,
 }
 
 impl Playback {
@@ -768,6 +776,46 @@ impl Playback {
             if index < entries.len() {
                 engine.restart(entries, index, paused);
                 self.view.position_secs = 0.0;
+            }
+        }
+    }
+
+    fn waveform(&self, queue_id: &str) -> Option<Waveform> {
+        let engine = self.engine.as_ref()?;
+        let id = engine.audio.current_track()?;
+        let entry = engine.entries.get(&id)?;
+        if entry.public.queue_id != queue_id {
+            return None;
+        }
+        engine.audio.waveform(id).ok().flatten().map(Waveform::from)
+    }
+
+    fn poll_waveform(&mut self, app: &AppHandle) {
+        if self
+            .waveform_checked
+            .is_some_and(|since| since.elapsed() < Duration::from_millis(120))
+        {
+            return;
+        }
+        self.waveform_checked = Some(Instant::now());
+        let Some(engine) = &self.engine else { return };
+        let id = engine.audio.current_track();
+        let changed = self.waveform_track != id;
+        self.waveform_track = id;
+        if changed {
+            self.waveform_ready = false;
+        }
+        let Some(queue_id) = id
+            .and_then(|id| engine.entries.get(&id))
+            .map(|entry| entry.public.queue_id.clone())
+        else {
+            return;
+        };
+        if !self.waveform_ready {
+            let waveform = self.waveform(&queue_id);
+            self.waveform_ready = waveform.is_some();
+            if changed || self.waveform_ready {
+                let _ = app.emit("player:waveform", WaveformUpdate { queue_id, waveform });
             }
         }
     }
@@ -1242,27 +1290,39 @@ pub async fn player_shuffle_all(app: AppHandle) -> Result<(), Failure> {
     replace(&app, ids, 0).await
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Waveform {
     peaks: Vec<f32>,
-    placeholder: bool,
+}
+
+impl From<pp_audio::Waveform> for Waveform {
+    fn from(waveform: pp_audio::Waveform) -> Self {
+        Self {
+            peaks: waveform
+                .buckets
+                .into_iter()
+                .map(|bucket| f32::from(bucket.peak) / 255.0)
+                .collect(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WaveformUpdate {
+    queue_id: String,
+    waveform: Option<Waveform>,
 }
 
 #[tauri::command]
-pub fn player_waveform(track_id: String) -> Waveform {
-    use sha2::{Digest, Sha256};
-    let hash = Sha256::digest(track_id.as_bytes());
-    let peaks = (0..480)
-        .map(|index| {
-            let x = index as f32 / 479.0;
-            let envelope = (x * 15.0).min((1.0 - x) * 10.0).min(1.0);
-            let period = 8.0 + f32::from(hash[0]) / 20.0;
-            let crest = ((x * period).sin().abs() + f32::from(hash[index % 32]) / 255.0) * 0.4;
-            (envelope * crest).clamp(0.06, 1.0)
-        })
-        .collect();
-    Waveform {
-        peaks,
-        placeholder: true,
-    }
+pub async fn player_waveform(
+    queue_id: String,
+    control: State<'_, Control>,
+) -> Result<Option<Waveform>, Failure> {
+    let (reply, receiver) = oneshot::channel();
+    control
+        .tx
+        .send(Request::Waveform(queue_id, reply))
+        .map_err(|_| stopped())?;
+    receiver.await.map_err(|_| stopped())
 }

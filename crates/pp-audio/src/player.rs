@@ -477,10 +477,10 @@ impl Player {
     }
 
     pub fn queue(&self) -> QueueSnapshot {
-        self.queue.snapshot(self.selected())
+        self.queue.snapshot(self.current_track())
     }
 
-    fn selected(&self) -> Option<TrackId> {
+    pub fn current_track(&self) -> Option<TrackId> {
         self.pending_seek
             .as_ref()
             .map(|pending| pending.restart.track)
@@ -502,7 +502,7 @@ impl Player {
 
     pub fn insert(&mut self, index: usize, item: QueueItem) -> TrackId {
         self.observe();
-        let was_empty = self.selected().is_none();
+        let was_empty = self.current_track().is_none();
         let id = self.queue.insert(index, item);
         if was_empty {
             self.pipeline.transport.begin_play();
@@ -528,7 +528,7 @@ impl Player {
     /// Inserts after the selected track and earlier Play Next requests for it.
     pub fn play_next(&mut self, items: impl IntoIterator<Item = QueueItem>) -> Vec<TrackId> {
         self.observe();
-        let ids = self.queue.play_next(self.selected(), items);
+        let ids = self.queue.play_next(self.current_track(), items);
         if !ids.is_empty() {
             self.reconcile();
         }
@@ -546,7 +546,7 @@ impl Player {
 
     pub fn remove(&mut self, id: TrackId) -> bool {
         self.observe();
-        let was_selected = self.selected() == Some(id);
+        let was_selected = self.current_track() == Some(id);
         let Some(successor) = self.queue.remove(id) else {
             return false;
         };
@@ -568,7 +568,7 @@ impl Player {
 
     pub fn set_shuffle(&mut self, shuffle: Shuffle) {
         self.observe();
-        if self.queue.set_shuffle(shuffle, self.selected()) {
+        if self.queue.set_shuffle(shuffle, self.current_track()) {
             self.reconcile();
         }
     }
@@ -689,7 +689,7 @@ impl Player {
     /// Stream sources already provide a cache and a media key.
     pub fn set_waveform_cache(&mut self, cache: WaveformCache) {
         self.waveform_cache = Some(cache);
-        if let Some(track) = self.selected() {
+        if let Some(track) = self.current_track() {
             self.request_waveform(track);
         }
     }
@@ -938,7 +938,7 @@ impl Player {
     fn refresh_state(&mut self) {
         let new = if self.failed {
             PlayerState::Failed
-        } else if self.selected().is_none() {
+        } else if self.current_track().is_none() {
             PlayerState::Idle
         } else if self.controls.paused.load(SeqCst) {
             PlayerState::Paused
@@ -1001,7 +1001,7 @@ impl Player {
     }
 
     fn resume_point(&self) -> Option<Restart> {
-        let track = self.selected()?;
+        let track = self.current_track()?;
         if let Some(restart) = &self.restart {
             return Some(Restart {
                 track,

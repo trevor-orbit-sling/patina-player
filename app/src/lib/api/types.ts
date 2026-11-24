@@ -274,17 +274,19 @@ export interface PlayerApi {
   moveQueueItem(queueId: Id, beforeQueueId: Id | null): Promise<void>;
   /** Removing the playing row moves on to the next one. */
   removeQueueItem(queueId: Id): Promise<void>;
-  /**
-   * The shape drawn in the seek bar. Until pp-audio analyses real audio (v0.2) every answer has
-   * `placeholder: true`: a stand-in that is stable per track and not a picture of the sound.
-   */
-  waveform(trackId: Id): Promise<Waveform>;
+  /** Current stream's waveform when its audio has been analysed. */
+  waveform(queueId: Id): Promise<Waveform | null>;
+  subscribeWaveform(listener: (update: WaveformUpdate) => void): () => void;
+}
+
+export interface WaveformUpdate {
+  queueId: Id;
+  waveform: Waveform | null;
 }
 
 export interface Waveform {
   /** Peak per slice, 0 to 1, evenly spaced over the track. The UI resamples to its own width. */
   peaks: number[];
-  placeholder: boolean;
 }
 
 /* ---------- Server connection (roadmap 1.1) ---------- */

@@ -412,6 +412,10 @@
   .pp-wave__head { position: absolute; inset-block: 0; inset-inline-start: calc(var(--pp-progress) * 100%); inline-size: 2px; margin-inline-start: -1px; border-radius: var(--pp-radius-full); background: var(--md-sys-color-on-surface); opacity: 0; }
   .pp-wave:is(:hover, :focus-visible, .is-hover, .is-dragging) .pp-wave__head { opacity: 1; }
   .pp-wave--xl { block-size: 72px; flex: none; inline-size: 100%; }
+  @media (prefers-reduced-motion: no-preference) {
+    .pp-wave:not(.is-loading) .pp-wave__bars { animation: pp-wave-ready var(--pp-dur-pop) var(--pp-ease-out); }
+  }
+  @keyframes pp-wave-ready { from { opacity: 0; transform: scaleY(0.25); } }
   .pp-wave.is-loading .pp-wave__bars { -webkit-mask: none; mask: none; block-size: 4px; inset-block-start: calc(50% - 2px); border-radius: var(--pp-radius-full); }
 
   @container ppwin (max-width: 1099px) { .pp-transport .pp-hide-narrow { display: none; } }

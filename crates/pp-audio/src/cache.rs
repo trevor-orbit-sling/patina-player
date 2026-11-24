@@ -98,10 +98,6 @@ impl StreamCache {
     fn load(&self, name: &str) -> io::Result<Option<Page>> {
         self.inner.lock().unwrap().load(name)
     }
-
-    fn store(&self, name: String, page: &Page) -> io::Result<()> {
-        self.inner.lock().unwrap().store(name, page)
-    }
 }
 
 struct Disk {
@@ -237,6 +233,32 @@ pub struct StreamSource {
     key: String,
 }
 
+impl StreamSource {
+    fn store(&self, start: u64, page: &Page) -> io::Result<()> {
+        let name = format!("{}-{start}", self.key);
+        let mut disk = self.cache.inner.lock().unwrap();
+        disk.store(name, page)?;
+        let complete = page.total.is_some_and(|len| {
+            let pages = len.div_ceil(PAGE);
+            (1..=32_768).contains(&pages)
+                && disk
+                    .files
+                    .contains_key(&format!("{}-{}", self.key, (pages - 1) * PAGE))
+                && (0..pages - 1).all(|index| {
+                    disk.files
+                        .contains_key(&format!("{}-{}", self.key, index * PAGE))
+                })
+        });
+        drop(disk);
+        if complete {
+            self.cache
+                .waveforms
+                .request(&self.request.cache_key, Arc::new(self.clone()));
+        }
+        Ok(())
+    }
+}
+
 impl Source for StreamSource {
     fn open(&self) -> io::Result<Box<dyn SourceReader>> {
         let mut reader = HttpReader {
@@ -364,7 +386,7 @@ impl HttpReader {
             let Some(page) = self.fetch(start)? else {
                 return Ok(());
             };
-            self.source.cache.store(name, &page)?;
+            self.source.store(start, &page)?;
             page
         };
         self.set_total(page.total)?;
@@ -514,9 +536,7 @@ impl HttpReader {
             let limit = skip.min(skip_buffer.len() as u64) as usize;
             let (count, page) = body.read_fragment(&mut skip_buffer[..limit])?;
             if let Some((start, page)) = page {
-                self.source
-                    .cache
-                    .store(format!("{}-{start}", self.source.key), &page)?;
+                self.source.store(start, &page)?;
             }
             if count == 0 {
                 let total = body.total;
@@ -529,7 +549,7 @@ impl HttpReader {
         let total = body.total;
         self.set_total(total)?;
         if let Some((start, page)) = page {
-            self.source.cache.store(self.name(start), &page)?;
+            self.source.store(start, &page)?;
         }
         Ok(count)
     }

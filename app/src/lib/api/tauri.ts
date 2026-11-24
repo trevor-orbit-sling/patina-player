@@ -73,7 +73,6 @@ export interface TauriApi extends Api {
     removeQueueItem(queueId: Id): Promise<void>;
     playList(request: PageRequest<TrackSort>, startIndex: number): Promise<void>;
     shuffleAll(): Promise<void>;
-    waveform(trackId: Id): Promise<{ peaks: number[]; placeholder: boolean }>;
     outputDevices(): Promise<{ id: Id | null; name: string }[]>;
     setOutputDevice(deviceId: Id | null): Promise<void>;
     subscribePosition(listener: (position: PlaybackPosition) => void): () => void;
@@ -208,7 +207,8 @@ export function createTauriApi(): TauriApi {
       albumTrackIds: (albumId) => invoke('player_album_track_ids', { albumId }),
       playList: (request: PageRequest<TrackSort>, startIndex: number) => invoke('player_play_list', { request, startIndex }),
       shuffleAll: () => invoke('player_shuffle_all'),
-      waveform: (trackId) => invoke('player_waveform', { trackId }),
+      waveform: (queueId) => invoke('player_waveform', { queueId }),
+      subscribeWaveform: (listener) => subscribe('player:waveform', listener),
       outputDevices: () => invoke('player_output_devices'),
       setOutputDevice: (deviceId) => invoke('player_set_output_device', { deviceId }),
     },

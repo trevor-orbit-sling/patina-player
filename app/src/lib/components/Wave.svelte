@@ -15,20 +15,29 @@
   const displayed = $derived(dragging && drag ? drag.seconds : positionSecs);
   const progress = $derived(durationSecs > 0 ? Math.min(1, displayed / durationSecs) : 0);
 
-  /* Peaks come from the backend (PlayerApi.waveform). Until they arrive the bar is plain, never a spinner. */
+  /* Until analysis finishes, the same slider renders a plain progress bar. */
   let all = $state.raw<number[] | null>(null);
   $effect(() => {
-    const id = trackId;
+    const id = queueId;
     let live = true;
+    let received = false;
     all = null;
-    api.player.waveform(id).then((wave) => { if (live) all = wave.peaks; }).catch(() => { /* the plain bar still seeks */ });
-    return () => { live = false; };
+    const unsubscribe = api.player.subscribeWaveform(({ queueId, waveform }) => {
+      if (id !== queueId) return;
+      received = true;
+      all = waveform?.peaks ?? null;
+    });
+    void api.player.waveform(id).then((wave) => {
+      if (live && !received) all = wave?.peaks ?? null;
+    }).catch(() => { /* the plain bar still seeks */ });
+    return () => { live = false; unsubscribe(); };
   });
 
   const mask = $derived.by(() => {
     const w = Math.round(width);
     if (!w || !all?.length) return '';
-    const [bar, step] = [2, 4];
+    const bar = extra.includes("pp-wave--xl") ? 3 : 2;
+    const step = bar + 2;
     const n = Math.floor(w / step);
     let rects = '';
     for (let i = 0; i < n; i++) {
@@ -83,12 +92,12 @@
 </script>
 
 {#if decorative}
-  <div bind:this={el} class={['pp-wave', extra, !mask && 'is-loading']} style:--pp-progress={progress.toFixed(4)} style:--pp-wave-mask={mask}><div class="pp-wave__bars"></div></div>
+  <div bind:this={el} class={['pp-wave', extra, !mask && 'is-loading']} style:--pp-progress={progress.toFixed(4)} style:--pp-wave-mask={mask}>{#key !!mask}<div class="pp-wave__bars"></div>{/key}</div>
 {:else}
   <div bind:this={el} class={['pp-wave', extra, !mask && 'is-loading', dragging && 'is-dragging']} role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax={Math.round(durationSecs)}
     aria-valuenow={Math.round(displayed)} aria-valuetext="{clock(displayed)} of {clock(durationSecs)}"
     style:--pp-progress={progress.toFixed(4)} style:--pp-wave-mask={mask}
     {onpointerdown} {onpointermove} {onpointerup} onpointercancel={cancel} onlostpointercapture={cancel} {onkeydown}>
-    <div class="pp-wave__bars"></div><div class="pp-wave__head"></div>
+    {#key !!mask}<div class="pp-wave__bars"></div>{/key}<div class="pp-wave__head"></div>
   </div>
 {/if}

@@ -197,11 +197,13 @@ function createPlayer(): PlayerApi {
       state = { ...state, queueRevision: state.queueRevision + 1 };
       goTo(Math.min(at, queue.length - 1), queue.length ? state.status : 'stopped');
     },
-    async waveform(trackId) {
+    subscribeWaveform: () => () => {},
+    async waveform(queueId) {
+      const trackId = queue.find((row) => row.queueId === queueId)?.track.id ?? queueId;
       let wave = waveforms.get(trackId);
       if (!wave) {
         if (waveforms.size > 64) waveforms.clear();
-        waveforms.set(trackId, (wave = { peaks: placeholderPeaks(trackId), placeholder: true }));
+        waveforms.set(trackId, (wave = { peaks: placeholderPeaks(trackId) }));
       }
       return wave;
     },
