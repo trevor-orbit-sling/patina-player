@@ -1,9 +1,10 @@
 //! Cover bytes stay on the Rust side. The webview receives only passive raster image responses.
 use crate::server::{Accounts, Failure, blocking};
+use image::{ImageFormat, ImageReader, Limits, imageops::FilterType};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::Write,
+    io::{Cursor, Write},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -29,7 +30,7 @@ impl Cache {
     pub fn new(dir: &Path) -> Self {
         Self {
             dir: dir.join("covers"),
-            fetches: Arc::new(Semaphore::new(8)),
+            fetches: Arc::new(Semaphore::new(2)),
         }
     }
 }
@@ -115,6 +116,8 @@ pub async fn get(app: &AppHandle, cover_id: &str, size: u32) -> Result<Cover, Fa
         .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
     let cache = app.state::<Cache>();
     let mut digest = Sha256::new();
+    // Version the key so older, potentially full-sized cached files are not reused.
+    digest.update(b"thumbnail-v1");
     digest.update(account.as_bytes());
     digest.update(size.to_be_bytes());
     digest.update(cover_id.as_bytes());
@@ -134,10 +137,8 @@ pub async fn get(app: &AppHandle, cover_id: &str, size: u32) -> Result<Cover, Fa
         return Err(Failure::new("cover", "The music server changed."));
     }
     let bytes = client.get_cover_art(cover_id, size).await?;
-    let mime = mime(&bytes)
-        .filter(|_| bytes.len() <= MAX_BYTES)
-        .ok_or_else(|| Failure::new("cover", "The server returned an unsupported cover image."))?;
     blocking(move || {
+        let (bytes, mime) = thumbnail(bytes, size)?;
         let write = || -> std::io::Result<()> {
             let dir = path.parent().expect("cover cache directory");
             fs::create_dir_all(dir)?;
@@ -150,6 +151,49 @@ pub async fn get(app: &AppHandle, cover_id: &str, size: u32) -> Result<Cover, Fa
         Ok(Cover { bytes, path, mime })
     })
     .await
+}
+
+fn mime_for_format(format: ImageFormat) -> Option<&'static str> {
+    match format {
+        ImageFormat::Png => Some("image/png"),
+        ImageFormat::Jpeg => Some("image/jpeg"),
+        ImageFormat::WebP => Some("image/webp"),
+        _ => None,
+    }
+}
+
+// Even servers that ignore the Subsonic size parameter must not send full-resolution
+// images to WebKit. Keep a strict decode budget and cache the resized result on disk.
+fn thumbnail(bytes: Vec<u8>, size: u32) -> Result<(Vec<u8>, &'static str), Failure> {
+    let invalid = || Failure::new("cover", "The server returned an unsupported cover image.");
+    if bytes.len() > MAX_BYTES || mime(&bytes).is_none() {
+        return Err(invalid());
+    }
+    let format = image::guess_format(&bytes).map_err(|_| invalid())?;
+    let mut reader = ImageReader::with_format(Cursor::new(&bytes), format);
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let image = reader.decode().map_err(|_| invalid())?;
+    if image.width() <= size && image.height() <= size {
+        return Ok((bytes, mime_for_format(format).ok_or_else(invalid)?));
+    }
+    let output_format = if image.color().has_alpha() {
+        ImageFormat::Png
+    } else {
+        ImageFormat::Jpeg
+    };
+    let image = image.resize(size, size, FilterType::Triangle);
+    let mut output = Cursor::new(Vec::new());
+    image
+        .write_to(&mut output, output_format)
+        .map_err(|_| invalid())?;
+    Ok((
+        output.into_inner(),
+        mime_for_format(output_format).ok_or_else(invalid)?,
+    ))
 }
 
 fn decode_id(hex: &str) -> Option<String> {
@@ -216,7 +260,7 @@ fn image_response(mime: &'static str, bytes: Vec<u8>) -> http::Response<Vec<u8>>
     http::Response::builder()
         .header("Content-Type", mime)
         .header("X-Content-Type-Options", "nosniff")
-        .header("Cache-Control", "private, max-age=3600")
+        .header("Cache-Control", "no-store")
         .body(bytes)
         .expect("static headers")
 }
@@ -268,6 +312,27 @@ pub async fn cover_bytes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_responses_are_not_reused_across_accounts() {
+        let response = image_response("image/png", Vec::new());
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    }
+
+    #[test]
+    fn oversized_images_are_resized_and_small_images_are_preserved() {
+        let image = image::DynamicImage::new_rgba8(800, 400);
+        let mut source = Cursor::new(Vec::new());
+        image.write_to(&mut source, ImageFormat::Png).unwrap();
+        let source = source.into_inner();
+        let (resized, kind) = thumbnail(source.clone(), 160).unwrap();
+        assert_eq!(kind, "image/png");
+        let decoded = image::load_from_memory(&resized).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (160, 80));
+        assert_eq!(thumbnail(source.clone(), 1024).unwrap().0, source);
+        assert!(thumbnail(vec![0; MAX_BYTES + 1], 160).is_err());
+    }
 
     #[test]
     fn only_passive_raster_images_and_bounded_encoded_ids() {

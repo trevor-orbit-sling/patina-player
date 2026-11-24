@@ -3328,6 +3328,7 @@ dependencies = [
 name = "patina-player"
 version = "0.1.0"
 dependencies = [
+ "image",
  "pp-audio",
  "pp-desktop",
  "pp-library",
