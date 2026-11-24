@@ -295,7 +295,7 @@ impl Client {
                 return Err(transport(error));
             }
         };
-        tracing::debug!(
+        tracing::info!(
             http_method = "GET",
             endpoint = method,
             status = status.as_u16(),

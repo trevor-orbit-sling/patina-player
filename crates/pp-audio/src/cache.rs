@@ -305,7 +305,7 @@ impl Read for TrackedResponse {
 }
 impl Drop for TrackedResponse {
     fn drop(&mut self) {
-        tracing::debug!(
+        tracing::info!(
             http_method = "GET",
             endpoint = self.endpoint,
             status = self.response.status().as_u16(),
