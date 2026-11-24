@@ -65,6 +65,39 @@ def wait(driver, script, timeout=10.0, *args):
     raise TimeoutError(script)
 
 
+_input_sessions = []
+
+
+def give_keyboard_focus(driver):
+    """Headless Mutter does not focus a new window by itself, and WebKit only matches :focus in a
+    focused window. Click once on empty sidebar space with the virtual pointer, then press Tab: the
+    first real key press is what gives the seat a keyboard and the window its focus."""
+    assert os.environ.get("PP_HEADLESS") == "1"
+    pointer = subprocess.Popen(["/usr/bin/python3", str(Path(__file__).parent / "mutter_input.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    def send(command):
+        pointer.stdin.write(command + "\n"); pointer.stdin.flush(); pointer.stdout.readline()
+    pointer.stdout.readline()
+    js(driver, "window.__ppSeen = 0; addEventListener('mousemove', () => (window.__ppSeen = performance.now()), true)")
+    send("move -6000 -6000")
+    found = False
+    for _ in range(12):
+        for _ in range(19):
+            send("move 100 0"); time.sleep(0.03)
+            if js(driver, "return window.__ppSeen > 0"):
+                found = True; break
+        if found: break
+        send("move -1900 100")
+    send("move 40 560"); send("down"); time.sleep(0.05); send("up"); time.sleep(0.3)  # empty sidebar space
+    for _ in range(3):
+        send("key 15"); time.sleep(0.3)  # Tab
+        if js(driver, "return document.hasFocus()"):
+            break
+    # Keep the input session open: when it stops, Mutter removes the virtual keyboard and the window
+    # loses focus again. It ends with this script.
+    _input_sessions.append(pointer)
+    return bool(js(driver, "return document.hasFocus()"))
+
+
 def resize(driver, width, height):
     """Wayland resizes are asynchronous: wait until the page has the new size, then let layout settle."""
     driver.set_window_size(width, height)

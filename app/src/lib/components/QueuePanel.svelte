@@ -27,7 +27,8 @@
   $effect(() => {
     const over = shell.queueOver;
     if (over && closer) closer.focus({ preventScroll: true });
-    else if (!over && wasOver && panel?.contains(document.activeElement)) document.getElementById('pp-queue-toggle')?.focus();
+    // The Hide button leaves the DOM as the panel closes, so focus may already have dropped to <body>.
+    else if (!over && wasOver && (panel?.contains(document.activeElement) || document.activeElement === document.body)) document.getElementById('pp-queue-toggle')?.focus();
     wasOver = over;
   });
   function outside(event: PointerEvent) {
