@@ -1,18 +1,25 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
+  import ServerSettings from '$lib/signin/ServerSettings.svelte';
   import Appearance from '$lib/settings/Appearance.svelte';
 
-  /* Only Appearance is built. The other sections belong to other roadmap items and say so. */
+  /* Server and Appearance are built. The other sections belong to other roadmap items and say so. */
   const tabs = [
     { id: 'general', label: 'General', arrives: 'Start-up and language options arrive with desktop integration (roadmap 1.8).' },
-    { id: 'server', label: 'Server', arrives: 'Adding and testing a server arrives with server connection (roadmap 1.1).' },
+    { id: 'server', label: 'Server', arrives: '' },
     { id: 'playback', label: 'Playback', arrives: 'Output, gapless and ReplayGain options arrive with the playback engine (roadmap 1.5).' },
     { id: 'appearance', label: 'Appearance', arrives: '' },
-    { id: 'now-playing', label: 'Now Playing', arrives: 'Layout options for the Now Playing view arrive with that view (roadmap 1.6).' },
+    { id: 'now-playing', label: 'Now Playing', arrives: 'Layout options for the Now Playing view arrive with its editor (roadmap 2.3).' },
     { id: 'shortcuts', label: 'Shortcuts', arrives: 'The shortcut list arrives with desktop integration (roadmap 1.8).' },
   ] as const;
-  let active = $state<(typeof tabs)[number]['id']>('appearance');
+  type TabId = (typeof tabs)[number]['id'];
+  /* The open section is in the address (?section=server), so Jump and links can open one and Back returns to the last. */
+  const asked = $derived(page.url.searchParams.get('section'));
+  const active = $derived<TabId>(tabs.some((tab) => tab.id === asked) ? (asked as TabId) : 'appearance');
   const current = $derived(tabs.find((tab) => tab.id === active)!);
+  const show = (id: TabId) => goto(`/settings?section=${id}`, { replaceState: true, keepFocus: true, noScroll: true });
 
   function onkeydown(event: KeyboardEvent) {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
@@ -20,8 +27,7 @@
     const to = step ? (at + step + tabs.length) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
     if (to < 0) return;
     event.preventDefault();
-    active = tabs[to].id;
-    document.getElementById(`tab-${active}`)?.focus();
+    void show(tabs[to].id).then(() => document.getElementById(`tab-${tabs[to].id}`)?.focus());
   }
 </script>
 
@@ -32,12 +38,14 @@
   <div class="pp-tabs" role="tablist" aria-label="Settings sections">
     {#each tabs as tab (tab.id)}
       <button class="pp-tab" role="tab" id="tab-{tab.id}" aria-selected={tab.id === active} aria-controls="settings-panel" tabindex={tab.id === active ? 0 : -1}
-        onclick={() => (active = tab.id)} {onkeydown}>{tab.label}</button>
+        onclick={() => show(tab.id)} {onkeydown}>{tab.label}</button>
     {/each}
   </div>
   <div role="tabpanel" id="settings-panel" aria-labelledby="tab-{active}">
     {#if active === 'appearance'}
       <Appearance />
+    {:else if active === 'server'}
+      <ServerSettings />
     {:else}
       <div class="pp-empty"><Icon name="settings" /><p class="pp-empty__title">{current.label} settings are not built yet</p><p>{current.arrives}</p></div>
     {/if}

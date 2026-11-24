@@ -4,7 +4,7 @@
  * mock (see CoverApi.bytes).
  */
 import { api } from '$lib/api';
-import type { Id, PlayerState, QueueItem } from '$lib/api';
+import type { Id, PageRequest, PlayerState, QueueItem, TrackSort } from '$lib/api';
 import { theme } from '$lib/theme/theme.svelte';
 
 class Player {
@@ -52,7 +52,9 @@ class Player {
   playQueueItem = (queueId: Id) => this.#command(() => api.player.playQueueItem(queueId));
   playNow = (trackIds: Id[], startIndex = 0) => this.#command(() => api.player.playNow(trackIds, startIndex));
   playNext = (trackIds: Id[]) => api.player.playNext(trackIds);
-  addToQueue = (trackIds: Id[]) => api.player.addToQueue(trackIds);
+  addToQueue = (trackIds: Id[], beforeQueueId: Id | null = null) => api.player.addToQueue(trackIds, beforeQueueId);
+  playList = (request: PageRequest<TrackSort>, startIndex: number) => this.#command(() => api.player.playList(request, startIndex));
+  shuffleAll = () => this.#command(() => api.player.shuffleAll());
   playAlbum = async (albumId: Id) => this.playNow(await api.player.albumTrackIds(albumId));
 }
 

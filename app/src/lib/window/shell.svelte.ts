@@ -16,6 +16,12 @@ class Shell {
   /** True when the last queue toggle came from the keyboard: no slide (DESIGN.md, Motion). */
   queueInstant = $state(false);
   jumpOpen = $state(false);
+  /** The expanded Now Playing view covers the window (roadmap 1.6). */
+  nowPlaying = $state(false);
+  /** Opened from the keyboard: no slide (DESIGN.md, Motion). */
+  nowPlayingInstant = $state(false);
+  /** Now Playing has its own queue panel, slid over its right edge. */
+  nowPlayingQueue = $state(false);
 
   get queueOpen() { return this.wide ? this.#queueDocked : this.#queueOver; }
   /** The slide-over is out: it covers the header bar's right end, so it carries its own close button. */
@@ -39,6 +45,16 @@ class Shell {
     void win.onResized(sync);
     void sync();
     this.buttons = await loadButtonLayout();
+  }
+
+  openNowPlaying(fromKeyboard: boolean) {
+    this.nowPlayingInstant = fromKeyboard;
+    this.nowPlayingQueue = false;
+    this.nowPlaying = true;
+  }
+  closeNowPlaying() {
+    this.nowPlaying = false;
+    this.nowPlayingQueue = false;
   }
 
   toggleQueue(fromKeyboard: boolean) {
