@@ -185,7 +185,10 @@ impl Energy {
 }
 
 fn analyze(source: &dyn Source) -> Result<Waveform> {
-    let mut decoder = SymphoniaDecoder::open_cached(source)?;
+    let mut decoder = SymphoniaDecoder::open_cached(source).or_else(|_| {
+        source.finish_waveform_input()?;
+        SymphoniaDecoder::open_cached(source)
+    })?;
     let spec = decoder.spec();
     let rate = u64::from(spec.rate);
     // Known lengths establish uniform bucket widths up front. If the estimate

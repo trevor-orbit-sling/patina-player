@@ -21,6 +21,7 @@ const PAGE: u64 = 64 * 1024;
 const HEADER_SIZE: u64 = 9;
 const UNKNOWN: u64 = u64::MAX;
 const ATTEMPTS: usize = 3;
+const WAVEFORM_READ_AHEAD: u64 = 4 * PAGE;
 
 /// A caller-resolved stream, including any authentication and transcoding options.
 /// Cache keys must identify an immutable byte representation (server, account, track,
@@ -288,6 +289,21 @@ impl Source for StreamSource {
             Arc::clone(&self.cache.directory),
             self.key.clone(),
         )?))
+    }
+
+    fn finish_waveform_input(&self) -> io::Result<()> {
+        // Small ranged tracks can get a waveform on first play. Let playback
+        // finish larger or sequential responses at its own pace.
+        if self
+            .cache
+            .load(&format!("{}-0", self.key))?
+            .is_some_and(|page| {
+                page.ranged && page.total.is_some_and(|len| len <= WAVEFORM_READ_AHEAD)
+            })
+        {
+            io::copy(&mut self.open()?, &mut io::sink())?;
+        }
+        Ok(())
     }
 
     fn waveform_target(&self) -> Option<(&WaveformCache, &str)> {
