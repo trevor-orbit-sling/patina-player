@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 
+use crate::route::DefaultRoute;
 use crate::{AudioSpec, Error, Output, Player, PlayerEvent, Result};
 
 pub use cpal::DeviceId;
@@ -32,8 +33,13 @@ const RETRY_DELAY: Duration = Duration::from_millis(250);
 /// Owns the Linux output stream. Use pump on the player worker to handle
 /// device routing and decode PCM. PipeWire handles system-default route changes.
 pub struct DeviceOutput {
+    // Drop the metadata watcher before the CPAL stream releases PipeWire.
+    default_route: Option<DefaultRoute>,
     stream: cpal::Stream,
+    active_device: DeviceId,
+    backend_id: DeviceId,
     description: String,
+    backend_description: String,
     selection: DeviceSelection,
     started: Cell<bool>,
     retry_after: Option<Instant>,
@@ -70,13 +76,19 @@ impl DeviceOutput {
     pub fn open(buffer_frames: usize, selection: DeviceSelection) -> Result<(Player, Self)> {
         let device = find_device(&selection)?;
         let config = device.default_output_config()?;
-        let (player, output) = Player::new(audio_spec(&config), buffer_frames)?;
+        let (mut player, output) = Player::new(audio_spec(&config), buffer_frames)?;
         let device = Self::build(&device, config, output, selection)?;
+        player.bind_device(device.active_device.clone());
         Ok((player, device))
     }
 
     pub fn description(&self) -> &str {
         &self.description
+    }
+
+    /// The resolved sink, with the PipeWire node name as its stable ID.
+    pub fn active_device(&self) -> &DeviceId {
+        &self.active_device
     }
 
     pub fn selection(&self) -> &DeviceSelection {
@@ -101,13 +113,13 @@ impl DeviceOutput {
     fn switch(&mut self, player: &mut Player, selection: DeviceSelection) -> Result<()> {
         let device = find_device(&selection)?;
         let config = device.default_output_config()?;
-        let (pipeline, output) = player.replacement_output(audio_spec(&config))?;
+        let (pipeline, output) = player.replacement_output(audio_spec(&config), &device.id()?)?;
         let replacement = Self::build(&device, config, output, selection)?;
         if self.started.get() {
             replacement.play()?;
         }
         *self = replacement;
-        player.attach_output(pipeline);
+        player.attach_output(pipeline, self.active_device.clone());
         player.emit(PlayerEvent::OutputChanged(self.description.clone()));
         Ok(())
     }
@@ -119,7 +131,18 @@ impl DeviceOutput {
         if notices & REMOVED != 0 {
             self.retry_after = Some(Instant::now());
         }
-        if notices & ROUTE_CHANGED != 0 {
+        let route = self.default_route.as_ref().and_then(DefaultRoute::latest);
+        let mut changed = false;
+        if let Some(route) = route {
+            let id = route.unwrap_or_else(|| self.backend_id.clone());
+            if self.active_device != id {
+                self.description = describe_route(&self.backend_description, &self.backend_id, &id);
+                self.active_device = id;
+                player.bind_device(self.active_device.clone());
+                changed = true;
+            }
+        }
+        if changed || notices & ROUTE_CHANGED != 0 {
             player.emit(PlayerEvent::OutputChanged(self.description.clone()));
         }
         if notices & BACKEND_ERROR != 0 {
@@ -168,9 +191,10 @@ impl DeviceOutput {
         selection: DeviceSelection,
     ) -> Result<Self> {
         let spec = output.spec();
-        let description = format!(
+        let backend_id = device.id()?;
+        let backend_description = format!(
             "{} / {} ({} Hz, {} channels, {})",
-            device.id()?.host().name(),
+            backend_id.host().name(),
             device.description()?.name(),
             spec.rate,
             spec.channels,
@@ -206,15 +230,36 @@ impl DeviceOutput {
             SampleFormat::F64 => stream!(f64),
             format => return Err(Error::SampleFormat(format)),
         }?;
+        let default_route = (selection == DeviceSelection::SystemDefault
+            && backend_id.host() == cpal::HostId::PipeWire)
+            .then(DefaultRoute::start)
+            .transpose()?;
+        let active_device = default_route
+            .as_ref()
+            .and_then(DefaultRoute::initial)
+            .unwrap_or_else(|| backend_id.clone());
+        let description = describe_route(&backend_description, &backend_id, &active_device);
         Ok(Self {
+            default_route,
             stream,
+            active_device,
+            backend_id,
             description,
+            backend_description,
             selection,
             started: Cell::new(false),
             retry_after: None,
             notifications,
             buffer_nanos,
         })
+    }
+}
+
+fn describe_route(description: &str, backend: &DeviceId, active: &DeviceId) -> String {
+    if active == backend {
+        description.to_owned()
+    } else {
+        format!("{description} → {}", active.id())
     }
 }
 

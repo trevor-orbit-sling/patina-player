@@ -6,9 +6,14 @@
 //! events follow rendered PCM, including when several tracks share a callback.
 //! [StreamCache] opens, reads and prefetches HTTP sources on background
 //! decoder workers during playback. [Player::seek] opens a replacement decoder
-//! synchronously on the caller's worker. Seek replaces buffered
-//! audio in the ring, and a device buffer already submitted to cpal can
-//! still play out.
+//! synchronously on the caller's worker. A seek may fade out before replacing
+//! buffered audio. A device buffer already submitted to cpal can still play out.
+//!
+//! Use [Player::set_device_profile] with [OutputDevice::id] (or
+//! [DeviceOutput::active_device] for the resolved system default). Profiles are
+//! serializable. A default [DeviceProfile] keeps the original gapless path and
+//! applies no DSP. Set [QueueItem::track_number] and [QueueItem::album] for smart
+//! crossfade. DSP is applied to rendered PCM, including frames already queued.
 //!
 //! The playback tests generate fixtures with FFmpeg (including libmp3lame,
 //! libvorbis and libopus). Device builds need the ALSA and PipeWire headers
@@ -18,23 +23,30 @@
 
 mod cache;
 mod decoder;
+mod dsp;
 mod events;
 mod gain;
 mod output;
 mod player;
+mod profile;
 mod queue;
 mod resample;
+mod route;
 mod source;
 mod track;
+mod transition;
 
 pub use cache::{StreamCache, StreamRequest, StreamSource, Url, header};
 pub use decoder::{Decoder, SymphoniaDecoder};
+pub use dsp::{DspError, DspSettings, EqBand, FilterKind, MAX_EQ_BANDS};
 pub use events::{PlayerEvent, PlayerState, ScrobbleSettings};
 pub use gain::{ReplayGain, ReplayGainMode, ReplayGainSettings};
 pub use output::{DeviceId, DeviceOutput, DeviceSelection, OutputDevice};
 pub use player::{Output, Player, Position};
+pub use profile::DeviceProfile;
 pub use queue::{QueueItem, QueueSnapshot, Repeat, Shuffle, TrackId};
 pub use source::{LocalFile, Source, SourceReader};
+pub use transition::{CrossfadeCurve, CrossfadeSettings, TransportFades};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AudioSpec {
@@ -48,6 +60,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Decode(#[from] symphonia::core::errors::Error),
+    #[error(transparent)]
+    Dsp(#[from] DspError),
     #[error(transparent)]
     Device(#[from] cpal::Error),
     #[error("no default output device")]

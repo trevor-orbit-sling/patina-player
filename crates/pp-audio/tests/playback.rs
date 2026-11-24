@@ -19,6 +19,8 @@ mod engine;
 mod pipewire;
 #[path = "playback/range.rs"]
 mod range;
+#[path = "playback/sound.rs"]
+mod sound;
 
 const RATE: u32 = 44_100;
 const CHANNELS: usize = 2;

@@ -297,3 +297,193 @@ fn unplug_recovers_on_default_and_follows_a_later_default_change() {
     assert_eq!(player.position().unwrap().track, track);
     println!("PipeWire route change: continued on the new default null sink");
 }
+
+fn capture_has_level(path: &Path, left: f32, right: f32) -> bool {
+    let data = fs::read(path).unwrap();
+    data.as_chunks::<8>().0.iter().any(|&frame| {
+        let [a, b] = *frame.as_chunks::<4>().0.first_chunk::<2>().unwrap();
+        (f32::from_le_bytes(a) - left).abs() < 0.0001
+            && (f32::from_le_bytes(b) - right).abs() < 0.0001
+    })
+}
+
+#[test]
+#[ignore = "requires crates/pp-audio/tests/with-pipewire.sh"]
+fn device_profiles_switch_on_selected_and_system_default_null_sinks() {
+    use pp_audio::{
+        CrossfadeCurve, CrossfadeSettings, DeviceProfile, DspSettings, EqBand, FilterKind,
+        QueueItem, ReplayGainMode,
+    };
+
+    isolated();
+    let a = Sink::new("patina_profile_a");
+    let b = Sink::new("patina_profile_b");
+    a.make_default();
+    let a_id = a.device();
+    let b_id = b.device();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profile.wav");
+    write_wav(&path, RATE, &vec![4_194_304; RATE as usize * CHANNELS * 5]);
+    let capture_a = Capture::start(&a, proof_path(dir.path(), "profile-a.f32le"));
+    let capture_b = Capture::start(&b, proof_path(dir.path(), "profile-b.f32le"));
+    let (mut player, mut device) = DeviceOutput::open_default(4096).unwrap();
+    assert_eq!(device.active_device(), &a_id);
+    let profile_a = DeviceProfile {
+        dsp: DspSettings {
+            preamp_db: -6.020_599_913,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let profile_b = DeviceProfile {
+        replay_gain: ReplayGainMode::Track,
+        dsp: DspSettings {
+            eq: vec![EqBand {
+                kind: FilterKind::LowPass,
+                frequency_hz: 2000.0,
+                gain_db: 0.0,
+                q: std::f64::consts::FRAC_1_SQRT_2,
+            }],
+            balance: 0.5,
+            ..Default::default()
+        },
+        crossfade: CrossfadeSettings {
+            duration_ms: 180,
+            curve: CrossfadeCurve::SCurve,
+            smart: true,
+        },
+        ..Default::default()
+    };
+    player
+        .set_device_profile(a_id.clone(), profile_a.clone())
+        .unwrap();
+    player
+        .set_device_profile(b_id.clone(), profile_b.clone())
+        .unwrap();
+    let mut item = QueueItem::new(LocalFile::new(path));
+    item.replay_gain.track_gain_db = Some(-6.020_599_913);
+    let track = player.add(item);
+    wait_for_buffer(&mut player, 4096);
+    device.play().unwrap();
+    drive_until(&mut player, &mut device, |_, _| {
+        capture_has_level(&capture_a.path, 0.25, 0.25)
+    });
+
+    let start = Instant::now();
+    b.make_default();
+    drive_until(&mut player, &mut device, |player, device| {
+        device.active_device() == &b_id
+            && player.active_profile() == &profile_b
+            && capture_has_level(&capture_b.path, 0.125, 0.25)
+    });
+    let default_time = start.elapsed();
+    assert!(
+        default_time < Duration::from_millis(200),
+        "{default_time:?}"
+    );
+    assert_eq!(player.position().unwrap().track, track);
+
+    // Start a new capture on A so the selected-device check cannot match old PCM.
+    let selected_a = Capture::start(&a, proof_path(dir.path(), "profile-a-selected.f32le"));
+    for _ in 0..30 {
+        device.pump(&mut player).unwrap();
+        thread::sleep(Duration::from_millis(2));
+    }
+    let start = Instant::now();
+    device
+        .select(&mut player, DeviceSelection::Device(a_id.clone()))
+        .unwrap();
+    drive_until(&mut player, &mut device, |player, device| {
+        device.active_device() == &a_id
+            && player.active_profile() == &profile_a
+            && capture_has_level(&selected_a.path, 0.25, 0.25)
+    });
+    let selected_time = start.elapsed();
+    assert!(
+        selected_time < Duration::from_millis(200),
+        "{selected_time:?}"
+    );
+    assert_eq!(player.position().unwrap().track, track);
+    println!(
+        "PipeWire profile switch to captured PCM: system default {default_time:?}, explicit selection {selected_time:?}"
+    );
+    capture_a.finish();
+    capture_b.finish();
+    selected_a.finish();
+}
+
+#[test]
+#[ignore = "requires crates/pp-audio/tests/with-pipewire.sh"]
+fn loopback_crossfade_curves_match_every_overlap_frame() {
+    use pp_audio::{CrossfadeCurve, CrossfadeSettings};
+
+    isolated();
+    let sink = Sink::new("patina_crossfade");
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first.wav");
+    let second = dir.path().join("second.wav");
+    let frames = 9600;
+    let overlap = 4800;
+    write_wav(&first, RATE, &[2_097_152, 0].repeat(frames));
+    write_wav(&second, RATE, &[0, 4_194_304].repeat(frames));
+    for (curve, name) in [
+        (CrossfadeCurve::Linear, "linear"),
+        (CrossfadeCurve::EqualPower, "equal-power"),
+        (CrossfadeCurve::SCurve, "s-curve"),
+    ] {
+        let selection = DeviceSelection::Device(sink.device());
+        let (mut player, mut device) = DeviceOutput::open(16_384, selection).unwrap();
+        player.set_crossfade(CrossfadeSettings {
+            duration_ms: 100,
+            curve,
+            smart: true,
+        });
+        player.enqueue(LocalFile::new(&first));
+        player.enqueue(LocalFile::new(&second));
+        wait_for_buffer(&mut player, 16_384);
+        let monitor = Capture::start(
+            &sink,
+            proof_path(dir.path(), &format!("crossfade-{name}.f32le")),
+        );
+        device.play().unwrap();
+        drive_until(&mut player, &mut device, |player, _| player.is_finished());
+        thread::sleep(device.buffer_time() + Duration::from_millis(100));
+        let pcm = monitor.finish();
+        let pcm = pcm.as_chunks::<CHANNELS>().0;
+        let start = pcm.iter().position(|frame| *frame == [0.25, 0.0]).unwrap();
+        let joined = &pcm[start..start + 2 * frames - overlap];
+        assert!(
+            joined[..frames - overlap]
+                .iter()
+                .all(|frame| *frame == [0.25, 0.0])
+        );
+        assert!(joined[frames..].iter().all(|frame| *frame == [0.0, 0.5]));
+        assert!(
+            pcm[start + joined.len()..]
+                .iter()
+                .all(|frame| *frame == [0.0, 0.0])
+        );
+        let mut error = 0.0_f64;
+        for (i, &[left, right]) in joined[frames - overlap..frames].iter().enumerate() {
+            let t = i as f64 / (overlap - 1) as f64;
+            let (old, new) = match curve {
+                CrossfadeCurve::Linear => (1.0 - t, t),
+                CrossfadeCurve::EqualPower => (
+                    (t * std::f64::consts::FRAC_PI_2).cos(),
+                    (t * std::f64::consts::FRAC_PI_2).sin(),
+                ),
+                CrossfadeCurve::SCurve => (
+                    1.0 - 3.0 * t * t + 2.0 * t * t * t,
+                    3.0 * t * t - 2.0 * t * t * t,
+                ),
+            };
+            error = error
+                .max((f64::from(left) - old * 0.25).abs())
+                .max((f64::from(right) - new * 0.5).abs());
+        }
+        assert!(error < 0.000_001, "{curve:?}: {error}");
+        println!(
+            "PipeWire {curve:?} crossfade: {overlap} overlap frames, max PCM error {error:.9}"
+        );
+    }
+}

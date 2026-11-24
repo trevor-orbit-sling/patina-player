@@ -2,18 +2,33 @@
 # Run the given command against a private PipeWire/Pulse server with no hardware.
 set -euo pipefail
 
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
+mkdir -p "$root/target/tmp"
+export TMPDIR="$root/target/tmp"
+
 if [[ ${PP_AUDIO_PRIVATE_PIPEWIRE:-} != 1 ]]; then
     exec dbus-run-session -- env PP_AUDIO_PRIVATE_PIPEWIRE=1 bash "$0" "$@"
 fi
 
-runtime=$(mktemp -d)
+runtime=$(mktemp -d "$root/target/pp-pw.XXXXXX")
 daemons=()
 cleanup() {
     if [[ ${#daemons[@]} -gt 0 ]]; then
         kill "${daemons[@]}" 2>/dev/null || true
         wait "${daemons[@]}" 2>/dev/null || true
     fi
-    rm -rf -- "$runtime"
+    rm -f -- "$runtime/pipewire-0" "$runtime/pipewire-0.lock" \
+        "$runtime/pipewire-0-manager" "$runtime/pipewire-0-manager.lock" \
+        "$runtime/pulse/native" "$runtime/pid" "$runtime/pulse/pid" \
+        "$runtime/pipewire.log" "$runtime/wireplumber.log" "$runtime/pulse.log" \
+        "$runtime/config/wireplumber/wireplumber.conf.d/99-pp-audio-test.conf" \
+        "$runtime/state/wireplumber/default-nodes" "$runtime/state/wireplumber/default-profile" \
+        "$runtime/state/wireplumber/default-routes" "$runtime/state/wireplumber/stream-properties" \
+        "$runtime/state/wireplumber/settings" "$runtime/config/pulse/cookie"
+    rmdir -- "$runtime/pulse" "$runtime/config/pulse" \
+        "$runtime/config/wireplumber/wireplumber.conf.d" "$runtime/config/wireplumber" \
+        "$runtime/config" "$runtime/state/wireplumber" "$runtime/state" "$runtime" \
+        2>/dev/null || true
 }
 trap cleanup EXIT
 export XDG_RUNTIME_DIR="$runtime"
@@ -55,6 +70,9 @@ if ! pactl info >/dev/null 2>&1; then
     cat "$runtime/"*.log >&2
     exit 1
 fi
+
+# Leave enough scheduling margin for sample-exact capture on a busy development host.
+pw-metadata -n settings 0 clock.force-quantum 1024 >/dev/null
 
 if (( $# == 0 )); then
     cargo test -p pp-audio --test playback pipewire:: -- --ignored --nocapture --test-threads=1

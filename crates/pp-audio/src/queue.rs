@@ -13,6 +13,8 @@ pub struct QueueItem {
     /// Optional identifiers scoped to the server, used for shuffle and ReplayGain.
     pub artist: Option<String>,
     pub album: Option<String>,
+    /// One-based track number, used to preserve contiguous album transitions.
+    pub track_number: Option<u32>,
     pub duration: Option<Duration>,
     pub replay_gain: ReplayGain,
 }
@@ -23,6 +25,7 @@ impl QueueItem {
             source: Arc::new(source),
             artist: None,
             album: None,
+            track_number: None,
             duration: None,
             replay_gain: ReplayGain::default(),
         }

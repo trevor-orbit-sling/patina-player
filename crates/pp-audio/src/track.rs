@@ -19,6 +19,7 @@ pub(crate) struct OpenTrack {
     pub(crate) next_frame: u64,
     pub(crate) playback: u64,
     pub(crate) gain: f32,
+    pub(crate) eof: bool,
 }
 
 impl OpenTrack {
@@ -72,6 +73,7 @@ impl OpenTrack {
             next_frame: scale_frames(frame, spec.rate, device.rate),
             playback: 0,
             gain: 1.0,
+            eof: false,
         })
     }
 

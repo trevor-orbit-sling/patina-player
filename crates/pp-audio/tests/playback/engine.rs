@@ -72,7 +72,7 @@ fn play_now_next_insert_move_remove_clear_preserve_queue_ids_and_play_next_order
     assert_eq!(player.position().unwrap().track, next[0]);
 
     player.clear();
-    assert_eq!(player.queue().tracks, []);
+    assert!(player.queue().tracks.is_empty());
     assert_eq!(player.queue().current, None);
     assert_eq!(output.render(&mut block), 0);
     let observed: Vec<_> = events.try_iter().collect();

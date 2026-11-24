@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use symphonia::core::meta::StandardTag;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -37,7 +38,7 @@ impl ReplayGain {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub enum ReplayGainMode {
     #[default]
     Off,
