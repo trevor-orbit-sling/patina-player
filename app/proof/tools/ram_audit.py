@@ -5,9 +5,12 @@ PP_BINARY must be an absolute release binary. Example:
 PP_HEADLESS_AUDIO=1 PP_BINARY=$PWD/target/release/patina-player \
   app/proof/tools/headless.sh uv run --with selenium --with pillow python app/proof/tools/ram_audit.py before
 """
-import csv, os, subprocess, sys, threading, time
+import contextlib, csv, os, subprocess, sys, threading, time, urllib.request
 from pathlib import Path
+import ui_common
 from ui_common import app, go, js, wait, chord, keys, Keys, give_keyboard_focus
+from selenium import webdriver
+from selenium.webdriver.common.options import ArgOptions
 from selenium.webdriver.common.by import By
 
 assert os.environ.get('PP_HEADLESS') == '1'
@@ -25,6 +28,32 @@ os.environ.update(XDG_DATA_HOME=str(profile/'data'), XDG_CACHE_HOME=str(profile/
 log = open(out/'run.log', 'w', buffering=1)
 def note(s):
     print(s, flush=True); print(s, file=log, flush=True)
+# A private driver port prevents another proof session from receiving our commands.
+@contextlib.contextmanager
+def private_launch(config_dir, size):
+    port = int(os.environ.get('PP_RAM_DRIVER_PORT', '15444'))
+    env = dict(os.environ, PATINA_CONFIG_DIR=str(config_dir))
+    with open(out/'driver.log', 'w') as driver_log:
+        server = subprocess.Popen(['tauri-driver', '--port', str(port), '--native-port', str(port + 1)], env=env, stdout=driver_log, stderr=subprocess.STDOUT)
+        try:
+            for _ in range(100):
+                if server.poll() is not None: raise RuntimeError('private tauri-driver exited')
+                try:
+                    urllib.request.urlopen(f'http://127.0.0.1:{port}/status', timeout=.5); break
+                except OSError: time.sleep(.1)
+            else: raise RuntimeError('private tauri-driver did not start')
+            options = ArgOptions(); options.set_capability('browserName', 'wry')
+            options.set_capability('tauri:options', {'application': str(ui_common.BINARY)})
+            driver = webdriver.Remote(command_executor=f'http://127.0.0.1:{port}', options=options)
+            try:
+                wait(driver, "return innerWidth > 0 && !!document.querySelector('.pp-transport, .pp-welcome')", 30)
+                if size: ui_common.resize(driver, *size)
+                yield driver
+            finally:
+                with contextlib.suppress(Exception): driver.quit()
+        finally:
+            server.terminate(); server.wait(timeout=5)
+ui_common.launch = private_launch
 keylog = open(out/'keyring.log', 'w')
 keyring = subprocess.Popen(['/usr/libexec/oo7-daemon', '--login'], stdin=subprocess.PIPE, stdout=keylog, stderr=subprocess.STDOUT)
 keyring.stdin.write(b'proof-only-keyring\n'); keyring.stdin.close()
