@@ -3,7 +3,7 @@
   import { clock } from '$lib/format';
 
   /* The waveform is the seek slider: arrows seek 5 s, Page keys 30 s, Home goes to the start.
-     The bars are an SVG mask over a two-colour gradient, so the played part is just a stop moving. */
+     A shared SVG gradient tints the bars up to the playhead. */
   let { trackId, queueId = trackId, positionSecs, durationSecs, onseek, decorative = false, class: extra = '' }: {
     trackId: string; queueId?: string; positionSecs: number; durationSecs: number; onseek?: (secs: number) => void; decorative?: boolean; class?: string;
   } = $props();
@@ -33,21 +33,19 @@
     return () => { live = false; unsubscribe(); };
   });
 
-  const mask = $derived.by(() => {
-    const w = Math.round(width);
-    if (!w || !all?.length) return '';
-    const bar = extra.includes("pp-wave--xl") ? 3 : 2;
+  const gradientId = $props.id();
+  const bars = $derived.by(() => {
+    const peaks = all;
+    if (!peaks?.length) return [];
+    const bar = extra.includes('pp-wave--xl') ? 3 : 2;
     const step = bar + 2;
-    const n = Math.floor(w / step);
-    let rects = '';
-    for (let i = 0; i < n; i++) {
-      const from = Math.floor((i / n) * all.length);
-      const to = Math.max(from + 1, Math.floor(((i + 1) / n) * all.length));
-      const h = Math.max(4, Math.max(...all.slice(from, to)) * 100);
-      rects += `<rect x="${i * step}" y="${(50 - h / 2).toFixed(1)}" width="${bar}" height="${h.toFixed(1)}"/>`;
-    }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 100" preserveAspectRatio="none">${rects}</svg>`;
-    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+    const count = Math.floor(width / step);
+    return Array.from({ length: count }, (_, index) => {
+      const from = Math.floor((index / count) * peaks.length);
+      const to = Math.max(from + 1, Math.floor(((index + 1) / count) * peaks.length));
+      const height = Math.max(4, Math.max(...peaks.slice(from, to)) * 100);
+      return { x: index * step, y: (100 - height) / 2, width: bar, height };
+    });
   });
 
   $effect(() => {
@@ -91,13 +89,37 @@
   }
 </script>
 
+{#snippet shape()}
+  {#if bars.length}
+    <svg class="pp-wave__bars" viewBox="0 0 {width} 100" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradientId} x1="0" x2={width} y1="0" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0" class="pp-wave__played" />
+          <stop offset={progress} class="pp-wave__played" />
+          <stop offset={progress} class="pp-wave__rest" />
+          <stop offset="1" class="pp-wave__rest" />
+        </linearGradient>
+      </defs>
+      <g fill="url(#{gradientId})">
+        {#each bars as bar}
+          <rect {...bar} />
+        {/each}
+      </g>
+    </svg>
+  {:else}
+    <div class="pp-wave__bars"></div>
+  {/if}
+{/snippet}
+
 {#if decorative}
-  <div bind:this={el} class={['pp-wave', extra, !mask && 'is-loading']} style:--pp-progress={progress.toFixed(4)} style:--pp-wave-mask={mask}>{#key !!mask}<div class="pp-wave__bars"></div>{/key}</div>
+  <div bind:this={el} class={['pp-wave', extra, !bars.length && 'is-loading']} style:--pp-progress={progress}>
+    {@render shape()}
+  </div>
 {:else}
-  <div bind:this={el} class={['pp-wave', extra, !mask && 'is-loading', dragging && 'is-dragging']} role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax={Math.round(durationSecs)}
+  <div bind:this={el} class={['pp-wave', extra, !bars.length && 'is-loading', dragging && 'is-dragging']} role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax={Math.round(durationSecs)}
     aria-valuenow={Math.round(displayed)} aria-valuetext="{clock(displayed)} of {clock(durationSecs)}"
-    style:--pp-progress={progress.toFixed(4)} style:--pp-wave-mask={mask}
+    style:--pp-progress={progress}
     {onpointerdown} {onpointermove} {onpointerup} onpointercancel={cancel} onlostpointercapture={cancel} {onkeydown}>
-    {#key !!mask}<div class="pp-wave__bars"></div>{/key}<div class="pp-wave__head"></div>
+    {@render shape()}<div class="pp-wave__head"></div>
   </div>
 {/if}
