@@ -171,7 +171,12 @@ impl Media {
             );
             request.extension = Some(format.into());
         }
-        self.cache.source(request)
+        let source = self.cache.source(request);
+        if self.quality.format.is_some() {
+            source.without_ranges()
+        } else {
+            source
+        }
     }
 }
 
