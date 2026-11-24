@@ -12,13 +12,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("usage: cargo run -p pp-audio --example play -- a.flac b.flac".into());
     }
     let buffer_frames = 16_384;
-    let (mut player, device) = DeviceOutput::open_default(buffer_frames)?;
+    let (mut player, mut device) = DeviceOutput::open_default(buffer_frames)?;
     for path in &paths {
         player.enqueue(LocalFile::new(path));
     }
     while player.buffered_frames() < buffer_frames && !player.input_finished() {
-        player.pump()?;
-        device.check_error()?;
+        device.pump(&mut player)?;
         thread::sleep(Duration::from_millis(2));
     }
     eprintln!(
@@ -28,12 +27,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     device.play()?;
     while !player.is_finished() {
-        player.pump()?;
-        device.check_error()?;
+        device.pump(&mut player)?;
         thread::sleep(Duration::from_millis(2));
     }
     thread::sleep(device.buffer_time());
-    device.check_error()?;
     if let Some(position) = player.position() {
         eprintln!(
             "Final output position: track {}, frame {} at {} Hz",

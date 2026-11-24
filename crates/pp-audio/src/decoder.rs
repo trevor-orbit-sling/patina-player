@@ -1,4 +1,5 @@
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use symphonia::core::codecs::audio::well_known::{
     CODEC_ID_AAC, CODEC_ID_FLAC, CODEC_ID_MP3, CODEC_ID_OPUS,
@@ -13,7 +14,7 @@ use symphonia::core::meta::{Metadata, RawTag, RawValue};
 use symphonia::core::units::{TimeBase, Timestamp};
 
 use crate::source::MediaReader;
-use crate::{AudioSpec, Error, Result, Source};
+use crate::{AudioSpec, Error, ReplayGain, Result, Source};
 
 pub trait Decoder: Send {
     fn spec(&self) -> AudioSpec;
@@ -35,6 +36,8 @@ pub struct SymphoniaDecoder {
     manual_packet_trim: bool,
     playable_end: Option<i64>,
     seek_frame: Option<i64>,
+    duration: Option<Duration>,
+    gain: ReplayGain,
 }
 
 impl SymphoniaDecoder {
@@ -110,13 +113,21 @@ impl SymphoniaDecoder {
         let use_itunes = (codec == CODEC_ID_AAC || codec == CODEC_ID_MP3)
             && track.delay.unwrap_or(0) == 0
             && track.padding.unwrap_or(0) == 0;
-        if let Some((start, end)) = use_itunes
-            .then(|| itunes_bounds(reader.metadata(), track_id))
-            .flatten()
-        {
+        let num_frames = track.num_frames;
+        let container_frames = track.duration.and_then(|duration| {
+            let ticks = i64::try_from(duration.get()).ok()?;
+            u64::try_from(timestamp_frames(ticks, time_base, spec.rate)).ok()
+        });
+        let (gain, bounds) = read_metadata(reader.metadata(), track_id);
+        if let Some((start, end)) = bounds.filter(|_| use_itunes) {
             origin = start;
             playable_end = Some(end);
         }
+        let duration = playable_end
+            .and_then(|end| u64::try_from(end - origin).ok())
+            .or(num_frames)
+            .or(container_frames)
+            .map(|frames| frames_to_duration(frames, spec.rate));
 
         Ok(Self {
             reader,
@@ -128,7 +139,19 @@ impl SymphoniaDecoder {
             manual_packet_trim: codec == CODEC_ID_OPUS,
             playable_end,
             seek_frame: None,
+            duration,
+            gain,
         })
+    }
+
+    pub fn duration(&self) -> Option<Duration> {
+        self.duration
+    }
+
+    pub fn replay_gain(&mut self) -> ReplayGain {
+        let (tags, _) = read_metadata(self.reader.metadata(), self.track_id);
+        self.gain = tags.fill_missing(self.gain);
+        self.gain
     }
 }
 
@@ -232,20 +255,31 @@ fn timestamp_frames(ticks: i64, base: TimeBase, rate: u32) -> i64 {
     rounded.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
 }
 
-fn itunes_bounds(mut metadata: Metadata<'_>, track_id: u32) -> Option<(i64, i64)> {
+pub(crate) fn frames_to_duration(frame: u64, rate: u32) -> Duration {
+    let rate = u64::from(rate);
+    Duration::from_secs(frame / rate) + Duration::from_nanos(frame % rate * 1_000_000_000 / rate)
+}
+
+fn read_metadata(mut metadata: Metadata<'_>, track_id: u32) -> (ReplayGain, Option<(i64, i64)>) {
+    let mut gain = ReplayGain::default();
+    let mut bounds = None;
     while let Some(revision) = metadata.current() {
         let track_tags = revision
             .per_track
             .iter()
             .filter(|track| track.track_id == u64::from(track_id))
             .flat_map(|track| &track.metadata.tags);
-        let tags = track_tags.chain(&revision.media.tags);
-        if let Some(bounds) = tags.filter_map(|tag| itunes_tag(&tag.raw)).next() {
-            return Some(bounds);
+        for tag in revision.media.tags.iter().chain(track_tags) {
+            if let Some(tag) = &tag.std {
+                gain.read_tag(tag);
+            }
+            bounds = itunes_tag(&tag.raw).or(bounds);
         }
-        metadata.pop()?;
+        if metadata.pop().is_none() {
+            break;
+        }
     }
-    None
+    (gain, bounds)
 }
 
 fn itunes_tag(tag: &RawTag) -> Option<(i64, i64)> {

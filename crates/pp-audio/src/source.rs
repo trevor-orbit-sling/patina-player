@@ -14,6 +14,11 @@ pub trait Source: Send + Sync {
     fn extension(&self) -> Option<&str> {
         None
     }
+
+    /// Schedule open and decoding on background workers for slow sources.
+    fn background_io(&self) -> bool {
+        false
+    }
 }
 
 pub trait SourceReader: Read + Seek + Send + Sync {
