@@ -8,7 +8,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs::File,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 type Revisions = HashMap<(String, String), Vec<u8>>;
 
@@ -77,6 +77,7 @@ impl Library {
         cancel: &CancellationToken,
         mut progress: impl FnMut(Progress) + Send,
     ) -> Result<SyncReport> {
+        let mut phase = Instant::now();
         let path = self.path.with_added_extension("sync-lock");
         let lock = Arc::new(
             File::options()
@@ -129,6 +130,12 @@ impl Library {
                 }
             };
         }
+        tracing::info!(
+            phase = "load",
+            duration_ms = phase.elapsed().as_millis(),
+            "sync phase complete"
+        );
+        phase = Instant::now();
         let index = fetch!(client.get_indexes(watermark.unwrap_or(0)));
         let (artists, genres, playlists, stars) = fetch!(async {
             tokio::try_join!(
@@ -138,6 +145,15 @@ impl Library {
                 client.get_starred2()
             )
         });
+        tracing::info!(
+            phase = "metadata",
+            artists = artists.len(),
+            genres = genres.len(),
+            playlists = playlists.len(),
+            duration_ms = phase.elapsed().as_millis(),
+            "sync phase complete"
+        );
+        phase = Instant::now();
         let mut changed_artists = Vec::new();
         let mut changed_genres = Vec::new();
         for mut a in artists {
@@ -208,6 +224,13 @@ impl Library {
                 progress(stats);
             })));
         }
+        tracing::info!(
+            phase = "audit",
+            tracks = stats.tracks_compared,
+            duration_ms = phase.elapsed().as_millis(),
+            "sync phase complete"
+        );
+        phase = Instant::now();
         let force_all = mode == SyncMode::RefreshAll || (mode == SyncMode::AuditTracks && !open);
         let audited = if first || audit || force_all {
             Some(now)
@@ -264,6 +287,15 @@ impl Library {
             progress(stats);
             // A server may cap the requested page size. Enumerate to an empty page.
         }
+        tracing::info!(
+            phase = "albums",
+            albums = stats.albums_seen,
+            fetched = stats.albums_fetched,
+            tracks = stats.tracks_fetched,
+            duration_ms = phase.elapsed().as_millis(),
+            "sync phase complete"
+        );
+        phase = Instant::now();
         for p in playlists {
             let rev = revision(&p)?;
             if previous.remove(&("playlist".into(), p.id.clone())).as_ref() != Some(&rev)
@@ -281,6 +313,12 @@ impl Library {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
+        tracing::info!(
+            phase = "playlists",
+            duration_ms = phase.elapsed().as_millis(),
+            "sync phase complete"
+        );
+        phase = Instant::now();
         let deleted_albums = previous.keys().filter(|(k, _)| k == "album").count();
         // Offset-based pages can skip a surviving album if a concurrent scan
         // removes an earlier one. Confirm the generation before pruning.
@@ -315,6 +353,12 @@ impl Library {
             Ok(())
         })
         .await?;
+        tracing::info!(
+            phase = "reconcile",
+            deleted_albums,
+            duration_ms = phase.elapsed().as_millis(),
+            "sync phase complete"
+        );
         Ok(SyncReport {
             progress: stats,
             deleted_albums,

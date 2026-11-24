@@ -3668,6 +3668,7 @@ dependencies = [
  "tiny_http",
  "tokio",
  "tokio-util",
+ "tracing",
  "unicode-normalization",
  "url",
 ]

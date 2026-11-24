@@ -606,6 +606,29 @@ fn reset_sync(app: &AppHandle, state: &Accounts) {
     let _ = app.emit("library:sync", SyncStatus::Idle);
 }
 
+fn log_error_chain(error: &(dyn std::error::Error + 'static)) {
+    let mut current = Some(error);
+    let mut depth = 0;
+    while let Some(cause) = current {
+        let message = if matches!(
+            cause.downcast_ref::<pp_library::Error>(),
+            Some(pp_library::Error::Protocol(
+                pp_subsonic::Error::Server { .. }
+            ))
+        ) || matches!(
+            cause.downcast_ref::<pp_subsonic::Error>(),
+            Some(pp_subsonic::Error::Server { .. })
+        ) {
+            "Subsonic server error (server text omitted)".to_owned()
+        } else {
+            pp_subsonic::redact_text(&cause.to_string())
+        };
+        tracing::error!(depth, message, "sync error cause");
+        current = cause.source();
+        depth += 1;
+    }
+}
+
 pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
     let state = app.state::<Accounts>();
     let id = state.id().ok_or_else(signed_out)?;
@@ -648,7 +671,11 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
                         },
                     );
                 })
-                .await?;
+                .await
+                .map_err(|error| {
+                    log_error_chain(&error);
+                    Failure::from(error)
+                })?;
             if let Some(current) = state
                 .profiles
                 .write()
