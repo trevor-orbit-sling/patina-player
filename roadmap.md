@@ -427,6 +427,27 @@ Definition of done:
 Proof method:
 - Install logs and `appstreamcli validate` output; screenshot of the app launched from each.
 
+### 1.10 Omarchy (Arch + Hyprland) support
+
+Goal: Patina Player installs and feels at home on Omarchy (Arch Linux, Hyprland tiling compositor).
+
+User stories:
+- As an Omarchy user, I want to install from the AUR and have the app fit my tiling setup and theme, so that it feels native there too.
+
+Behavior:
+- AUR packages: `patina-player-bin` (from the release tarball/AppImage contents) and `patina-player` (builds from source). PKGBUILDs live in `packaging/aur/`; publishing to the AUR needs Trevor's approval.
+- Hyprland: detect a tiling compositor (XDG_CURRENT_DESKTOP / HYPRLAND_INSTANCE_SIGNATURE); hide the minimise/maximise/close buttons there (the compositor owns window management) while keeping the header bar; no assumptions about window size or position; correct Wayland app id so Hyprland window rules can target `io.github.trevororbitsling.PatinaPlayer`.
+- Theme: an optional "Omarchy theme" colour source that seeds the palette from the active Omarchy theme and follows it when the user switches theme.
+- Media keys work through MPRIS (Omarchy binds them via playerctl).
+
+Definition of done:
+- Both PKGBUILDs build and install cleanly in an Arch Linux container (`makepkg -si`, `namcap` clean), and the app launches there under a headless compositor.
+- On Hyprland the window shows no window buttons and tiles, floats and fullscreens correctly.
+- `playerctl` controls the app on Hyprland.
+
+Proof method:
+- Arch container build/install logs and namcap output; Hyprland headless or nested session screenshots/logs; Trevor's manual check on an Omarchy machine if he has one.
+
 ---
 
 ## Phase 2: v0.2 Make it yours
