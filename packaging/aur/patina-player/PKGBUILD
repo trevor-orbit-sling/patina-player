@@ -1,6 +1,6 @@
 # Maintainer: Patina Player contributors
 pkgname=patina-player
-pkgver=0.0.1
+pkgver=0.1.0_rc1
 pkgrel=1
 pkgdesc='Desktop Subsonic and Navidrome music player'
 arch=('x86_64')
@@ -11,11 +11,11 @@ license=('GPL-3.0-or-later')
 depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'libpipewire' 'dbus'
          'libsoup3' 'hicolor-icon-theme' 'glibc' 'glib2' 'gdk-pixbuf2' 'libgcc' 'cairo')
 makedepends=('rustup' 'nodejs' 'pnpm' 'pkgconf' 'openssl' 'curl' 'clang')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP') # Replace with the release archive checksum before publication.
+source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v0.1.0-rc1/patina-player-0.1.0-rc1.tar.gz")
+sha256sums=('be89af6808fe8368ad595523bb164ea050cfa59c70d5e49d1db74af791770766')
 
 prepare() {
-  cd "$srcdir/$pkgname-$pkgver"
+  cd "$srcdir/$pkgname-${pkgver//_/-}"
   rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)" --profile minimal
   cd app
   pnpm dlx pnpm@10.33.4 install --frozen-lockfile
@@ -23,13 +23,13 @@ prepare() {
   cargo fetch --locked
 }
 build() {
-  cd "$srcdir/$pkgname-$pkgver/app"
+  cd "$srcdir/$pkgname-${pkgver//_/-}/app"
   pnpm dlx pnpm@10.33.4 build
   cd ..
   cargo build --release --frozen -p patina-player --features custom-protocol
 }
 package() {
-  cd "$srcdir/$pkgname-$pkgver"
+  cd "$srcdir/$pkgname-${pkgver//_/-}"
   install -Dm755 target/release/patina-player "$pkgdir/usr/bin/patina-player"
   install -Dm644 packaging/io.github.trevororbitsling.PatinaPlayer.metainfo.xml "$pkgdir/usr/share/metainfo/io.github.trevororbitsling.PatinaPlayer.metainfo.xml"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

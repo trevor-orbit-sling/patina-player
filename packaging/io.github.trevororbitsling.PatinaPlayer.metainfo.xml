@@ -12,6 +12,21 @@
   <description>
     <p>Patina Player browses and plays music from Subsonic-compatible servers such as Navidrome. Inspired by Symfonium.</p>
   </description>
+  <screenshots>
+    <!-- Placeholder release URLs: replace with reviewed, publicly hosted screenshots before publishing. -->
+    <screenshot type="default">
+      <caption>Patina Player library view</caption>
+      <image type="source">https://github.com/trevor-orbit-sling/patina-player/releases/download/v0.1.0-rc1/screenshots/library.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Patina Player now playing</caption>
+      <image type="source">https://github.com/trevor-orbit-sling/patina-player/releases/download/v0.1.0-rc1/screenshots/now-playing.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.0-rc1" date="2026-11-24" />
+    <release version="0.0.1" date="2026-11-24" />
+  </releases>
   <launchable type="desktop-id">patina-player.desktop</launchable>
   <url type="homepage">https://github.com/trevor-orbit-sling/patina-player</url>
   <provides>
