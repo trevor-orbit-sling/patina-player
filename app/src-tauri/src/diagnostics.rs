@@ -19,18 +19,57 @@ pub async fn diagnostics_snapshot(app: AppHandle) -> Result<Value, String> {
         .await
         .map_err(|e| e.message)?;
     let cache = serde_json::to_value(cache).map_err(|e| e.to_string())?;
-    let pss = fs::read_to_string("/proc/self/smaps_rollup")
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find(|l| l.starts_with("Pss:"))
-                .and_then(|l| l.split_whitespace().nth(1))
-                .and_then(|n| n.parse::<u64>().ok())
+    let memory = process_memory();
+    let (output, stream_format) = app
+        .try_state::<crate::player::Control>()
+        .map(|control| {
+            let view = control.view();
+            let snapshot = view.borrow();
+            (
+                snapshot.output.clone(),
+                snapshot
+                    .stream_spec
+                    .map(|spec| json!({"sampleRate":spec.rate, "channels":spec.channels})),
+            )
         })
-        .map(|n| n * 1024);
+        .unwrap_or_default();
+    let last_sync = crate::server::diagnostics_last_sync(&app.state());
     Ok(
-        json!({"appVersion": env!("CARGO_PKG_VERSION"), "gitCommit": option_env!("PATINA_GIT_COMMIT"), "webkitGtkVersion": null, "gtkVersion": null, "server": server, "lastSync": null, "cache": {"bytes": cache["audioBytes"].as_u64().unwrap_or(0) + cache["coverBytes"].as_u64().unwrap_or(0), "limitBytes": cache["audioLimitBytes"]}, "memory": [{"process":"patina-player", "pid": std::process::id(), "pssBytes": pss}], "audio": {"output": null, "streamFormat": null}}),
+        json!({"appVersion": env!("CARGO_PKG_VERSION"), "gitCommit": option_env!("PATINA_GIT_COMMIT"), "webkitGtkVersion": option_env!("PATINA_WEBKIT_VERSION"), "gtkVersion": option_env!("PATINA_GTK_VERSION"), "server": server, "lastSync": last_sync, "cache": {"bytes": cache["audioBytes"].as_u64().unwrap_or(0) + cache["coverBytes"].as_u64().unwrap_or(0), "limitBytes": cache["audioLimitBytes"]}, "memory": memory, "audio": {"output": output, "streamFormat": stream_format}}),
     )
+}
+
+fn process_memory() -> Vec<Value> {
+    let mut pending = vec![std::process::id()];
+    let mut result = Vec::new();
+    while let Some(pid) = pending.pop() {
+        if let Ok(children) = fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")) {
+            pending.extend(
+                children
+                    .split_whitespace()
+                    .filter_map(|v| v.parse::<u32>().ok()),
+            );
+        }
+        let process = if pid == std::process::id() {
+            "patina-player".to_owned()
+        } else {
+            fs::read_to_string(format!("/proc/{pid}/comm"))
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        };
+        let pss = fs::read_to_string(format!("/proc/{pid}/smaps_rollup"))
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .find(|l| l.starts_with("Pss:"))
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .and_then(|n| n.parse::<u64>().ok())
+            })
+            .map(|n| n * 1024);
+        result.push(json!({"process": process, "pid": pid, "pssBytes": pss}));
+    }
+    result
 }
 
 #[tauri::command]

@@ -284,6 +284,7 @@ struct SyncSlot {
     status: SyncStatus,
     generation: u64,
     cancel: CancellationToken,
+    last: Option<serde_json::Value>,
 }
 
 pub struct Accounts {
@@ -705,6 +706,22 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
             ),
             _ => {}
         }
+        {
+            let mut slot = state.sync.write().unwrap();
+            if slot.generation == generation {
+                let progress = match &slot.status {
+                    SyncStatus::Running { progress } => *progress,
+                    _ => SyncProgress::default(),
+                };
+                let (ok, error) = match &result {
+                    Ok(_) => (true, None),
+                    Err(e) => (false, Some(e.code)),
+                };
+                slot.last = Some(
+                    serde_json::json!({"at": time::OffsetDateTime::now_utc().unix_timestamp(), "ok": ok, "error": error, "albums": progress.albums_fetched, "tracks": progress.tracks_fetched, "durationMs": started.elapsed().as_millis()}),
+                );
+            }
+        }
         publish(
             &app,
             &state,
@@ -827,6 +844,10 @@ pub async fn library_sync(app: AppHandle) -> Result<(), Failure> {
     let state = app.state::<Accounts>();
     let _ops = state.operations.lock().await;
     start_sync(&app)
+}
+
+pub fn diagnostics_last_sync(state: &Accounts) -> Option<serde_json::Value> {
+    state.sync.read().unwrap().last.clone()
 }
 
 #[tauri::command]

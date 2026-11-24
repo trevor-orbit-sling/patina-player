@@ -463,6 +463,10 @@ impl Player {
             .retain(|sender| sender.send(event.clone()).is_ok());
     }
 
+    pub fn stream_spec(&self) -> Option<AudioSpec> {
+        self.current.as_ref().map(|(_, track)| track.spec)
+    }
+
     pub fn queue(&self) -> QueueSnapshot {
         self.queue.snapshot(self.selected())
     }

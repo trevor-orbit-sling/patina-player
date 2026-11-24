@@ -98,6 +98,8 @@ pub struct Snapshot {
     pub queue_len: usize,
     pub next_cover: Option<String>,
     pub seek_revision: u64,
+    pub output: Option<String>,
+    pub stream_spec: Option<pp_audio::AudioSpec>,
     session_ids: Option<Arc<[String]>>,
 }
 
@@ -840,6 +842,14 @@ impl Playback {
             queue_len: self.order.len(),
             next_cover,
             seek_revision: self.seek_revision,
+            stream_spec: self
+                .engine
+                .as_ref()
+                .and_then(|engine| engine.audio.stream_spec()),
+            output: self
+                .engine
+                .as_ref()
+                .map(|engine| engine.output.description().to_owned()),
             session_ids,
         };
         if *old == snapshot {
