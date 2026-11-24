@@ -68,22 +68,76 @@ fn rejects_ambiguous_unsupported_or_oversized_input() {
             .contains("nesting limit")
     );
 }
-proptest! {
-    #[test]
-    fn round_trip(kind in 0..3usize, radius in 0.0f64..=2.0, columns in 1..25i32, name in "[A-Za-z][a-z0-9 ]{0,48}", color in any::<u32>(), fields in prop::collection::vec(0..4usize,0..16)) {
-        let mut d=native();
-        d["metadata"]["name"]=json!(name);
-        d["theme"]["radius"]=json!(radius);
-        d["theme"]["seed"]=json!(format!("#{color:08x}"));
-        d["lists"]["pages"]["artists"]["gridColumns"]=json!(columns);
-        d["nowPlaying"]["rows"]=json!(fields.iter().map(|i|json!({"field":(["artist","year","bitrate","title"][*i])})).collect::<Vec<_>>());
-        match kind {
-            0=>{d["kind"]=json!("colors");d.as_object_mut().unwrap().remove("lists");d.as_object_mut().unwrap().remove("nowPlaying");},
-            1=>{d["kind"]=json!("nowPlaying");d.as_object_mut().unwrap().remove("lists");d.as_object_mut().unwrap().remove("theme");},
-            _=>()
+
+#[test]
+fn all_optional_dim_roles_travel_together() {
+    let converted = convert(include_bytes!("fixtures/colors.json")).unwrap();
+    let mut doc = serde_json::to_value(converted.style).unwrap();
+    let dims = ["primaryDim", "secondaryDim", "tertiaryDim", "errorDim"];
+    for (i, role) in dims.iter().enumerate() {
+        doc["theme"]["schemes"]["light"][role] = json!(format!("#C0010{i}"));
+        let result = import(&serde_json::to_vec(&doc).unwrap());
+        if i + 1 == dims.len() {
+            let import = result.unwrap();
+            let Sections::Colors { theme } = &import.style.sections else {
+                panic!()
+            };
+            let tokens = theme.schemes.as_ref().unwrap().light.tokens();
+            assert_eq!(
+                pp_theme::fixed_scheme(tokens, pp_theme::Mode::Light)
+                    .unwrap()
+                    .len(),
+                53
+            );
+            assert_eq!(
+                pp_styles::import(&export(&import.style).unwrap()).unwrap(),
+                import
+            );
+        } else {
+            assert!(result.is_err());
         }
-        let first=import(&serde_json::to_vec(&d).unwrap()).unwrap();
-        let second=import(&export(&first.style).unwrap()).unwrap();
-        prop_assert_eq!(first,second);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 512,
+        failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("regressions"))),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn round_trip(
+        kind in 0..3usize,
+        radius in 0.0f64..=2.0,
+        columns in 1..25i32,
+        name in "[A-Za-z][a-z0-9 ]{0,48}",
+        color in any::<u32>(),
+        fields in prop::collection::vec(0..4usize,0..16),
+    ) {
+        let mut doc = native();
+        doc["metadata"]["name"] = json!(name);
+        doc["theme"]["radius"] = json!(radius);
+        doc["theme"]["seed"] = json!(format!("#{color:08x}"));
+        doc["lists"]["pages"]["artists"]["gridColumns"] = json!(columns);
+        let field_names = ["artist", "year", "bitrate", "title"];
+        doc["nowPlaying"]["rows"] = fields.into_iter().map(|i| json!({"field":field_names[i]})).collect();
+        let obj = doc.as_object_mut().unwrap();
+        match kind {
+            0 => {
+                obj.insert("kind".into(), json!("colors"));
+                obj.remove("lists");
+                obj.remove("nowPlaying");
+            }
+            1 => {
+                obj.insert("kind".into(), json!("nowPlaying"));
+                obj.remove("lists");
+                obj.remove("theme");
+            }
+            _ => {}
+        }
+        let first = import(&serde_json::to_vec(&doc).unwrap()).unwrap();
+        let second = import(&export(&first.style).unwrap()).unwrap();
+        prop_assert_eq!(first, second);
     }
 }

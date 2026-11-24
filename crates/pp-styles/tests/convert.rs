@@ -103,6 +103,58 @@ fn rejects_apk_and_invalid_style_sections() {
     }
 }
 
+#[test]
+fn legacy_27_role_schemes_retain_every_supplied_role() {
+    let base = convert(include_bytes!("fixtures/colors.json")).unwrap();
+    let mut pair = serde_json::to_value(base.style).unwrap()["theme"]["schemes"].clone();
+    for key in ["light", "dark"] {
+        let roles = pair[key].as_object().unwrap();
+        let mut legacy: serde_json::Map<_, _> = roles
+            .iter()
+            .filter(|(key, _)| key.as_str() != "primary")
+            .take(26)
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        legacy.insert("primary".into(), roles["primary"].clone());
+        pair[key] = legacy.into();
+    }
+    let doc = json!({"name":"Legacy pigment study","schemes":pair});
+    let result = convert(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let output = serde_json::to_value(result.style).unwrap();
+    for mode in ["light", "dark"] {
+        assert_eq!(pair[mode].as_object().unwrap().len(), 27);
+        assert_eq!(
+            output["theme"]["schemes"][mode].as_object().unwrap().len(),
+            49
+        );
+        for (k, v) in pair[mode].as_object().unwrap() {
+            assert_eq!(v, &output["theme"]["schemes"][mode][k]);
+        }
+    }
+}
+#[test]
+fn report_identifies_skipped_children_in_encoded_settings() {
+    let doc = json!({"name":"Report check","type":"application","style":{
+        "d":{"artist.page.configuration":json!({"showTopTracks":false,"future/setting":{"a~b":[true]}}).to_string()}
+    }});
+    let c = convert(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    assert_eq!(
+        reported(&c, "/style/d/artist.page.configuration/showTopTracks"),
+        Outcome::Converted
+    );
+    assert_eq!(
+        reported(
+            &c,
+            "/style/d/artist.page.configuration/future~1setting/a~0b/0"
+        ),
+        Outcome::Skipped
+    );
+    assert_eq!(
+        reported(&c, "/style/d/artist.page.configuration"),
+        Outcome::Approximated
+    );
+}
+
 // Discover keys independently, including inside encoded JSON. No sample content is stored.
 fn keys(v: &Value, path: &str, all: &mut BTreeSet<String>) {
     if !path.is_empty() {
@@ -137,14 +189,26 @@ fn six_local_samples_and_every_report_key() {
         eprintln!("SKIP six local samples: set PP_SYMFONIUM_SAMPLES to the research directory");
         return;
     };
-    let mut samples: Vec<PathBuf> = fs::read_dir(dir)
+    let files: Vec<PathBuf> = fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
+        .collect();
+    for apk in files
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "apk"))
+    {
+        assert!(matches!(
+            convert(&fs::read(apk).unwrap()),
+            Err(Error::IconPack)
+        ));
+    }
+    let mut samples: Vec<_> = files
+        .into_iter()
         .filter(|p| p.extension().is_some_and(|e| e == "json"))
         .collect();
     samples.sort();
     assert_eq!(samples.len(), 6, "expected six local research samples");
-    let mut colors = 0;
+    let mut kinds = [0; 3];
     for file in samples {
         let bytes = fs::read(&file).unwrap();
         let src: Value = serde_json::from_slice(&bytes).unwrap();
@@ -161,7 +225,7 @@ fn six_local_samples_and_every_report_key() {
         );
         assert!(expected.is_subset(&actual), "unreported source setting");
         if let Sections::Colors { theme } = &c.style.sections {
-            colors += 1;
+            kinds[0] += 1;
             let schemes = theme.schemes.as_ref().unwrap();
             for (key, scheme, mode) in [
                 ("light", &schemes.light, pp_theme::Mode::Light),
@@ -187,6 +251,67 @@ fn six_local_samples_and_every_report_key() {
                 }
             }
         }
+        if let Some(encoded) = src["style"].as_str() {
+            let settings: Value = serde_json::from_str(encoded).unwrap();
+            let layout = match &c.style.sections {
+                Sections::App {
+                    theme,
+                    now_playing,
+                    lists,
+                } => {
+                    kinds[2] += 1;
+                    let appearance = &settings["a"];
+                    let fixed: Value =
+                        serde_json::from_str(appearance["custom.material.theme"].as_str().unwrap())
+                            .unwrap();
+                    assert_eq!(
+                        serde_json::to_value(&theme.schemes).unwrap(),
+                        fixed["schemes"]
+                    );
+                    assert_eq!(
+                        theme.instant,
+                        appearance["disable.color.animations"].as_bool()
+                    );
+                    assert_eq!(lists.show_count, settings["d"]["show.item.count"].as_bool());
+                    now_playing
+                }
+                Sections::NowPlaying { now_playing } => {
+                    kinds[1] += 1;
+                    now_playing
+                }
+                _ => panic!("unexpected colour-only conversion"),
+            };
+            let cfg: Value = serde_json::from_str(
+                settings["i"]["now.playing.page.configuration"]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap();
+            let source_cover = cfg
+                .pointer("/landscape/expanded/cover/presentation/noCrop")
+                .or_else(|| cfg.pointer("/landscapeConfiguration/coverArtNoCrop"))
+                .unwrap();
+            assert_eq!(
+                layout.cover.as_ref().unwrap().no_crop,
+                source_cover.as_bool()
+            );
+            assert!(
+                layout
+                    .rows
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row.field == Some(Field::Title))
+            );
+            assert!(
+                layout
+                    .icons
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .any(|slot| slot.action == Some(Action::PlayPause))
+            );
+        }
         assert_eq!(c.style, import(&export(&c.style).unwrap()).unwrap().style);
         let counts = [Outcome::Converted, Outcome::Approximated, Outcome::Skipped]
             .map(|o| c.report.iter().filter(|e| e.outcome == o).count());
@@ -199,5 +324,5 @@ fn six_local_samples_and_every_report_key() {
             actual.len()
         );
     }
-    assert_eq!(colors, 2);
+    assert_eq!(kinds, [2, 1, 3]);
 }
