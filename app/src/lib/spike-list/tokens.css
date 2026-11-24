@@ -1,6 +1,7 @@
 /* Local theme tokens for the standalone spike. */
 .spike {
   color-scheme: dark;
+  --clear: transparent;
   --paper: #161917;
   --panel: #1b201d;
   --line: #343b36;

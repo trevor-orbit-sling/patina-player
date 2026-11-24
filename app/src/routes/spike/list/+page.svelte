@@ -247,7 +247,7 @@
   .tile > * { display: block; }
   .tile small { color: var(--quiet); margin-top: 2px; }
   .tile::before { content: ""; display: block; height: var(--cover); margin-bottom: 7px; border-radius: 3px;
-    background: repeating-radial-gradient(ellipse at 25% 105%, transparent 0 12%, var(--from) 13% 14%, transparent 15% 19%),
+    background: repeating-radial-gradient(ellipse at 25% 105%, var(--clear) 0 12%, var(--from) 13% 14%, var(--clear) 15% 19%),
       linear-gradient(var(--angle), var(--from), var(--to)); }
   .tile { contain: strict; --from: var(--cover-a); --to: var(--cover-b); }
   .palette1 { --from: var(--cover-c); --to: var(--cover-d); }
