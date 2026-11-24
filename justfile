@@ -24,6 +24,9 @@ navidrome-down:
 install-test:
 	./scripts/install-test.sh
 
+release VERSION:
+	./scripts/release.sh "{{VERSION}}"
+
 # Run the app in development mode (opens a window)
 run:
     cd app && pnpm tauri dev

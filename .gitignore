@@ -12,3 +12,4 @@ node_modules/
 
 # Design proof screenshots: local only
 /design/proof/
+/dist/
