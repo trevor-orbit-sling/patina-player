@@ -10,6 +10,7 @@ struct Catalog {
     albums: Vec<Value>,
     scan: u32,
     fail_last_page: bool,
+    rescan_on_last_page: bool,
     detail_calls: Vec<String>,
 }
 fn track(id: &str, title: &str, plays: u32) -> Value {
@@ -29,6 +30,7 @@ impl Catalog {
             ],
             scan: 1,
             fail_last_page: false,
+            rescan_on_last_page: false,
             detail_calls: vec![],
         }
     }
@@ -80,6 +82,9 @@ impl Catalog {
                         a
                     })
                     .collect::<Vec<_>>();
+                if page.is_empty() && std::mem::take(&mut self.rescan_on_last_page) {
+                    self.scan += 1;
+                }
                 if self.fail_last_page && page.is_empty() {
                     body["status"] = json!("failed");
                     body["error"] = json!({"code":70,"message":"scan interrupted"});
@@ -307,6 +312,9 @@ async fn reconcile_and_read_offline() {
     ));
     assert!(reader.track("home", "four").unwrap().is_some());
     assert!(db.record_jump("home", Kind::Track, "four").unwrap());
+    catalog.lock().unwrap().rescan_on_last_page = true;
+    assert!(matches!(sync().await, Err(Error::Inconsistent(_))));
+    assert!(reader.album("home", "b").unwrap().is_some());
     assert_eq!(sync().await.unwrap().deleted_albums, 1);
     server.unblock();
     thread.join().unwrap();

@@ -282,6 +282,25 @@ impl Library {
             return Err(Error::Cancelled);
         }
         let deleted_albums = previous.keys().filter(|(k, _)| k == "album").count();
+        // Offset-based pages can skip a surviving album if a concurrent scan
+        // removes an earlier one. Confirm the generation before pruning.
+        if deleted_albums > 0 {
+            let changed = if let Some(original) = &scan {
+                let end = fetch!(client.get_scan_status());
+                end.scanning || end.last_scan.as_ref() != Some(original)
+            } else if let Some(original) = index.last_modified {
+                fetch!(client.get_indexes(original))
+                    .last_modified
+                    .is_some_and(|end| end != original)
+            } else {
+                false
+            };
+            if changed {
+                return Err(Error::Inconsistent(
+                    "server library changed during enumeration; retry sync",
+                ));
+            }
+        }
         let finished_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
