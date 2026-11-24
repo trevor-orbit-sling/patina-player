@@ -1,0 +1,21 @@
+INFO  compositor: mutter 51.1 headless, virtual monitor 1920x1200; engine Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15
+PASS  layout 'appmenu:minimize,maximize,close': Minimise, Maximise, Close in that order at the top-right corner (queue head, since the queue is docked)
+PASS  virtual pointer found the window; the page sees it at [80, 0]
+PASS  drag: pressed on empty header bar at [382, 23] (pp-headerbar drag-region=deep), moved the pointer by +200,+120 and released. The pointer is now over window point [382, 23]: the window travelled with it (without a drag it would read about [582, 143])
+PASS  control: the same +200,+120 motion with no button held moved the pointer across the window to [582, 143], so the page does see pointer travel when the window stays put
+PASS  controls are not drag handles: the same press-and-move starting on the Back button left the window where it was (pointer went [256, 23] -> [356, 83])
+PASS  double-click on the header bar: window went [1280, 800] -> [1920, 1200], isMaximized=True, the middle button now reads 'Restore'
+PASS  double-click again: restored to [1280, 800], isMaximized=False
+PASS  resize from the right edge: pressed 2 px inside it at [1278, 400], moved (-160, 0), window went [1280, 800] -> [1120, 800]
+PASS  resize from the bottom edge: pressed 2 px inside it at [560, 798], moved (0, -100), window went [1120, 800] -> [1120, 700]
+PASS  resize from the bottom-right corner: pressed 2 px inside it at [1118, 698], moved (90, 70), window went [1120, 700] -> [1210, 770]
+PASS  resize stops at the 900 px minimum width: [1210, 770] -> [900, 770]
+PASS  below 1200 px the queue is closed, so the three window buttons sit at the end of the header bar
+PASS  Maximise button: isMaximized=True, window [1920, 1200]
+PASS  Restore button: isMaximized=False, window [900, 770]
+INFO  Minimise button pressed: the minimize call was accepted (no error surfaced); isMinimized reads False. Wayland does not tell a client it is minimised, so this one needs eyes on a real desktop.
+PASS  layout 'appmenu:close': left of the sidebar head [], top-right corner ['Close']
+PASS  Close button, pressed with the pointer: the app exited (True)
+PASS  layout 'close,minimize,maximize:appmenu': left of the sidebar head ['Close', 'Minimise', 'Maximise'], top-right corner []
+PASS  layout 'nonsense': left of the sidebar head [], top-right corner ['Close']
+INFO  0 failures

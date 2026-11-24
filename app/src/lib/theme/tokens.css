@@ -1,0 +1,124 @@
+/*
+ * Patina Player token layer. The only place a colour literal may appear.
+ *
+ * Three groups, three owners:
+ *   1. --md-sys-color-*   Material 3 roles. Owned by the Rust colour engine (pp-theme). It writes all of
+ *                         them on :root in one frame, from a seed or the current cover art. The values
+ *                         below are only the first-paint fallback (Verdigris seed, TonalSpot, dark).
+ *   2. --pp-shape-*, --pp-font-*   Owned by the style document (corner radius, font).
+ *   3. everything else    Fixed by DESIGN.md, or derived from group 1 with color-mix().
+ *
+ * Components read these tokens and nothing else. See design/DESIGN.md section 2.
+ * Ported from design/src/tokens.css (the master UI page); keep the two in step.
+ */
+@layer reset, tokens, base, layout, components, utilities, page;
+
+@layer tokens {
+  :root {
+    /* 1. Engine-owned Material 3 roles (fallback values) */
+    --md-sys-color-background: #0e1513;
+    --md-sys-color-error: #ffb4ab;
+    --md-sys-color-error-container: #93000a;
+    --md-sys-color-inverse-on-surface: #2b3230;
+    --md-sys-color-inverse-primary: #006b5e;
+    --md-sys-color-inverse-surface: #dde4e1;
+    --md-sys-color-on-background: #dde4e1;
+    --md-sys-color-on-error: #690005;
+    --md-sys-color-on-error-container: #ffdad6;
+    --md-sys-color-on-primary: #003730;
+    --md-sys-color-on-primary-container: #9ff2e2;
+    --md-sys-color-on-secondary: #1c3530;
+    --md-sys-color-on-secondary-container: #cde8e1;
+    --md-sys-color-on-surface: #dde4e1;
+    --md-sys-color-on-surface-variant: #bec9c5;
+    --md-sys-color-on-tertiary: #133349;
+    --md-sys-color-on-tertiary-container: #cbe6ff;
+    --md-sys-color-outline: #899390;
+    --md-sys-color-outline-variant: #3f4946;
+    --md-sys-color-primary: #83d5c6;
+    --md-sys-color-primary-container: #005047;
+    --md-sys-color-scrim: #000000;
+    --md-sys-color-secondary: #b1ccc5;
+    --md-sys-color-secondary-container: #334b46;
+    --md-sys-color-shadow: #000000;
+    --md-sys-color-surface: #0e1513;
+    --md-sys-color-surface-bright: #343b39;
+    --md-sys-color-surface-container: #1b211f;
+    --md-sys-color-surface-container-high: #252b2a;
+    --md-sys-color-surface-container-highest: #303634;
+    --md-sys-color-surface-container-low: #171d1b;
+    --md-sys-color-surface-container-lowest: #090f0e;
+    --md-sys-color-surface-dim: #0e1513;
+    --md-sys-color-surface-tint: #83d5c6;
+    --md-sys-color-surface-variant: #3f4946;
+    --md-sys-color-tertiary: #accae5;
+    --md-sys-color-tertiary-container: #2c4a60;
+
+    /* 2. Style-document-owned */
+    --pp-shape-scale: 1;
+    --pp-font-ui: system-ui, "Adwaita Sans", Cantarell, "Noto Sans", "Noto Sans CJK JP", "Noto Sans CJK SC", sans-serif;
+    --pp-font-mono: ui-monospace, "Adwaita Mono", "Noto Sans Mono", monospace;
+    --pp-font-system: system-ui, "Adwaita Sans", Cantarell, "Noto Sans", "Noto Sans CJK JP", "Noto Sans CJK SC", sans-serif;
+    --pp-font-noto: "Noto Sans", "Noto Sans CJK JP", "Noto Sans CJK SC", sans-serif;
+
+    /* 3a. Shape. Every radius scales with the style document's corner setting. */
+    --pp-radius-xs: calc(4px * var(--pp-shape-scale));   /* table thumbs, kbd, focus inset */
+    --pp-radius-s: calc(6px * var(--pp-shape-scale));    /* buttons, chips, rows, fields */
+    --pp-radius-m: calc(8px * var(--pp-shape-scale));    /* album tiles, menus */
+    --pp-radius-l: calc(12px * var(--pp-shape-scale));   /* Jump, dialogs, big cover */
+    --pp-radius-full: 999px;                             /* play button, slider thumb, switch */
+
+    /* 3b. Type: 12 / 13 / 14 / 16 / 20 / 28. rem, so the desktop text-scale setting applies. */
+    --pp-text-xs: 0.75rem;
+    --pp-text-s: 0.8125rem;
+    --pp-text-m: 0.875rem;
+    --pp-text-l: 1rem;
+    --pp-text-xl: 1.25rem;
+    --pp-text-2xl: 1.75rem;
+
+    /* 3c. Space: 4px base */
+    --pp-space-1: 4px;
+    --pp-space-2: 8px;
+    --pp-space-3: 12px;
+    --pp-space-4: 16px;
+    --pp-space-5: 24px;
+    --pp-space-6: 32px;
+    --pp-space-7: 48px;
+
+    /* 3d. Sizes */
+    --pp-row: 32px;            /* table row, menu row, nav item */
+    --pp-row-2: 48px;          /* two-line rows: queue, Jump results */
+    --pp-control: 32px;        /* buttons, chips, fields */
+    --pp-control-l: 40px;      /* transport buttons, Jump input */
+    --pp-headerbar: 46px;
+    --pp-transport: 72px;
+    --pp-sidebar: 232px;
+    --pp-queue: 320px;
+    --pp-tile: 160px;          /* grid size slider writes this */
+
+    /* 3e. Motion */
+    --pp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --pp-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --pp-dur-press: 120ms;
+    --pp-dur-pop: 150ms;       /* menus, tooltips, toasts */
+    --pp-dur-panel: 220ms;     /* queue panel, Now Playing */
+    --pp-dur-theme: 320ms;     /* colour cross-fade when the scheme changes */
+
+    /* 3f. Derived colour. State layers sit on top of whatever surface is underneath. */
+    --pp-state-hover: color-mix(in oklab, var(--md-sys-color-on-surface) 8%, transparent);
+    --pp-state-press: color-mix(in oklab, var(--md-sys-color-on-surface) 14%, transparent);
+    --pp-state-hover-primary: color-mix(in oklab, var(--md-sys-color-primary) 88%, var(--md-sys-color-on-primary));
+    --pp-ink-disabled: color-mix(in oklab, var(--md-sys-color-on-surface) 40%, var(--md-sys-color-surface));
+    --pp-wave-rest: color-mix(in oklab, var(--md-sys-color-on-surface-variant) 42%, transparent);
+    --pp-focus: var(--md-sys-color-primary);
+    --pp-scrim: color-mix(in srgb, var(--md-sys-color-scrim) 48%, transparent);
+    --pp-veil: color-mix(in oklab, var(--md-sys-color-surface) 78%, transparent);   /* over blurred cover */
+    --pp-shadow-float: 0 1px 2px color-mix(in srgb, var(--md-sys-color-shadow) 24%, transparent),
+      0 10px 32px color-mix(in srgb, var(--md-sys-color-shadow) 30%, transparent);
+    --pp-shadow-cover: 0 2px 6px color-mix(in srgb, var(--md-sys-color-shadow) 22%, transparent),
+      0 18px 48px color-mix(in srgb, var(--md-sys-color-shadow) 34%, transparent);
+
+    color-scheme: dark;
+  }
+  :root[data-pp-mode="light"] { color-scheme: light; }
+}

@@ -1,0 +1,61 @@
+<script lang="ts">
+  import { api } from '$lib/api';
+  import type { RepeatMode } from '$lib/api';
+  import { clock } from '$lib/format';
+  import { player } from '$lib/player/player.svelte';
+  import { trackActions } from './actions';
+  import Cover from './Cover.svelte';
+  import Icon from './Icon.svelte';
+  import { menu } from './menu.svelte';
+  import Wave from './Wave.svelte';
+
+  const ps = $derived(player.state);
+  const track = $derived(player.current?.track ?? null);
+  const volume = $derived(Math.round((ps?.muted ? 0 : (ps?.volume ?? 0)) * 100));
+  const nextRepeat: Record<RepeatMode, RepeatMode> = { off: 'all', all: 'one', one: 'off' };
+  const repeatLabel: Record<RepeatMode, string> = { off: 'Repeat: off', all: 'Repeat: whole queue', one: 'Repeat: this track' };
+</script>
+
+<footer class="pp-transport" aria-label="Player">
+  {#if track && ps}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="pp-transport__track" oncontextmenu={(event) => menu.open(event, `Actions for ${track.title}`, trackActions([track.id]))}>
+      <Cover coverId={track.coverId} label="Cover of {track.album}" class="pp-cover--m" />
+      <div class="pp-transport__meta">
+        <span class="pp-now__title" title={track.title}>{track.title}</span>
+        <span class="pp-now__sub" title="{track.artist} · {track.album}">{track.artist} · {track.album}</span>
+      </div>
+      <button class="pp-icon-btn" aria-label="Favourite" title={track.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={track.favourite}
+        onclick={() => api.player.setFavourite(track.id, !track.favourite)}><Icon name="heart" solid={track.favourite} /></button>
+    </div>
+    <div class="pp-transport__controls">
+      <button class="pp-icon-btn pp-hide-narrow" aria-label="Shuffle" title="Shuffle" aria-pressed={ps.shuffle} onclick={() => api.player.setShuffle(!ps.shuffle)}><Icon name="shuffle" /></button>
+      <button class="pp-icon-btn pp-icon-btn--l" aria-label="Previous" title="Previous" onclick={player.previous}><Icon name="skip-back" size="l" solid /></button>
+      <button class="pp-play" aria-label={player.playing ? 'Pause' : 'Play'} title="{player.playing ? 'Pause' : 'Play'} (Space)" onclick={player.toggle}>
+        <Icon name="play" size="l" solid class="pp-icon--play" /><Icon name="pause" size="l" solid class="pp-icon--pause" />
+      </button>
+      <button class="pp-icon-btn pp-icon-btn--l" aria-label="Next" title="Next" onclick={player.next}><Icon name="skip-forward" size="l" solid /></button>
+      <button class="pp-icon-btn pp-hide-narrow" aria-label={repeatLabel[ps.repeat]} title={repeatLabel[ps.repeat]} aria-pressed={ps.repeat !== 'off'}
+        onclick={() => api.player.setRepeat(nextRepeat[ps.repeat])}><Icon name="repeat" />{#if ps.repeat === 'one'}<span class="one" aria-hidden="true">1</span>{/if}</button>
+    </div>
+    <div class="pp-transport__seek">
+      <span class="pp-time pp-time--end">{clock(ps.positionSecs)}</span>
+      <Wave trackId={track.id} positionSecs={ps.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
+      <span class="pp-time">{clock(track.durationSecs)}</span>
+    </div>
+    <div class="pp-transport__tools">
+      <button class="pp-icon-btn" aria-label={ps.muted ? 'Unmute' : 'Mute'} title={ps.muted ? 'Unmute' : 'Mute'} aria-pressed={ps.muted} onclick={() => api.player.setMuted(!ps.muted)}>
+        <Icon name={ps.muted || ps.volume === 0 ? 'volume-x' : 'volume-2'} />
+      </button>
+      <input class="pp-slider pp-hide-narrow" type="range" min="0" max="100" value={volume} aria-label="Volume" style:--pp-fill="{volume}%"
+        oninput={(event) => api.player.setVolume(Number(event.currentTarget.value) / 100)} />
+    </div>
+  {:else}
+    <p class="idle">Nothing is playing. Double-click an album or a track to start.</p>
+  {/if}
+</footer>
+
+<style>
+  .idle { grid-column: 1 / -1; color: var(--md-sys-color-on-surface-variant); padding-inline: var(--pp-space-2); }
+  .one { position: absolute; inset-block-start: 3px; inset-inline-end: 4px; font-size: var(--pp-text-xs); font-weight: 650; line-height: 1; }
+</style>

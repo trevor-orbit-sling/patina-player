@@ -3327,6 +3327,7 @@ dependencies = [
 name = "patina-player"
 version = "0.0.1"
 dependencies = [
+ "pp-theme",
  "serde",
  "serde_json",
  "tauri",

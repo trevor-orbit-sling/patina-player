@@ -230,6 +230,14 @@ Each is on the master page with its states pinned (`#components`) and in use in 
 - 2026-11-24 Jump opens with no animation. Roadmap 1.4 says "a short fade"; ui-craft S3.29.4 says
   none for something opened all day. Flagged for Trevor.
 
+- 2026-11-24 Queue slide-over (app differs from the master page). Below 1200 px the master page's
+  slide-over covers the header bar's right end, which in the real window holds the Queue toggle and
+  the window buttons, so an open queue could not be closed and the window could not be closed from
+  its buttons. In the app the slide-over carries its own "Hide queue" button and the right-hand
+  window buttons, takes focus when it opens, returns it to the Queue button, and closes on Esc or a
+  click outside. The window buttons sit in the queue's head whenever the queue is showing. The
+  master page still shows the old sketch and needs the same change.
+
 ## 10. Where it lives in code
 
 | Thing | Path |

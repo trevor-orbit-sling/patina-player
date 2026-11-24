@@ -1,0 +1,21 @@
+import type { CoverApi, Id } from '../types';
+
+/* Inlined as data: URLs so the mock needs no network and no CSP change (img-src allows data:). */
+const files = import.meta.glob<string>('./covers/*.png', { query: '?inline', import: 'default', eager: true });
+const urls = new Map<Id, string>(
+  Object.entries(files).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1, -4), url]),
+);
+
+export const hasCover = (id: Id) => urls.has(id);
+
+export const covers: CoverApi = {
+  url: (id) => urls.get(id) ?? '',
+  async bytes(id) {
+    const url = urls.get(id);
+    if (!url) throw new Error(`No cover art for ${id}`);
+    const binary = atob(url.slice(url.indexOf(',') + 1));
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+    return out;
+  },
+};
