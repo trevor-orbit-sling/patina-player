@@ -116,3 +116,23 @@ Neutral CSV, JSON, and Markdown summaries are in `bench-results/{tauri-neutral,s
 - Neutral spectrum CPU means were 6.57%, 10.47%, 4.51%, and 0.15%, respectively. The Blitz trace observed no spectrum presentation events.
 - The traced Blitz fling reported 180 Hz presentation feedback, with a median interval of 39.84 ms and 35.67% of intervals within 1.5 refresh periods.
 - The default iced present-mode run stalled after fling; the completed iced column is the documented `no_vsync` configuration.
+
+## Recommendation (Benchy, 2026-11-25) — awaiting Trevor's decision
+
+**Slint.** On the neutral pass it is the lightest (75.7 MiB idle vs 404.6 for today's app, 5.3x),
+flat over 50 open/close cycles (+1.6 MiB), first frame in ~0.36 s (today: 3.2 s), and the only
+native contender with a working AT-SPI tree. Its 2/5 look score reflects spike shortcuts (shared
+fixture art, simplified controls), not toolkit limits.
+
+Costs to accept:
+1. Licence: Slint's open-source option is GPL-3.0-only, so the shipped app becomes effectively
+   GPL-3.0-only (still open source forever; no upgrade path to a future GPL v4).
+2. Slint's compiled `.slint` code generates `unsafe`; allow it only inside the one generated
+   module, keep `forbid(unsafe_code)` on all hand-written code.
+3. Still to prove early in the port: integrated themed title bar with edge resize, presentation
+   pacing at 180 Hz, spectrum CPU (10% vs iced's 4.5%; expected to drop with a canvas-style
+   path), IME.
+
+Fallback: **iced** (MIT, pure Rust): 102.8 MiB idle, lowest spectrum CPU, but no accessibility
+tree, no safe frameless resize, and its default present mode stalled in this harness.
+**Dioxus Native** is not ready: alpha, 35.7% of fling frames on time, spectrum not presented.
