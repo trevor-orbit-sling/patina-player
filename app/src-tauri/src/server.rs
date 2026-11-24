@@ -722,9 +722,13 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
                     Ok(_) => (true, None),
                     Err(e) => (false, Some(e.code)),
                 };
-                slot.last = Some(
-                    serde_json::json!({"at": time::OffsetDateTime::now_utc().unix_timestamp(), "ok": ok, "error": error, "albums": progress.albums_fetched, "tracks": progress.tracks_fetched, "durationMs": started.elapsed().as_millis()}),
-                );
+                let last = serde_json::json!({"serverId": id, "at": time::OffsetDateTime::now_utc().unix_timestamp(), "ok": ok, "error": error, "albums": progress.albums_fetched, "tracks": progress.tracks_fetched, "durationMs": started.elapsed().as_millis()});
+                if let Some(dir) = state.db.parent()
+                    && let Ok(data) = serde_json::to_vec(&last)
+                {
+                    let _ = std::fs::write(dir.join("last-sync.json"), data);
+                }
+                slot.last = Some(last);
             }
         }
         publish(
