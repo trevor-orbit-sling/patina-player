@@ -271,7 +271,15 @@ impl Reader {
         }))
     }
     pub fn playlist_entries(&self, server: &str, playlist: &str, page: Page) -> Result<Vec<Item>> {
-        Ok(self.db.prepare_cached(&format!("SELECT {COLUMNS} FROM items p JOIN playlist_entries e ON e.playlist=p.rowid JOIN items i ON i.server=p.server AND i.kind='track' AND i.id=e.track_id WHERE p.server=? AND p.kind='playlist' AND p.id=? ORDER BY e.position LIMIT ? OFFSET ?"))?.query_map(params![server,playlist,page.limit.min(5000),page.offset],item)?.collect::<rusqlite::Result<_>>()?)
+        let mut stmt=self.db.prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM items p JOIN playlist_entries e ON e.playlist=p.rowid
+             JOIN items i ON i.server=p.server AND i.kind='track' AND i.id=e.track_id
+             WHERE p.server=? AND p.kind='playlist' AND p.id=? ORDER BY e.position LIMIT ? OFFSET ?"))?;
+        let rows = stmt.query_map(
+            params![server, playlist, page.limit.min(5000), page.offset],
+            item,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
     pub fn shelf(&self, server: &str, shelf: Shelf, limit: u32) -> Result<Vec<Item>> {
         let tail = match shelf {

@@ -216,3 +216,132 @@ async fn advertised_api_key_requires_an_issued_key() {
     );
     thread.join().unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires unlocked Secret Service and PATINA_DEV_PASSWORD"]
+async fn secret_service_reconnect() {
+    let server = "http://127.0.0.1:4533";
+    let options = ConnectionOptions {
+        allow_plain_http: true,
+        ..Default::default()
+    };
+    let client = Client::new(
+        server,
+        "admin",
+        AuthMode::SaltedToken,
+        Secret::new(std::env::var("PATINA_DEV_PASSWORD").unwrap()),
+        options.clone(),
+    )
+    .unwrap();
+    let account = format!("fixture-test-{:032x}", rand::random::<u128>());
+    client.save_credential(&SecretService, &account).unwrap();
+    drop(client);
+    let loaded = SecretService.load(&account);
+    SecretService.remove(&account).unwrap();
+    let client = Client::new(
+        server,
+        "admin",
+        AuthMode::SaltedToken,
+        loaded.unwrap(),
+        options,
+    )
+    .unwrap();
+    assert_eq!(
+        client.verify().await.unwrap().auth_mode,
+        AuthMode::SaltedToken
+    );
+}
+
+#[tokio::test]
+async fn typed_media_lyrics_queue_and_allowed_writes() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.server_addr());
+    let peer = std::thread::spawn(move || {
+        for method in [
+            "getCoverArt",
+            "getLyricsBySongId",
+            "getPlayQueue",
+            "savePlayQueue",
+            "star",
+            "unstar",
+            "scrobble",
+        ] {
+            let req = server
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+                .unwrap();
+            let url = url::Url::parse("http://localhost")
+                .unwrap()
+                .join(req.url())
+                .unwrap();
+            assert_eq!(url.path(), format!("/rest/{method}.view"));
+            let pairs: Vec<_> = url.query_pairs().collect();
+            let values = |key: &str| {
+                pairs
+                    .iter()
+                    .filter(|(k, _)| k == key)
+                    .map(|(_, v)| v.as_ref())
+                    .collect::<Vec<_>>()
+            };
+            if method == "getCoverArt" {
+                assert_eq!(values("size"), ["256"]);
+                req.respond(tiny_http::Response::from_data(vec![137, 80, 78, 71]))
+                    .unwrap();
+                continue;
+            }
+            let mut body = serde_json::json!({"status":"ok"});
+            match method {
+                "getLyricsBySongId" => {
+                    body["lyricsList"] = serde_json::json!({"structuredLyrics":[{"lang":"ja","synced":true,"line":[{"start":1200,"value":"東京"}]}]})
+                }
+                "getPlayQueue" => {
+                    body["playQueue"] = serde_json::json!({"current":"x","position":1234,"entry":[{"id":"x","title":"Song"}]})
+                }
+                "savePlayQueue" => {
+                    assert_eq!(values("id"), ["x", "y", "x"]);
+                    assert_eq!(values("current"), ["x"]);
+                    assert_eq!(values("position"), ["1234"]);
+                }
+                "star" => assert_eq!(values("artistId"), ["artist"]),
+                "unstar" => assert_eq!(values("albumId"), ["album"]),
+                "scrobble" => {
+                    assert_eq!(values("submission"), ["false"]);
+                    assert_eq!(values("time"), ["123"]);
+                }
+                _ => unreachable!(),
+            }
+            req.respond(tiny_http::Response::from_string(
+                serde_json::json!({"subsonic-response":body}).to_string(),
+            ))
+            .unwrap();
+        }
+    });
+    let client = Client::new(
+        &url,
+        "user",
+        AuthMode::ApiKey,
+        Secret::new("issued-key"),
+        ConnectionOptions {
+            allow_plain_http: true,
+            write_policy: WritePolicy::Allow,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        client.get_cover_art("x", 256).await.unwrap(),
+        [137, 80, 78, 71]
+    );
+    let lyrics = client.get_lyrics_by_song_id("x").await.unwrap();
+    assert_eq!(lyrics[0].line[0].start, Some(1200));
+    let queue = client.get_play_queue().await.unwrap();
+    assert_eq!(queue.entry[0].id, "x");
+    client
+        .save_play_queue(&["x", "y", "x"], Some("x"), 1234)
+        .await
+        .unwrap();
+    client.star(StarTarget::Artist("artist")).await.unwrap();
+    client.unstar(StarTarget::Album("album")).await.unwrap();
+    client.scrobble("x", false, Some(123)).await.unwrap();
+    peer.join().unwrap();
+}

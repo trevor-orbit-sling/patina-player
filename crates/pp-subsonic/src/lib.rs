@@ -53,6 +53,7 @@ pub enum AuthMode {
     ApiKey,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ConnectionOptions {
     pub allow_plain_http: bool,
     /// Lowercase hex SHA-256, approved for this configured origin by the user.
@@ -66,7 +67,7 @@ pub struct Client {
     username: String,
     mode: AuthMode,
     secret: Secret,
-    writes: WritePolicy,
+    options: ConnectionOptions,
 }
 /// Intentionally has no Display, Debug or Serialize implementation.
 pub struct MediaUrl(Url);
@@ -102,7 +103,11 @@ fn transport(error: reqwest::Error) -> Error {
                 return Error::Certificate { fingerprint };
             }
         }
-        if e.is::<rustls::Error>() {
+        if e.is::<rustls::Error>()
+            || e.downcast_ref::<std::io::Error>()
+                .and_then(std::io::Error::get_ref)
+                .is_some_and(|cause| cause.is::<rustls::Error>())
+        {
             return Error::Tls;
         }
         cause = e.source();
@@ -143,8 +148,18 @@ impl Client {
             .pop_if_empty()
             .push("rest")
             .push("");
+        if options.trusted_fingerprint.as_deref().is_some_and(|p| {
+            p.len() != 64
+                || !p
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        }) {
+            return Err(Error::Protocol(
+                "expected a lowercase SHA-256 certificate fingerprint",
+            ));
+        }
         let http = reqwest::Client::builder()
-            .use_preconfigured_tls(tls::config(options.trusted_fingerprint)?)
+            .use_preconfigured_tls(tls::config(options.trusted_fingerprint.clone())?)
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(60))
             .connect_timeout(Duration::from_secs(10))
@@ -156,7 +171,7 @@ impl Client {
             username: username.into(),
             mode,
             secret,
-            writes: options.write_policy,
+            options,
         })
     }
     /// Canonical server root and username for the non-secret mirror configuration.
@@ -173,13 +188,21 @@ impl Client {
         &self.username
     }
 
+    pub fn options(&self) -> &ConnectionOptions {
+        &self.options
+    }
     pub fn auth_mode(&self) -> AuthMode {
         self.mode
     }
     /// Ping and discover supported authentication before storing credentials.
     /// Key generation is server-specific. Ask for an issued key on ApiKeyRequired.
     pub async fn verify(&self) -> Result<ServerInfo> {
-        let ping = self.ping().await?;
+        let ping = match self.ping().await {
+            Err(Error::Auth(41 | 42)) if self.mode == AuthMode::SaltedToken => {
+                return Err(Error::ApiKeyRequired);
+            }
+            result => result?,
+        };
         let extensions = match self.get_open_subsonic_extensions().await {
             Ok(ext) => ext,
             Err(Error::Server { code: 0 | 404, .. }) if ping.open_subsonic != Some(true) => {
@@ -335,6 +358,9 @@ impl Client {
         self.field("getOpenSubsonicExtensions", "openSubsonicExtensions", &[])
             .await
     }
+    pub async fn get_scan_status(&self) -> Result<ScanStatus> {
+        self.field("getScanStatus", "scanStatus", &[]).await
+    }
     pub async fn get_indexes(&self, since: i64) -> Result<Indexes> {
         let mut body = self
             .body("getIndexes", &[("ifModifiedSince", &since.to_string())])
@@ -451,10 +477,15 @@ impl Client {
         .await
     }
     pub async fn get_play_queue(&self) -> Result<PlayQueue> {
-        self.field("getPlayQueue", "playQueue", &[]).await
+        let mut response = self.body("getPlayQueue", &[]).await?;
+        match response.get_mut("playQueue") {
+            None => Ok(PlayQueue::default()),
+            Some(queue) => serde_json::from_value(queue.take())
+                .map_err(|_| Error::Protocol("invalid play queue")),
+        }
     }
     async fn write(&self, method: &str, params: &[(&str, &str)]) -> Result<()> {
-        if self.writes == WritePolicy::Deny {
+        if self.options.write_policy == WritePolicy::Deny {
             return Err(Error::WriteDenied);
         }
         self.body(method, params).await.map(|_| ())

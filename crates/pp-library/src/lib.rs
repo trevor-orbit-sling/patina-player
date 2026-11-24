@@ -56,6 +56,18 @@ pub struct Server {
     pub options: ConnectionOptions,
     pub last_sync: Option<i64>,
 }
+impl Server {
+    /// Recreate this account's client on a blocking worker (Secret Service uses D-Bus).
+    pub fn reconnect(&self, store: &dyn pp_subsonic::CredentialStore) -> Result<Client> {
+        Ok(Client::new(
+            &self.address,
+            &self.username,
+            self.info.auth_mode,
+            store.load(&self.id)?,
+            self.options.clone(),
+        )?)
+    }
+}
 impl Library {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let library = Self {
@@ -65,7 +77,7 @@ impl Library {
         db.pragma_update(None, "journal_mode", "WAL")?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version > 2 {
+        if version > 3 {
             return Err(Error::NewerSchema);
         }
         if version < 1 {
@@ -77,6 +89,10 @@ impl Library {
                 tx.execute_batch(&include_str!("search-index.sql").replace("KIND", kind.key()))?;
             }
             tx.pragma_update(None, "user_version", 2)?;
+        }
+        if version < 3 {
+            tx.execute_batch("ALTER TABLE servers ADD COLUMN scan_stamp TEXT; ALTER TABLE servers ADD COLUMN audited_at INTEGER;")?;
+            tx.pragma_update(None, "user_version", 3)?;
         }
         tx.commit()?;
         Ok(library)
@@ -98,16 +114,25 @@ impl Library {
         Ok(Reader { db })
     }
     /// Store only non-secret connection metadata. Account IDs identify an immutable server/user pair.
-    pub fn save_server(
-        &self,
-        id: &str,
-        client: &Client,
-        info: &ServerInfo,
-        options: &ConnectionOptions,
-    ) -> Result<()> {
+    pub fn save_server(&self, id: &str, client: &Client, info: &ServerInfo) -> Result<()> {
+        if info.auth_mode != client.auth_mode() {
+            return Err(Error::Inconsistent(
+                "authentication method changed after verification",
+            ));
+        }
         let db = self.writer()?;
-        let changed=db.execute("INSERT INTO servers(id,address,username,info,options) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET info=excluded.info,options=excluded.options WHERE address=excluded.address AND username=excluded.username",
-            params![id,client.server_address(),client.username(),serde_json::to_string(info)?,serde_json::to_string(options)?])?;
+        let changed = db.execute(
+            "INSERT INTO servers(id,address,username,info,options) VALUES(?,?,?,?,?)
+             ON CONFLICT(id) DO UPDATE SET info=excluded.info,options=excluded.options
+             WHERE address=excluded.address AND username=excluded.username",
+            params![
+                id,
+                client.server_address(),
+                client.username(),
+                serde_json::to_string(info)?,
+                serde_json::to_string(client.options())?
+            ],
+        )?;
         if changed == 0 {
             return Err(Error::Inconsistent("server ID belongs to another account"));
         }

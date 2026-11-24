@@ -297,3 +297,10 @@ pub struct Indexes {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub index: Vec<ArtistIndex>,
 }
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanStatus {
+    pub scanning: bool,
+    pub last_scan: Option<String>,
+}

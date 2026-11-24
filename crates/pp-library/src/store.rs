@@ -88,6 +88,7 @@ impl<'a, 'db> Batch<'a, 'db> {
                 .filter(|w| !w.is_empty())
             {
                 if word.chars().any(is_cjk) {
+                    cjk.push(word.to_owned());
                     let chars: Vec<_> = word.chars().collect();
                     for (i, &c) in chars.iter().enumerate().filter(|(_, c)| is_cjk(**c)) {
                         cjk.push(c.to_string());
@@ -101,9 +102,45 @@ impl<'a, 'db> Batch<'a, 'db> {
                 }
             }
         }
-        Ok(self.tx.prepare_cached("INSERT INTO items(server,kind,id,title,folded,artist,album,album_artist,genre,composer,cjk,parent,cover,created,played,starred,rating,plays,disc,number,duration,data,revision)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(server,kind,id) DO UPDATE SET title=excluded.title,folded=excluded.folded,artist=excluded.artist,album=excluded.album,album_artist=excluded.album_artist,genre=excluded.genre,composer=excluded.composer,cjk=excluded.cjk,parent=excluded.parent,cover=excluded.cover,created=excluded.created,played=excluded.played,starred=excluded.starred,rating=excluded.rating,plays=excluded.plays,disc=excluded.disc,number=excluded.number,duration=excluded.duration,data=excluded.data,revision=excluded.revision RETURNING rowid")?
-        .query_row(params![self.server,kind,id,title,fold(title),t.artist,t.album,t.album_artist,t.genre,t.composer,cjk.join(" "),t.parent,t.cover,t.created,t.played,t.starred,t.rating,t.plays.unwrap_or(0),t.disc,t.number,t.duration,serde_json::to_string(value)?,revision],|r|r.get(0))?)
+        let mut upsert=self.tx.prepare_cached(
+            "INSERT INTO items(server,kind,id,title,folded,artist,album,album_artist,genre,composer,cjk,
+                parent,cover,created,played,starred,rating,plays,disc,number,duration,data,revision)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(server,kind,id)
+             DO UPDATE SET title=excluded.title,folded=excluded.folded,artist=excluded.artist,
+                album=excluded.album,album_artist=excluded.album_artist,genre=excluded.genre,
+                composer=excluded.composer,cjk=excluded.cjk,parent=excluded.parent,cover=excluded.cover,
+                created=excluded.created,played=excluded.played,starred=excluded.starred,rating=excluded.rating,
+                plays=excluded.plays,disc=excluded.disc,number=excluded.number,duration=excluded.duration,
+                data=excluded.data,revision=excluded.revision RETURNING rowid")?;
+        let rowid = upsert.query_row(
+            params![
+                self.server,
+                kind,
+                id,
+                title,
+                fold(title),
+                t.artist,
+                t.album,
+                t.album_artist,
+                t.genre,
+                t.composer,
+                cjk.join(" "),
+                t.parent,
+                t.cover,
+                t.created,
+                t.played,
+                t.starred,
+                t.rating,
+                t.plays.unwrap_or(0),
+                t.disc,
+                t.number,
+                t.duration,
+                serde_json::to_string(value)?,
+                revision
+            ],
+            |r| r.get(0),
+        )?;
+        Ok(rowid)
     }
     fn credits(
         &self,

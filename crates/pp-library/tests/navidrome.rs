@@ -122,7 +122,7 @@ async fn full_and_incremental() {
         .map(std::path::PathBuf::from)
         .unwrap_or(tmp.path().join("library.db"));
     let db = Library::open(&path).unwrap();
-    db.save_server("dev", &client, &info, &options).unwrap();
+    db.save_server("dev", &client, &info).unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let running = stop.clone();
     let reader = db.reader().unwrap();
@@ -219,4 +219,28 @@ async fn full_and_incremental() {
     for id in selected {
         assert!(reader.album("dev", &id).unwrap().unwrap().starred.is_some());
     }
+    // Audit the actual 100k song inventory after restoring the stars. The ten
+    // restored summaries change, while the bulk metadata check finds no other edits.
+    let audit_start = Instant::now();
+    proxy.take();
+    let audit = db
+        .sync(
+            "dev",
+            &client,
+            SyncMode::AuditTracks,
+            &CancellationToken::new(),
+            |_| {},
+        )
+        .await
+        .unwrap();
+    let audited = proxy.take();
+    println!(
+        "audit {:.2}s, {} songs compared, {} album details, {} search3 pages",
+        audit_start.elapsed().as_secs_f64(),
+        audit.progress.tracks_compared,
+        audited.albums.len(),
+        audited.counts["search3"]
+    );
+    assert_eq!(audit.progress.tracks_compared, 100006);
+    assert_eq!(audit.progress.albums_fetched, 10);
 }

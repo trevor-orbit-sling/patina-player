@@ -85,8 +85,13 @@ impl Reader {
             return Ok(groups);
         }
         if query.is_empty() {
-            groups.recent=self.db.prepare_cached(&format!("SELECT {COLUMNS} FROM items i WHERE i.server=? AND i.jumped IS NOT NULL ORDER BY jumped DESC,rowid DESC LIMIT ?"))?
-                .query_map(params![server,limit as i64],item)?.collect::<rusqlite::Result<_>>()?;
+            let mut recent = self.db.prepare_cached(&format!(
+                "SELECT {COLUMNS} FROM items i WHERE i.server=? AND i.jumped IS NOT NULL
+                 ORDER BY jumped DESC,rowid DESC LIMIT ?"
+            ))?;
+            groups.recent = recent
+                .query_map(params![server, limit as i64], item)?
+                .collect::<rusqlite::Result<_>>()?;
             groups.top_hit = groups.recent.first().cloned();
             return Ok(groups);
         }
@@ -118,39 +123,19 @@ impl Reader {
         top: &mut Option<Hit>,
     ) -> Result<()> {
         for kind in KINDS {
-            let mut hits=self.db.prepare_cached(&format!("SELECT {COLUMNS},i.jumped FROM items i WHERE server=? AND kind=? AND folded=? ORDER BY jumped DESC,plays DESC,rowid LIMIT ?"))?
-                .query_map(params![server,kind.key(),query,limit as i64],hit)?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut exact =
+                self.db
+                    .prepare_cached(&format!(
+                "SELECT {COLUMNS},i.jumped FROM items i WHERE server=? AND kind=? AND folded=?
+                 ORDER BY jumped DESC,plays DESC,rowid LIMIT ?"))?;
+            let mut hits = exact
+                .query_map(params![server, kind.key(), query, limit as i64], hit)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             for h in &mut hits {
                 h.exact = true;
             }
             if !prefix.is_empty() && hits.len() < limit {
-                let table = format!("words_{}", kind.key());
-                // Most libraries have many unplayed items. Rank the sparse history
-                // first, then stream unplayed postings in rowid order up to the UI limit.
-                let preferred = format!(
-                    "SELECT {COLUMNS},i.jumped FROM items i INDEXED BY by_popularity WHERE i.server=?1 AND i.kind=?2 AND (i.jumped IS NOT NULL OR i.plays>0) AND i.folded<>?3 AND EXISTS(SELECT 1 FROM {table} WHERE {table}.rowid=i.rowid AND {table} MATCH ?4) ORDER BY i.jumped DESC,i.plays DESC,i.rowid LIMIT ?5"
-                );
-                let ordinary = format!(
-                    "SELECT {COLUMNS},i.jumped FROM {table} CROSS JOIN items i ON i.rowid={table}.rowid WHERE i.server=?1 AND i.kind=?2 AND i.folded<>?3 AND {table} MATCH ?4 AND i.jumped IS NULL AND i.plays=0 LIMIT ?5"
-                );
-                for sql in [preferred, ordinary] {
-                    if hits.len() == limit {
-                        break;
-                    }
-                    let mut stmt = self.db.prepare_cached(&sql)?;
-                    for h in stmt.query_map(
-                        params![
-                            server,
-                            kind.key(),
-                            query,
-                            prefix,
-                            (limit - hits.len()) as i64
-                        ],
-                        hit,
-                    )? {
-                        hits.push(h?);
-                    }
-                }
+                hits.extend(self.prefix_hits(server, kind, query, prefix, limit - hits.len())?);
             }
             if let Some(first) = hits.first()
                 && top.as_ref().is_none_or(|best| first.rank() < best.rank())
@@ -167,6 +152,61 @@ impl Reader {
             *group = hits.into_iter().map(|h| h.item).collect();
         }
         Ok(())
+    }
+    fn prefix_hits(
+        &self,
+        server: &str,
+        kind: Kind,
+        query: &str,
+        prefix: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>> {
+        let table = format!("words_{}", kind.key());
+        let from_postings = format!(
+            "SELECT {COLUMNS},i.jumped FROM {table}
+            CROSS JOIN items i ON i.rowid={table}.rowid
+            WHERE {table} MATCH ?4 AND i.server=?1 AND i.kind=?2 AND i.folded<>?3"
+        );
+        // For rare matches, sort just the postings. This also bounds work on a
+        // library where almost every track already has a play count.
+        let many = self
+            .db
+            .prepare_cached(&format!(
+                "SELECT EXISTS(
+            SELECT 1 FROM {table} WHERE {table} MATCH ? LIMIT 1 OFFSET 256)"
+            ))?
+            .query_row([prefix], |r| r.get::<_, bool>(0))?;
+        let rank = "ORDER BY i.jumped DESC,i.plays DESC,i.rowid";
+        let args = params![server, kind.key(), query, prefix, limit as i64];
+        if !many {
+            let mut stmt = self
+                .db
+                .prepare_cached(&format!("{from_postings} {rank} LIMIT ?5"))?;
+            return Ok(stmt
+                .query_map(args, hit)?
+                .collect::<rusqlite::Result<_>>()?);
+        }
+        // Broad prefix: inspect history in rank order, then stream enough of
+        // the unplayed postings to fill the group. Never sort the whole library.
+        let mut history = self.db.prepare_cached(&format!(
+            "SELECT {COLUMNS},i.jumped FROM items i INDEXED BY by_popularity
+             WHERE i.server=?1 AND i.kind=?2 AND (i.jumped IS NOT NULL OR i.plays>0)
+             AND i.folded<>?3 AND EXISTS(SELECT 1 FROM {table}
+                 WHERE {table}.rowid=i.rowid AND {table} MATCH ?4) {rank} LIMIT ?5"
+        ))?;
+        let mut hits = history
+            .query_map(args, hit)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if hits.len() < limit {
+            let mut stmt = self.db.prepare_cached(&format!(
+                "{from_postings} AND i.jumped IS NULL AND i.plays=0 LIMIT ?5"
+            ))?;
+            let remaining = (limit - hits.len()) as i64;
+            for h in stmt.query_map(params![server, kind.key(), query, prefix, remaining], hit)? {
+                hits.push(h?);
+            }
+        }
+        Ok(hits)
     }
     fn correct(&self, words: &[String]) -> Result<Option<String>> {
         let mut corrected = Vec::new();
@@ -230,6 +270,11 @@ impl Reader {
 impl Library {
     /// A monotonically increasing sequence gives stable ordering for rapid keyboard jumps.
     pub fn record_jump(&self, server: &str, kind: Kind, id: &str) -> Result<bool> {
-        Ok(self.writer()?.execute("UPDATE items SET jumped=(SELECT coalesce(max(jumped),0)+1 FROM items WHERE server=?1 AND jumped IS NOT NULL) WHERE server=?1 AND kind=?2 AND id=?3",params![server,kind.key(),id])?==1)
+        let changed = self.writer()?.execute(
+            "UPDATE items SET jumped=(SELECT coalesce(max(jumped),0)+1 FROM items
+                WHERE server=?1 AND jumped IS NOT NULL) WHERE server=?1 AND kind=?2 AND id=?3",
+            params![server, kind.key(), id],
+        )?;
+        Ok(changed == 1)
     }
 }
