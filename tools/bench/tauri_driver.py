@@ -10,6 +10,27 @@ root = Path(__file__).resolve().parents[2]
 os.environ['PP_BINARY'] = os.environ.get('PP_BINARY', str(root / 'target/release/patina-player'))
 sys.path.insert(0, str(root / 'app/proof/tools'))
 from ui_common import app, js, go  # noqa: E402
+import ui_common  # noqa: E402
+
+
+def wait_through_route(d, script, timeout=20):
+    """The first-run route replaces `/` after onboarding state loads; retry a lost JS callback."""
+    from selenium.common.exceptions import WebDriverException
+    end = time.monotonic() + timeout
+    last_error = None
+    while time.monotonic() < end:
+        try:
+            if d.execute_script(script):
+                return
+        except WebDriverException as error:
+            last_error = error
+        time.sleep(.1)
+    if last_error:
+        raise last_error
+    raise TimeoutError(script)
+
+
+ui_common.wait = wait_through_route
 
 shots = root / 'tools' / 'bench' / 'screenshots'
 shots.mkdir(exist_ok=True)
