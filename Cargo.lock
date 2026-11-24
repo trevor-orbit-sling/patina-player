@@ -3383,6 +3383,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "unicode-normalization",
+ "webkit2gtk",
  "zip",
 ]
 

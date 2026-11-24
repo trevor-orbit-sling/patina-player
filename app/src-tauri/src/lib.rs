@@ -86,6 +86,15 @@ pub fn run() {
             }
             if let Some(window) = app.get_webview_window("main") {
                 app.state::<desktop::Settings>().restore(&window);
+                use webkit2gtk::{SettingsExt, WebViewExt};
+                let _ = window.with_webview(|webview| {
+                    if let Some(settings) = webview.inner().settings() {
+                        tracing::info!(
+                            enabled = settings.enables_developer_extras(),
+                            "WebKit inspector"
+                        );
+                    }
+                });
             }
             prefs::apply_gain(app.handle());
 

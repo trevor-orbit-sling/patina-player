@@ -43,6 +43,9 @@ pub fn init() {
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         debug = cfg!(debug_assertions),
+        git_commit = option_env!("PATINA_GIT_COMMIT").unwrap_or("unknown"),
+        gtk = option_env!("PATINA_GTK_VERSION").unwrap_or("unknown"),
+        webkit_gtk = option_env!("PATINA_WEBKIT_VERSION").unwrap_or("unknown"),
         "starting Patina Player"
     );
 }
