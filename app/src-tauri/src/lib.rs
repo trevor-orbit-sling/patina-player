@@ -1,6 +1,7 @@
 mod covers;
 mod desktop;
 mod diagnostics;
+mod info;
 mod library;
 mod logging;
 mod lyrics;
@@ -55,7 +56,7 @@ pub fn run() {
     security.dev_csp.clone_from(&security.csp);
 
     tauri::Builder::default()
-        .register_asynchronous_uri_scheme_protocol(covers::SCHEME, covers::protocol)
+        .register_asynchronous_uri_scheme_protocol(covers::SCHEME, info::protocol)
         .on_window_event(desktop::window_event)
         .setup(move |app| {
             // A scratch profile keeps desktop proofs away from the operator's application files.
@@ -71,6 +72,7 @@ pub fn run() {
             app.manage(accounts);
             app.manage(mirror);
             app.manage(covers::Cache::new(&cache));
+            app.manage(info::InfoCache::new(&cache));
             let prefs = prefs::Prefs::load(&dir);
             app.manage(player::AudioCache::new(cache, prefs.get().audio_cache_mb));
             app.manage(prefs);
@@ -206,6 +208,11 @@ pub fn run() {
             player::player_output_devices,
             player::player_set_output_device,
             covers::cover_bytes,
+            info::artist_info,
+            info::album_info,
+            info::artist_top_songs,
+            info::similar_songs,
+            info::open_external,
             player::player_restore,
             prefs::prefs_get,
             prefs::prefs_set,
