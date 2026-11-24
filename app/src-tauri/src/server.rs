@@ -1,0 +1,761 @@
+//! Account metadata lives in the mirror. The verified secret only lives in Secret Service.
+use pp_library::{CancellationToken, Library, Progress, Server, SyncMode};
+use pp_subsonic::{AuthMode, Client, ConnectionOptions, Error, Secret, SecretService, ServerInfo};
+use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, RwLock},
+};
+use tauri::{AppHandle, Emitter, Manager, State, async_runtime};
+use tokio::sync::Mutex;
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Failure {
+    pub code: &'static str,
+    pub message: String,
+    pub fingerprint: Option<String>,
+}
+
+impl Failure {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            fingerprint: None,
+        }
+    }
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        // Server-provided errors can echo submitted data. Do not pass their text through.
+        let code = match &error {
+            Error::Auth(_) => "auth",
+            Error::Unreachable => "unreachable",
+            Error::Certificate { .. } => "certificate",
+            Error::Tls => "tls",
+            Error::Server { .. } => "server",
+            Error::Protocol(_) => "protocol",
+            Error::PlainHttp => "plain-http",
+            Error::WriteDenied => "write-denied",
+            Error::Keyring => "keyring",
+            Error::ApiKeyRequired => "api-key-required",
+        };
+        let fingerprint = match &error {
+            Error::Certificate { fingerprint } => Some(fingerprint.clone()),
+            _ => None,
+        };
+        let message = match error {
+            Error::Server { code, .. } => {
+                format!("The music server returned Subsonic error {code}.")
+            }
+            _ => error.to_string(),
+        };
+        Self {
+            code,
+            message,
+            fingerprint,
+        }
+    }
+}
+
+impl From<pp_library::Error> for Failure {
+    fn from(error: pp_library::Error) -> Self {
+        match error {
+            pp_library::Error::Protocol(error) => error.into(),
+            pp_library::Error::Busy => Self::new("busy", "A library sync is already running."),
+            _ => Self::new("library", "Could not read or update the local library."),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Credentials {
+    id: Option<String>,
+    #[serde(default)]
+    name: String,
+    url: String,
+    username: String,
+    password: String,
+    #[serde(default)]
+    allow_plain_http: bool,
+    trusted_fingerprint: Option<String>,
+    use_api_key: Option<bool>,
+}
+
+impl Credentials {
+    async fn verify(self, accounts: &Accounts) -> Result<(Client, ServerInfo, String), Failure> {
+        let address = self.url.trim();
+        let address = if address.contains("://") {
+            address.to_owned()
+        } else {
+            format!("https://{address}")
+        };
+        let previous = self.id.as_ref().and_then(|id| accounts.profile(id));
+        let secret = if self.password.is_empty() {
+            let id = self.id.ok_or(Error::Auth(40))?;
+            let store = accounts.credentials.clone();
+            blocking(move || Ok(store.load(&id)?)).await?
+        } else {
+            Secret::new(self.password)
+        };
+        let mode = match self.use_api_key {
+            Some(true) => AuthMode::ApiKey,
+            Some(false) => AuthMode::SaltedToken,
+            None => previous.as_ref().map_or(AuthMode::SaltedToken, |profile| {
+                profile.server.info.auth_mode
+            }),
+        };
+        let trusted_fingerprint = self.trusted_fingerprint.or_else(|| {
+            previous
+                .as_ref()
+                .filter(|profile| {
+                    profile.server.address.trim_end_matches('/') == address.trim_end_matches('/')
+                })
+                .and_then(|profile| profile.server.options.trusted_fingerprint.clone())
+        });
+        let client = Client::new(
+            &address,
+            self.username.trim(),
+            mode,
+            secret,
+            ConnectionOptions {
+                allow_plain_http: self.allow_plain_http,
+                trusted_fingerprint,
+                ..Default::default()
+            },
+        )?;
+        if previous
+            .as_ref()
+            .is_some_and(|profile| profile.server.id != account_id(&client))
+        {
+            return Err(Failure::new(
+                "protocol",
+                "Add a separate server to use a different address or username.",
+            ));
+        }
+        let info = client.verify().await?;
+        let name = self.name.trim();
+        let name = if name.is_empty() {
+            client.server_address()
+        } else {
+            name.to_owned()
+        };
+        Ok((client, info, name))
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionInfo {
+    server_type: Option<String>,
+    server_version: Option<String>,
+    api_version: String,
+    open_subsonic: bool,
+    extensions: Vec<Extension>,
+    auth_mode: &'static str,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Extension {
+    name: String,
+    versions: Vec<i64>,
+}
+
+impl From<ServerInfo> for ConnectionInfo {
+    fn from(info: ServerInfo) -> Self {
+        Self {
+            api_version: info.ping.version,
+            server_version: info.ping.server_version,
+            server_type: info.ping.server_type,
+            open_subsonic: info.ping.open_subsonic.unwrap_or(false),
+            extensions: info
+                .extensions
+                .into_iter()
+                .map(|ext| Extension {
+                    name: ext.name,
+                    versions: ext.versions,
+                })
+                .collect(),
+            auth_mode: match info.auth_mode {
+                AuthMode::SaltedToken => "salted-token",
+                AuthMode::ApiKey => "api-key",
+            },
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerProfile {
+    id: String,
+    name: String,
+    url: String,
+    username: String,
+    probe: ConnectionInfo,
+    allow_plain_http: bool,
+    active: bool,
+    last_synced_at: Option<String>,
+}
+
+#[derive(Clone)]
+struct Profile {
+    server: Server,
+    name: String,
+    active: bool,
+}
+
+impl From<Profile> for ServerProfile {
+    fn from(profile: Profile) -> Self {
+        let server = profile.server;
+        Self {
+            id: server.id,
+            name: profile.name,
+            url: server.address,
+            username: server.username,
+            probe: server.info.into(),
+            allow_plain_http: server.options.allow_plain_http,
+            active: profile.active,
+            last_synced_at: server.last_sync.and_then(|stamp| {
+                time::OffsetDateTime::from_unix_timestamp(stamp)
+                    .ok()?
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .ok()
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase", tag = "status")]
+pub enum SyncStatus {
+    #[default]
+    Idle,
+    Running {
+        progress: SyncProgress,
+    },
+    Complete {
+        progress: SyncProgress,
+        #[serde(rename = "finishedAt")]
+        finished_at: i64,
+    },
+    Error {
+        error: Failure,
+    },
+}
+
+#[derive(Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncProgress {
+    albums_seen: usize,
+    albums_fetched: usize,
+    tracks_fetched: usize,
+    tracks_compared: usize,
+}
+
+impl From<Progress> for SyncProgress {
+    fn from(progress: Progress) -> Self {
+        Self {
+            albums_seen: progress.albums_seen,
+            albums_fetched: progress.albums_fetched,
+            tracks_fetched: progress.tracks_fetched,
+            tracks_compared: progress.tracks_compared,
+        }
+    }
+}
+
+#[derive(Default)]
+struct SyncSlot {
+    status: SyncStatus,
+    generation: u64,
+    cancel: CancellationToken,
+}
+
+pub struct Accounts {
+    pub library: Library,
+    db: PathBuf,
+    profiles: RwLock<Vec<Profile>>,
+    client: Mutex<Option<(String, Client)>>,
+    sync: RwLock<SyncSlot>,
+    sync_gate: Mutex<()>,
+    pub(crate) operations: Mutex<()>,
+    credentials: Arc<dyn pp_subsonic::CredentialStore>,
+}
+
+impl Accounts {
+    pub fn open(dir: &Path) -> pp_library::Result<Self> {
+        Self::open_with_store(dir, Arc::new(SecretService))
+    }
+
+    fn open_with_store(
+        dir: &Path,
+        credentials: Arc<dyn pp_subsonic::CredentialStore>,
+    ) -> pp_library::Result<Self> {
+        std::fs::create_dir_all(dir)?;
+        let db = dir.join("library.sqlite");
+        let library = Library::open(&db)?;
+        let connection = account_db(&db)?;
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS patina_accounts (
+            id TEXT PRIMARY KEY REFERENCES servers ON DELETE CASCADE,
+            name TEXT NOT NULL, active INTEGER NOT NULL
+        ) WITHOUT ROWID;",
+        )?;
+        let mut profiles = Vec::new();
+        for server in library.reader()?.servers()? {
+            let stored = connection.query_row(
+                "SELECT name,active FROM patina_accounts WHERE id=?",
+                [&server.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            );
+            let (name, active) = match stored {
+                Ok(value) => value,
+                Err(rusqlite::Error::QueryReturnedNoRows) => (server.address.clone(), false),
+                Err(error) => return Err(error.into()),
+            };
+            profiles.push(Profile {
+                server,
+                name,
+                active,
+            });
+        }
+        if !profiles.iter().any(|profile| profile.active)
+            && let Some(first) = profiles.first_mut()
+        {
+            first.active = true;
+        }
+        Ok(Self {
+            library,
+            db,
+            profiles: RwLock::new(profiles),
+            client: Mutex::new(None),
+            sync: RwLock::default(),
+            sync_gate: Mutex::new(()),
+            operations: Mutex::new(()),
+            credentials,
+        })
+    }
+
+    fn profile(&self, id: &str) -> Option<Profile> {
+        self.profiles
+            .read()
+            .unwrap()
+            .iter()
+            .find(|profile| profile.server.id == id)
+            .cloned()
+    }
+
+    fn active(&self) -> Option<Profile> {
+        self.profiles
+            .read()
+            .unwrap()
+            .iter()
+            .find(|profile| profile.active)
+            .cloned()
+    }
+
+    pub fn id(&self) -> Option<String> {
+        self.profiles
+            .read()
+            .unwrap()
+            .iter()
+            .find(|profile| profile.active)
+            .map(|profile| profile.server.id.clone())
+    }
+
+    pub async fn client(&self) -> Result<(String, Client), Failure> {
+        let mut cached = self.client.lock().await;
+        let server = self.active().ok_or_else(signed_out)?.server;
+        let id = server.id.clone();
+        if let Some((key, client)) = cached.as_ref()
+            && key == &id
+        {
+            return Ok((id, client.clone()));
+        }
+        let store = self.credentials.clone();
+        let client = blocking(move || server.reconnect(&*store).map_err(Into::into)).await?;
+        *cached = Some((id.clone(), client.clone()));
+        Ok((id, client))
+    }
+
+    async fn save(
+        &self,
+        client: Client,
+        info: ServerInfo,
+        name: String,
+    ) -> Result<ServerProfile, Failure> {
+        let mut cached = self.client.lock().await;
+        let id = account_id(&client);
+        let previous = self.profile(&id);
+        let profile = Profile {
+            active: self.id().is_none() || previous.as_ref().is_some_and(|profile| profile.active),
+            name,
+            server: Server {
+                id,
+                address: client.server_address(),
+                username: client.username().to_owned(),
+                options: client.options().clone(),
+                info,
+                last_sync: previous
+                    .as_ref()
+                    .and_then(|profile| profile.server.last_sync),
+            },
+        };
+        let stored = profile.clone();
+        let writer = self.library.clone();
+        let store = self.credentials.clone();
+        let verified = client.clone();
+        let db = self.db.clone();
+        blocking(move || {
+            let old = if previous.is_some() {
+                store.load(&stored.server.id).ok()
+            } else {
+                None
+            };
+            verified.save_credential(&*store, &stored.server.id)?;
+            let saved = (|| -> Result<(), Failure> {
+                writer.save_server(&stored.server.id, &verified, &stored.server.info)?;
+                save_profile(&account_db(&db)?, &stored)?;
+                Ok(())
+            })();
+            if let Err(error) = saved {
+                if let Some(old) = old {
+                    let _ = store.save(&stored.server.id, &old);
+                } else {
+                    let _ = store.remove(&stored.server.id);
+                    if previous.is_none()
+                        && let Ok(db) = account_db(&db)
+                    {
+                        let _ = db.execute("DELETE FROM servers WHERE id=?", [&stored.server.id]);
+                    }
+                }
+                return Err(error);
+            }
+            Ok(())
+        })
+        .await?;
+        if profile.active {
+            *cached = Some((profile.server.id.clone(), client));
+        }
+        let mut profiles = self.profiles.write().unwrap();
+        if let Some(saved) = profiles
+            .iter_mut()
+            .find(|saved| saved.server.id == profile.server.id)
+        {
+            let mut updated = profile.clone();
+            updated.server.last_sync = saved.server.last_sync.or(updated.server.last_sync);
+            *saved = updated;
+        } else {
+            profiles.push(profile.clone());
+        }
+        Ok(profile.into())
+    }
+}
+
+fn account_db(path: &Path) -> rusqlite::Result<Connection> {
+    let db = Connection::open(path)?;
+    db.busy_timeout(std::time::Duration::from_secs(8))?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    Ok(db)
+}
+
+fn save_profile(db: &Connection, profile: &Profile) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO patina_accounts(id,name,active) VALUES(?,?,?)
+        ON CONFLICT(id) DO UPDATE SET name=excluded.name,active=excluded.active",
+        params![profile.server.id, profile.name, profile.active],
+    )?;
+    Ok(())
+}
+
+fn account_id(client: &Client) -> String {
+    let mut hash = Sha256::new();
+    hash.update(client.server_address().as_bytes());
+    hash.update([0]);
+    hash.update(client.username().as_bytes());
+    format!("{:x}", hash.finalize())
+}
+
+fn signed_out() -> Failure {
+    Failure::new("signed-out", "Connect a music server first.")
+}
+
+pub async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
+) -> Result<T, Failure> {
+    async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| Failure::new("worker", "A background task stopped unexpectedly."))?
+}
+
+fn publish(app: &AppHandle, state: &Accounts, generation: u64, status: SyncStatus) {
+    let mut slot = state.sync.write().unwrap();
+    if slot.generation == generation {
+        slot.status = status.clone();
+        let _ = app.emit("library:sync", status);
+    }
+}
+
+fn reset_sync(app: &AppHandle, state: &Accounts) {
+    let mut slot = state.sync.write().unwrap();
+    slot.cancel.cancel();
+    slot.generation += 1;
+    slot.status = SyncStatus::Idle;
+    let _ = app.emit("library:sync", SyncStatus::Idle);
+}
+
+pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
+    let state = app.state::<Accounts>();
+    let id = state.id().ok_or_else(signed_out)?;
+    let (generation, cancel) = {
+        let mut slot = state.sync.write().unwrap();
+        if matches!(slot.status, SyncStatus::Running { .. }) {
+            return Ok(());
+        }
+        slot.generation += 1;
+        slot.cancel = CancellationToken::new();
+        slot.status = SyncStatus::Running {
+            progress: SyncProgress::default(),
+        };
+        let _ = app.emit("library:sync", &slot.status);
+        (slot.generation, slot.cancel.clone())
+    };
+    let app = app.clone();
+    async_runtime::spawn(async move {
+        let state = app.state::<Accounts>();
+        let _gate = state.sync_gate.lock().await;
+        if cancel.is_cancelled() {
+            return;
+        }
+        let result = async {
+            let (active, client) = state.client().await?;
+            if active != id {
+                return Err(signed_out());
+            }
+            let report = state
+                .library
+                .sync(&id, &client, SyncMode::Incremental, &cancel, |progress| {
+                    publish(
+                        &app,
+                        &state,
+                        generation,
+                        SyncStatus::Running {
+                            progress: progress.into(),
+                        },
+                    );
+                })
+                .await?;
+            if let Some(current) = state
+                .profiles
+                .write()
+                .unwrap()
+                .iter_mut()
+                .find(|profile| profile.server.id == id)
+            {
+                current.server.last_sync = Some(report.finished_at);
+            }
+            Ok::<_, Failure>(SyncStatus::Complete {
+                progress: report.progress.into(),
+                finished_at: report.finished_at,
+            })
+        }
+        .await;
+        publish(
+            &app,
+            &state,
+            generation,
+            result.unwrap_or_else(|error| SyncStatus::Error { error }),
+        );
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn server_list(state: State<'_, Accounts>) -> Vec<ServerProfile> {
+    state
+        .profiles
+        .read()
+        .unwrap()
+        .iter()
+        .cloned()
+        .map(Into::into)
+        .collect()
+}
+
+#[tauri::command]
+pub async fn server_test(
+    state: State<'_, Accounts>,
+    input: Credentials,
+) -> Result<ConnectionInfo, Failure> {
+    let (_, info, _) = input.verify(&state).await?;
+    Ok(info.into())
+}
+
+#[tauri::command]
+pub async fn server_save(app: AppHandle, input: Credentials) -> Result<ServerProfile, Failure> {
+    let state = app.state::<Accounts>();
+    let _ops = state.operations.lock().await;
+    let (client, info, name) = input.verify(&state).await?;
+    let server = state.save(client, info, name).await?;
+    if server.active {
+        crate::player::warm(&app);
+        start_sync(&app)?;
+    }
+    Ok(server)
+}
+
+async fn select(app: &AppHandle, id: String, remove: bool) -> Result<(), Failure> {
+    let state = app.state::<Accounts>();
+    let _ops = state.operations.lock().await;
+    let profile = state
+        .profile(&id)
+        .ok_or_else(|| Failure::new("account", "That music server is no longer configured."))?;
+    if !remove && profile.active {
+        return Ok(());
+    }
+    let mut next = state.profiles.read().unwrap().clone();
+    if remove {
+        next.retain(|profile| profile.server.id != id);
+        if profile.active
+            && let Some(first) = next.first_mut()
+        {
+            first.active = true;
+        }
+    } else {
+        for profile in &mut next {
+            profile.active = profile.server.id == id;
+        }
+    }
+    let changes_active = !remove || profile.active;
+    if changes_active {
+        app.state::<crate::player::Control>().clear().await?;
+        reset_sync(app, &state);
+    }
+    let mut cached = state.client.lock().await;
+    let db_path = state.db.clone();
+    let profiles = next.clone();
+    let removed = remove.then_some(id);
+    let store = state.credentials.clone();
+    let result = blocking(move || {
+        let mut db = account_db(&db_path)?;
+        let tx = db.transaction()?;
+        for profile in profiles {
+            save_profile(&tx, &profile)?;
+        }
+        if let Some(id) = &removed {
+            tx.execute("DELETE FROM servers WHERE id=?", [id])?;
+        }
+        tx.commit()?;
+        if let Some(id) = removed {
+            // An unavailable keyring should not prevent deleting a server's local metadata.
+            let _ = store.remove(&id);
+        }
+        Ok(())
+    })
+    .await;
+    if result.is_ok() {
+        if changes_active {
+            *cached = None;
+        }
+        *state.profiles.write().unwrap() = next;
+    }
+    drop(cached);
+    if changes_active && state.id().is_some() {
+        crate::player::warm(app);
+        start_sync(app)?;
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn server_remove(app: AppHandle, id: String) -> Result<(), Failure> {
+    select(&app, id, true).await
+}
+
+#[tauri::command]
+pub async fn server_set_active(app: AppHandle, id: String) -> Result<(), Failure> {
+    select(&app, id, false).await
+}
+
+#[tauri::command]
+pub async fn library_sync(app: AppHandle) -> Result<(), Failure> {
+    let state = app.state::<Accounts>();
+    let _ops = state.operations.lock().await;
+    start_sync(&app)
+}
+
+#[tauri::command]
+pub fn library_sync_status(state: State<'_, Accounts>) -> SyncStatus {
+    state.sync.read().unwrap().status.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_classify_tls_pin_and_scrub_server_text() {
+        let fingerprint = "ab".repeat(32);
+        let display = Failure::from(Error::Certificate {
+            fingerprint: fingerprint.clone(),
+        });
+        assert_eq!(display.code, "certificate");
+        assert_eq!(display.fingerprint.as_deref(), Some(fingerprint.as_str()));
+        let failure = Failure::from(Error::Server {
+            code: 0,
+            message: "untrusted response".into(),
+        });
+        assert_eq!(failure.code, "server");
+        assert!(!failure.message.contains("untrusted response"));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires local Navidrome and Secret Service on the private D-Bus session"]
+    async fn account_round_trip_on_loopback_navidrome() {
+        assert_eq!(std::env::var("PP_HEADLESS").as_deref(), Ok("1"));
+        assert!(
+            std::env::var("XDG_RUNTIME_DIR").is_ok_and(|dir| dir.starts_with("/tmp/pp-headless-"))
+        );
+        let password = std::env::var("PATINA_DEV_PASSWORD").expect("local fixture credential");
+        let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+        let accounts = Accounts::open(dir.path()).unwrap();
+        let input = Credentials {
+            id: None,
+            name: "Rust integration fixture".into(),
+            url: "http://127.0.0.1:4533".into(),
+            username: "admin".into(),
+            password: password.clone(),
+            allow_plain_http: true,
+            trusted_fingerprint: None,
+            use_api_key: None,
+        };
+        let (client, info, name) = input.verify(&accounts).await.unwrap();
+        assert_eq!(info.ping.server_type.as_deref(), Some("navidrome"));
+        let profile = accounts.save(client, info, name).await.unwrap();
+        assert!(profile.active);
+        drop(accounts);
+
+        let accounts = Accounts::open(dir.path()).unwrap();
+        let (id, client) = accounts.client().await.unwrap();
+        // Clean the unique item on the private service after taking a client-owned copy.
+        accounts.credentials.remove(&id).unwrap();
+        assert_eq!(id, profile.id);
+        assert!(client.verify().await.is_ok());
+        assert_eq!(
+            client.options().write_policy,
+            pp_subsonic::WritePolicy::Deny
+        );
+        for file in std::fs::read_dir(dir.path()).unwrap() {
+            let data = std::fs::read(file.unwrap().path()).unwrap();
+            assert!(
+                !data
+                    .windows(password.len())
+                    .any(|part| part == password.as_bytes())
+            );
+        }
+    }
+}
