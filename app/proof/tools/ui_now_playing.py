@@ -250,71 +250,112 @@ def waveform(driver):
 
 
 def lyrics(driver):
+    """Plan section 3 against real synced lyrics: L, Split, timing, 40% line, seek by click and by
+    keyboard, the offset nudge, scroll pause and return, Immersive remembered, plain and no lyrics."""
     timed = tracks(driver, "Continuous Sine Part 2")[0]
     plain = tracks(driver, "Continuous Sine Part 3")[0]
+    none = tracks(driver, "Shared Voices")[0]
+    read = lambda: call(driver, "player_state")
     call(driver, "player_set_repeat", repeat="off")
-    call(driver, "player_restore", trackIds=[timed["id"], plain["id"]], index=0, positionSecs=0)
-    print("Lyrics fixture queue ready and paused", flush=True)
-    queue_id = call(driver, "player_state")["current"]["queueId"]
+    call(driver, "player_restore", trackIds=[timed["id"], plain["id"], none["id"]], index=0, positionSecs=0)
+    queue_id = read()["current"]["queueId"]
     lyrics = call(driver, "player_lyrics", queueId=queue_id)
     assert lyrics["source"] == "structured" and lyrics["synced"] and lyrics["offsetMs"] == 125, lyrics
+    shift = lambda: (125 + call(driver, "player_lyrics", queueId=queue_id)["adjustmentMs"]) / 1000
+    resize(driver, 1440, 900)
     open_now_playing(driver)
-    find(driver, ".pp-np button[aria-label='Lyrics']").click()
-    wait(driver, "return !!document.querySelector('.pp-np .pp-lyrics [aria-current=true]')", 5)
-    print("Timed lyrics rendered", flush=True)
+    ActionChains(driver).send_keys("l").perform()
+    wait(driver, "return document.querySelector('.pp-np')?.dataset.lyrics === 'split' && !!document.querySelector('.pp-np .pp-lyrics--split .line')", 5)
+    assert js(driver, "return document.querySelector('.pp-np__cover').getBoundingClientRect().width") == 280
     js(driver, """
         window.__lyricTransitions = [];
         const area = document.querySelector('.pp-np .pp-lyrics');
         let previous = area.querySelector('[aria-current=true]')?.textContent;
-        const callback = new MutationObserver(() => {
+        new MutationObserver(() => {
             const current = area.querySelector('[aria-current=true]')?.textContent;
             if (current && current !== previous) {
                 previous = current;
-                window.__TAURI_INTERNALS__.invoke('player_state')
-                    .then(s => window.__lyricTransitions.push([current.trim(), s.positionSecs]));
+                window.__TAURI_INTERNALS__.invoke('player_state').then(s => window.__lyricTransitions.push([current.trim(), s.positionSecs]));
             }
-        });
-        callback.observe(area, {subtree:true, childList:true, attributes:true, attributeFilter:['aria-current']});
+        }).observe(area, {subtree:true, childList:true, attributes:true, attributeFilter:['aria-current']});
     """)
     call(driver, "player_play")
-    try:
-        observed = eventually(lambda: js(driver, "return window.__lyricTransitions[0] ?? null"), timeout=6)
-    except AssertionError:
-        print("Lyrics debug", call(driver, "player_state"),
-              js(driver, "return [document.querySelector('.pp-np .pp-lyrics [aria-current=true]')?.textContent, document.querySelector('.pp-np [role=slider]').getAttribute('aria-valuetext')]"), flush=True)
-        shot(driver, "np-lyrics-debug.png")
-        raise
-    expected = int(observed[0].split()[-1]) - (125 + lyrics["adjustmentMs"]) / 1000
+    observed = eventually(lambda: js(driver, "return window.__lyricTransitions[2] ?? null"), timeout=8)
+    expected = int(observed[0].split()[-1]) - shift()
     assert abs(observed[1] - expected) <= 0.100, observed
-    print(f"Timed highlight {observed[0]} at {observed[1]:.3f} s, expected {expected:.3f} s", flush=True)
+    eventually(lambda: read()["positionSecs"] > 9)
+    time.sleep(0.4)
+    at = js(driver, "const v = document.querySelector('.pp-np .lines'), l = v.querySelector('[aria-current=true]'), r = l.getBoundingClientRect(), b = v.getBoundingClientRect(); return (r.top + r.height / 2 - b.top) / b.height")
+    assert 0.34 <= at <= 0.46, at
+    shot(driver, "lyrics-real-split.png")
     call(driver, "player_pause")
-    line = wait(driver, "return document.querySelectorAll('.pp-np .pp-lyrics button.line')[12]", 5)
-    js(driver, "arguments[0].scrollIntoView({block:'center'})", line)
+    # Click a line: seek. Nudge the timing: shown and saved.
+    line = find(driver, ".pp-np .pp-lyrics .line[data-index='12']")
     line.click()
-    target = (lyrics["lines"][12]["start"] - 125 - lyrics["adjustmentMs"]) / 1000
-    eventually(lambda: abs(call(driver, "player_state")["positionSecs"] - target) < 0.05)
-    find(driver, ".pp-np button[aria-label='Show lyrics half a second earlier']").send_keys(Keys.ENTER)
-    adjustment = f"{(lyrics['adjustmentMs'] + 500) / 1000:+.1f}"
-    wait(driver, "return document.querySelector('.pp-np .pp-lyrics output')?.textContent.includes(arguments[0])", 5, adjustment)
+    eventually(lambda: abs(read()["positionSecs"] - (12 - shift())) < 0.06)
+    find(driver, ".pp-np button[aria-label='Show lyrics half a second earlier']").click()
+    wait(driver, "return document.querySelector('.pp-np .pp-lyrics output')?.textContent.trim() === arguments[0]", 5, f"{(lyrics['adjustmentMs'] + 500) / 1000:+.1f} s")
     assert call(driver, "player_lyrics", queueId=queue_id)["adjustmentMs"] == lyrics["adjustmentMs"] + 500
-    shot(driver, "np-lyrics-synced.png")
-    region = find(driver, ".pp-np .pp-lyrics [aria-label='Lyric lines']")
-    region.send_keys(Keys.HOME)
+    # Keyboard: the lines are one tab stop; Down moves the cursor, Enter seeks there.
+    js(driver, "document.querySelector('.pp-np .pp-lyrics .line[tabindex=\"0\"]').focus()")
+    start = js(driver, "return Number(document.activeElement.dataset.index)")
+    ActionChains(driver).send_keys(Keys.ARROW_DOWN, Keys.ARROW_DOWN).perform()
+    assert js(driver, "return Number(document.activeElement.dataset.index)") == start + 2
+    assert js(driver, "return document.querySelectorAll('.pp-np .pp-lyrics .line[tabindex=\"0\"]').length") == 1
+    ActionChains(driver).send_keys(Keys.ENTER).perform()
+    eventually(lambda: abs(read()["positionSecs"] - (start + 2 - shift())) < 0.06)
+    # Scrolling by hand pauses the follow and offers the way back; it also comes back after 5 s.
+    js(driver, "document.querySelector('.pp-np .lines').scrollTop = 0")
+    wait(driver, "return [...document.querySelectorAll('.pp-np .pp-lyrics .follow button')].some((b) => b.textContent.includes('Back to current line'))", 3)
+    shot(driver, "lyrics-real-paused-scroll.png")
+    find(driver, ".pp-np .pp-lyrics .follow button").click()
+    wait(driver, "return !document.querySelector('.pp-np .pp-lyrics .follow') && document.querySelector('.pp-np .lines').scrollTop > 40", 3)
+    js(driver, "document.querySelector('.pp-np .lines').scrollTop = 0")
+    wait(driver, "return !!document.querySelector('.pp-np .pp-lyrics .follow')", 3)
+    began = time.monotonic()
+    wait(driver, "return !document.querySelector('.pp-np .pp-lyrics .follow') && document.querySelector('.pp-np .lines').scrollTop > 40", 8)
+    idle = time.monotonic() - began
+    assert 4.3 < idle < 6.5, idle
+    # Immersive, by pointer; remembered on disk; survives closing Now Playing.
+    find(driver, ".pp-np [aria-label='Lyrics layout'] [data-value='immersive']").click()
+    wait(driver, "return document.querySelector('.pp-np').dataset.lyrics === 'immersive' && !!document.querySelector('.pp-np .pp-lyrics--immersive .line[aria-current=true]')", 5)
     time.sleep(0.5)
-    assert region.get_property("scrollTop") < 60
-    wait(driver, "return document.querySelector('.pp-np .pp-lyrics .lines').scrollTop > 100", 6)
+    shot(driver, "lyrics-real-immersive.png")
+    eventually(lambda: (call(driver, "settings_get", key="ui") or {}).get("lyrics") == {"layout": "immersive"}, 5)
     find(driver, ".pp-np [aria-label='Back to library']").click()
-    find(driver, ".pp-transport button[aria-label='Lyrics']").click()
-    wait(driver, "return !!document.querySelector('#transport-lyrics:popover-open .line')", 5)
-    shot(driver, "np-lyrics-transport.png")
+    wait(driver, "return !document.querySelector('.pp-np')", 3)
+    # L with Now Playing closed: the transport's lyrics popover, and L again closes it.
+    ActionChains(driver).send_keys("l").perform()
+    wait(driver, "return !!document.querySelector('#transport-lyrics:popover-open .pp-lyrics--panel .line')", 5)
+    shot(driver, "lyrics-real-transport.png")
+    ActionChains(driver).send_keys("l").perform()
+    wait(driver, "return !document.querySelector('#transport-lyrics:popover-open')", 3)
+    open_now_playing(driver)
+    wait(driver, "return document.querySelector('.pp-np').dataset.lyrics === 'immersive'", 3)
+    # The cover (now the small one) hides lyrics; the lyrics button shows them again.
+    find(driver, ".pp-np .pp-np__cover").click()
+    wait(driver, "return !document.querySelector('.pp-np').dataset.lyrics && !document.querySelector('.pp-np .pp-lyrics')", 3)
+    time.sleep(0.4)  # the cover is still sliding back
+    js(driver, "document.querySelector(\".pp-np button[aria-label='Lyrics']\").scrollIntoView({block: 'center'})")
+    ActionChains(driver).move_to_element(find(driver, ".pp-np button[aria-label='Lyrics']")).click().perform()
+    wait(driver, "return document.querySelector('.pp-np').dataset.lyrics === 'immersive'", 3)
+    # Plain lyrics, then a song with none.
     call(driver, "player_next")
-    wait(driver, "return document.querySelector('#transport-lyrics .plain')?.textContent.includes('The sine travels alone')", 5)
-    assert not driver.find_elements("css selector", "#transport-lyrics button.line")
-    plain_data = call(driver, "player_lyrics", queueId=call(driver, "player_state")["current"]["queueId"])
-    assert not plain_data["synced"] and plain_data["source"] == "legacy", plain_data
-    shot(driver, "np-lyrics-plain.png")
-    print(f"PASS structured lyrics offset 125 ms; highlighted {observed[0]} at {observed[1]:.3f} s "
-          f"(expected {expected:.3f}); line click, keyboard adjustment, scroll pause/resume, plain transport panel", flush=True)
+    wait(driver, "return document.querySelector('.pp-np .pp-lyrics .plain')?.textContent.includes('The sine travels alone') && document.querySelector('.pp-np .pp-lyrics .tag')?.textContent === 'Not synced'", 8)
+    assert not driver.find_elements("css selector", ".pp-np .pp-lyrics button.line")
+    plain_data = call(driver, "player_lyrics", queueId=read()["current"]["queueId"])
+    assert plain_data["synced"] is False and plain_data["lines"][0]["value"] == "The sine travels alone.", plain_data
+    shot(driver, "lyrics-real-plain.png")
+    call(driver, "player_next")
+    wait(driver, "return document.querySelector('.pp-np .pp-lyrics .status__title')?.textContent === 'No lyrics for this song'", 8)
+    shot(driver, "lyrics-real-none.png")
+    find(driver, ".pp-np [aria-label='Lyrics layout'] [data-value='split']").click()
+    eventually(lambda: (call(driver, "settings_get", key="ui") or {}).get("lyrics") == {"layout": "split"}, 5)
+    find(driver, ".pp-np [aria-label='Back to library']").click()
+    assert not js(driver, "return window.__ppErrors || []"), js(driver, "return window.__ppErrors")
+    print(f"PASS L opened Split (cover 280 px); highlighted {observed[0]} at {observed[1]:.3f} s (expected {expected:.3f}); current line at {at:.0%} of the lyric area; "
+          f"line click and Down, Down, Enter both seeked; +0.5 s nudge saved; hand scroll offered Back to current line, which returned at once on click and by itself after {idle:.1f} s; "
+          f"Immersive chosen by pointer, saved in the profile, kept across closing Now Playing; L toggled the transport popover; cover and button toggled lyrics; plain lyrics marked Not synced; empty state for a song with none", flush=True)
 
 
 def embedded_lyrics(driver):

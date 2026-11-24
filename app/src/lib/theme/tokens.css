@@ -133,6 +133,14 @@
     --pp-focus: var(--md-sys-color-primary);
     --pp-scrim: color-mix(in srgb, var(--md-sys-color-scrim) 48%, transparent);
     --pp-veil: color-mix(in oklab, var(--md-sys-color-surface) 78%, transparent);   /* over blurred cover */
+    /* Immersive lyrics: the cover, blurred, under a scrim dark enough that lyric lines at 55% still
+       reach 4.5:1 over a white cover. The scrim is dark in every mode, so the ink on it is the
+       light one: `light-dark()` follows the color-scheme that data-pp-mode sets. */
+    --pp-scrim-lyrics: color-mix(in srgb, var(--md-sys-color-scrim) 84%, transparent);
+    --pp-on-scrim: light-dark(var(--md-sys-color-inverse-on-surface), var(--md-sys-color-on-surface));
+    --pp-on-scrim-variant: color-mix(in srgb, var(--pp-on-scrim) 78%, transparent);
+    --pp-primary-on-scrim: light-dark(var(--md-sys-color-inverse-primary), var(--md-sys-color-primary));
+    --pp-on-primary-on-scrim: light-dark(var(--md-sys-color-on-primary-container), var(--md-sys-color-on-primary));
     --pp-shadow-float: 0 1px 2px color-mix(in srgb, var(--md-sys-color-shadow) 24%, transparent),
       0 10px 32px color-mix(in srgb, var(--md-sys-color-shadow) 30%, transparent);
     --pp-shadow-cover: 0 2px 6px color-mix(in srgb, var(--md-sys-color-shadow) 22%, transparent),
@@ -141,4 +149,27 @@
     color-scheme: dark;
   }
   :root[data-pp-mode="light"] { color-scheme: light; }
+
+  /* Chrome drawn on the lyrics scrim (immersive lyrics): the same components, with the roles they
+     read pointed at the inks that work on a dark scrim in every mode. Derived tokens are derived
+     again here, because the ones on :root were worked out from :root's roles. */
+  .pp-on-scrim {
+    --md-sys-color-on-surface: var(--pp-on-scrim);
+    --md-sys-color-on-surface-variant: var(--pp-on-scrim-variant);
+    --md-sys-color-primary: var(--pp-primary-on-scrim);
+    --md-sys-color-on-primary: var(--pp-on-primary-on-scrim);
+    --md-sys-color-outline: color-mix(in srgb, var(--pp-on-scrim) 50%, transparent);
+    --md-sys-color-outline-variant: color-mix(in srgb, var(--pp-on-scrim) 24%, transparent);
+    --md-sys-color-surface: color-mix(in srgb, var(--pp-on-scrim) 22%, transparent);
+    --md-sys-color-surface-container: transparent;
+    --md-sys-color-surface-container-high: color-mix(in srgb, var(--pp-on-scrim) 12%, transparent);
+    --md-sys-color-surface-container-highest: color-mix(in srgb, var(--pp-on-scrim) 16%, transparent);
+    --pp-state-hover: color-mix(in srgb, var(--pp-on-scrim) 10%, transparent);
+    --pp-state-press: color-mix(in srgb, var(--pp-on-scrim) 16%, transparent);
+    --pp-state-hover-primary: color-mix(in oklab, var(--pp-primary-on-scrim) 88%, var(--pp-on-primary-on-scrim));
+    --pp-ink-disabled: color-mix(in srgb, var(--pp-on-scrim) 40%, transparent);
+    --pp-wave-rest: color-mix(in srgb, var(--pp-on-scrim) 34%, transparent);
+    --pp-focus: var(--pp-primary-on-scrim);
+    color: var(--pp-on-scrim);
+  }
 }

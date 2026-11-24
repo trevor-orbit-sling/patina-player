@@ -526,6 +526,64 @@
   .pp-np__next { display: flex; align-items: center; gap: var(--pp-space-3); padding: var(--pp-space-2); border-radius: var(--pp-radius-s); background: var(--pp-state-hover); min-inline-size: 0; }
   .pp-np__next { padding: var(--pp-space-2); inline-size: 100%; }
   .pp-np__next:is(:hover, .is-hover) { background: var(--pp-state-press); }
+  /*
+   * Lyrics layouts (plan section 3). The same three children (cover, info, lyrics) re-arranged, so the
+   * cover and the info can be slid from where they were to where they are.
+   *
+   * Split: the cover shrinks to 280 px at the top-left, the track and its controls sit beside it,
+   * and the lyrics fill the rest.
+   */
+  .pp-np__lyrics { min-block-size: 0; min-inline-size: 0; }
+  .pp-np__layout { inline-size: 176px; flex: none; }
+  .pp-np__group--split {
+    --edge: clamp(120px, 36cqh, 280px);
+    inline-size: min(100cqw, 1180px); block-size: 100cqh;
+    grid-template-columns: var(--edge) minmax(0, 1fr); grid-template-rows: var(--edge) minmax(0, 1fr); gap: var(--pp-space-4) var(--pp-space-6);
+  }
+  .pp-np__group--split .pp-np__lyrics { grid-column: 1 / -1; }
+  .pp-np__group--split .pp-np__side { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto; gap: var(--pp-space-2) var(--pp-space-5); }
+  .pp-np__group--split .pp-np__cluster { display: contents; }
+  .pp-np__group--split .pp-np__top { grid-area: 1 / 1; }
+  .pp-np__group--split .pp-np__seek { grid-area: 2 / 1 / 3 / -1; }
+  .pp-np__group--split .pp-np__controls { grid-area: 1 / 2; align-self: start; justify-content: end; gap: var(--pp-space-2); flex-wrap: nowrap; }
+  .pp-np__group--split .pp-np__tools { grid-area: 1 / 2; align-self: end; inline-size: 264px; }
+  .pp-np__group--split .pp-np__title, .pp-np__group--immersive .pp-np__title { -webkit-line-clamp: 2; line-clamp: 2; }
+  .pp-np__group--split .pp-wave--xl { block-size: 56px; }
+  .pp-np__group--split .pp-wave--bar.pp-wave--xl, .pp-np__group--immersive .pp-wave--bar.pp-wave--xl { block-size: var(--pp-control); }
+  .pp-np__group--split .pp-np__next, .pp-np__group--immersive .pp-np__next { display: none; }
+  /*
+   * Immersive: lyrics own the window, over the cover blurred and dimmed under the lyrics scrim. A
+   * small cover and the title sit bottom-left; the controls stay, in one row.
+   */
+  .pp-np[data-lyrics="immersive"] .pp-np__bg { filter: blur(48px) saturate(1.2); }
+  .pp-np[data-lyrics="immersive"] .pp-np__veil { background: var(--pp-scrim-lyrics); }
+  .pp-np[data-lyrics="immersive"][data-bg="solid"] .pp-np__veil { background: var(--md-sys-color-scrim); }
+  .pp-np[data-lyrics="immersive"] .pp-np__body { padding: 0 var(--pp-space-5) var(--pp-space-4); }
+  .pp-np__group--immersive {
+    --edge: 56px;
+    inline-size: 100cqw; block-size: 100cqh;
+    grid-template-columns: var(--edge) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: var(--pp-space-3) var(--pp-space-4); align-items: center;
+  }
+  .pp-np__group--immersive .pp-np__lyrics { grid-area: 1 / 1 / 2 / -1; block-size: 100%; }
+  .pp-np__group--immersive .pp-np__art { grid-area: 2 / 1; }
+  .pp-np__group--immersive .pp-np__cover, .pp-np__group--immersive .pp-np__cover .pp-cover { border-radius: var(--pp-radius-s); }
+  .pp-np__group--immersive .pp-np__side { grid-area: 2 / 2; flex-direction: row; align-items: center; justify-content: start; gap: var(--pp-space-5); block-size: auto; }
+  .pp-np__group--immersive .pp-np__cluster { display: contents; }
+  .pp-np__group--immersive .pp-np__top { flex: 0 1 280px; min-inline-size: 120px; }
+  .pp-np__group--immersive .pp-np__title { font-size: var(--pp-text-l); -webkit-line-clamp: 1; line-clamp: 1; letter-spacing: 0; }
+  .pp-np__group--immersive .pp-np__album, .pp-np__group--immersive .pp-np__quality { display: none; }
+  .pp-np__group--immersive .pp-np__artist { font-size: var(--pp-text-s); font-weight: 400; color: var(--md-sys-color-on-surface-variant); }
+  .pp-np__group--immersive .pp-np__controls { flex: none; gap: var(--pp-space-1); flex-wrap: nowrap; }
+  .pp-np__group--immersive .pp-np__controls .pp-play--xl { inline-size: var(--pp-control-l); block-size: var(--pp-control-l); }
+  .pp-np__group--immersive .pp-np__controls .pp-icon--xl { inline-size: 20px; block-size: 20px; }
+  .pp-np__group--immersive .pp-np__seek { flex: 1 1 200px; min-inline-size: 120px; display: flex; align-items: center; gap: var(--pp-space-3); }
+  .pp-np__group--immersive .pp-np__seek .pp-wave--xl { block-size: 36px; flex: 1; inline-size: auto; }
+  .pp-np__group--immersive .pp-np__times { display: contents; }
+  .pp-np__group--immersive .pp-np__times .pp-time:first-child { order: -1; }
+  .pp-np__group--immersive .pp-np__tools { flex: none; }
+  .pp-np__group--immersive .pp-np__tools .pp-slider { flex: none; inline-size: 96px; }
+  @container ppwin (max-width: 1199px) { .pp-np__group--immersive .pp-np__tools .pp-slider, .pp-np__group--immersive .pp-np__controls [aria-label="Shuffle"], .pp-np__group--immersive .pp-np__controls [aria-label^="Repeat"] { display: none; } }
+
   /* Narrow window: the cover above, the info below, still one centred column. */
   @container ppwin (max-width: 1099px) {
     .pp-np__body { padding: var(--pp-space-2) var(--pp-space-5) var(--pp-space-4); }
@@ -542,6 +600,21 @@
     .pp-np .pp-wave--xl { block-size: 48px; }
     /* No room for it: the queue button in the bar shows what is next. */
     .pp-np__next { display: none; }
+    /* Split when narrow: a small cover and the track on one line, the controls under them, then the lyrics. */
+    .pp-np__group--split {
+      --edge: 96px; --info: auto; inline-size: 100cqw; block-size: 100cqh; justify-items: stretch;
+      grid-template-columns: var(--edge) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: var(--pp-space-3) var(--pp-space-4);
+    }
+    .pp-np__group--split .pp-np__side { text-align: start; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto; gap: var(--pp-space-1) var(--pp-space-3); }
+    .pp-np__group--split .pp-np__quality { justify-content: start; }
+    .pp-np__group--split .pp-np__seek { grid-area: 2 / 1 / 3 / -1; }
+    .pp-np__group--split .pp-np__controls { grid-area: 1 / 2; align-self: center; }
+    .pp-np__group--split .pp-np__controls :is([aria-label="Shuffle"], [aria-label^="Repeat"]) { display: none; }
+    .pp-np__group--split .pp-np__tools { display: none; }
+    .pp-np__group--split .pp-wave--xl { block-size: 36px; }
+    .pp-np__group--immersive { --edge: 48px; --info: auto; inline-size: 100cqw; block-size: 100cqh; justify-items: stretch; grid-template-columns: var(--edge) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: var(--pp-space-2) var(--pp-space-3); }
+    .pp-np__group--immersive .pp-np__side { text-align: start; gap: var(--pp-space-3); }
+    .pp-np__group--immersive .pp-np__tools { display: none; }
   }
 
   /* ---------- Settings ---------- */

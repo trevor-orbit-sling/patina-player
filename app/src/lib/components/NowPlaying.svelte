@@ -11,6 +11,8 @@
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Lyrics from './Lyrics.svelte';
+  import Segmented, { type Segment } from './Segmented.svelte';
+  import { prefs } from '$lib/prefs.svelte';
   import QualityControl from './QualityControl.svelte';
   import { menu } from './menu.svelte';
   import QueueList from './QueueList.svelte';
@@ -35,12 +37,57 @@
   /* The cover is asked for at the size it is drawn: a bucket, so dragging the window edge does not refetch. */
   let artEdge = $state(0);
   let coverRatio = $state(1);
-  const coverSize = $derived(artEdge > 400 ? 1024 : artEdge > 200 ? 640 : 320);
-  let lyricsOpen = $state(false);
-  let lyricsButton = $state<HTMLButtonElement>();
-  function openLyrics() {
-    lyricsOpen = true;
-    void tick().then(() => lyricsButton?.focus({ preventScroll: true }));
+  const coverSize = $derived(artEdge > 400 || shell.lyrics ? 1024 : artEdge > 200 ? 640 : 320); // one picture for every layout: sliding must not refetch
+  /*
+   * Lyrics layouts (plan section 3). Split: the cover shrinks and moves aside, lyrics fill the rest.
+   * Immersive: lyrics over the whole window on the blurred, dimmed cover. The choice is remembered.
+   * A pointer slides the cover and the info to their new places (FLIP, 220 ms, transform only); the
+   * keyboard (L) and reduced motion get the new layout at once, the latter with a short cross-fade.
+   */
+  type LyricsLayout = 'split' | 'immersive';
+  const layouts: Segment<LyricsLayout>[] = [{ value: 'split', label: 'Split' }, { value: 'immersive', label: 'Immersive' }];
+  const layout = $derived(prefs.get<{ layout: LyricsLayout }>('lyrics', { layout: 'split' }).layout === 'immersive' ? 'immersive' : 'split');
+  const lyricsOn = $derived(shell.lyrics && !!queueId);
+  let art = $state<HTMLDivElement>();
+  let side = $state<HTMLDivElement>();
+  let words = $state<HTMLDivElement>();
+
+  /* Where the cover and the info are on screen, read before and after any change of arrangement. */
+  const places = () => [art, side].map((el) => el?.getBoundingClientRect());
+  let before = places();
+  $effect.pre(() => {
+    void lyricsOn; void layout;
+    before = places();
+  });
+  $effect(() => {
+    void lyricsOn; void layout;
+    const from = before;
+    if (shell.lyricsInstant) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (const el of [art, side, words]) el?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' });
+      return;
+    }
+    const timing = { duration: 220, easing: 'cubic-bezier(0.77, 0, 0.175, 1)' };
+    [art, side].forEach((el, index) => {
+      const was = from[index];
+      const now = el?.getBoundingClientRect();
+      if (!el || !was || !now || !now.width || !was.width || (Math.abs(was.left - now.left) < 1 && Math.abs(was.top - now.top) < 1 && Math.abs(was.width - now.width) < 1)) return;
+      // The cover scales with its move; the info only moves (scaled text smears) and fades up.
+      const scale = index === 0 ? ` scale(${was.width / now.width}, ${was.height / now.height})` : '';
+      el.animate([
+        { transformOrigin: '0 0', transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)${scale}`, opacity: index === 0 ? 1 : 0.2 },
+        { transformOrigin: '0 0', transform: 'none', opacity: 1 },
+      ], timing);
+    });
+    words?.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+  });
+  function toggleLyrics(event: MouseEvent) {
+    shell.toggleLyrics(event.detail === 0);
+  }
+  function setLayout(next: LyricsLayout) {
+    // The segmented control answers arrow keys too; those arrive as a change with the keyboard's focus on it.
+    shell.lyricsInstant = !document.activeElement?.matches(':hover');
+    prefs.set('lyrics', { layout: next });
   }
 
   let back = $state<HTMLButtonElement>();
@@ -75,10 +122,10 @@
   void appPrefs.load();
 </script>
 
-<section class={['pp-np', 'pp-np--over', !shell.nowPlayingInstant && 'is-animated']} aria-label="Now Playing" data-bg={track?.coverId ? 'blur' : 'solid'}>
+<section class={['pp-np', 'pp-np--over', !shell.nowPlayingInstant && 'is-animated']} aria-label="Now Playing" data-bg={track?.coverId ? 'blur' : 'solid'} data-lyrics={lyricsOn ? layout : undefined}>
   {#if track?.coverId}<img class="pp-cover pp-np__bg" src={api.covers.url(track.coverId)} alt="" draggable="false" />{/if}
   <span class="pp-np__veil"></span>
-  <header class="pp-np__bar" data-tauri-drag-region="deep">
+  <header class={['pp-np__bar', lyricsOn && layout === 'immersive' && 'pp-on-scrim']} data-tauri-drag-region="deep">
     <div class="pp-np__bar-side">
     <WindowControls buttons={shell.buttons.left} />
     <button class="pp-icon-btn" bind:this={back} aria-label="Back to library" title="Back to library (Esc)" onclick={() => shell.closeNowPlaying()}><Icon name="chevron-down" size="l" /></button>
@@ -97,18 +144,14 @@
     </div>
   </header>
   {#if track && ps}
-    <div class="pp-np__body" inert={shell.nowPlayingQueue}>
-     <div class="pp-np__group" style:--ratio={coverRatio}>
-      <div class="pp-np__art" bind:clientWidth={artEdge}>
-        {#if lyricsOpen && queueId}
-          <Lyrics {queueId} />
-        {:else}
-          <button class="pp-np__cover" aria-label="Show lyrics for {track.title}" onclick={openLyrics}>
-            <Cover coverId={track.coverId} label="Cover of {track.album}" size={coverSize} bind:ratio={coverRatio} />
-          </button>
-        {/if}
+    <div class={['pp-np__body', lyricsOn && layout === 'immersive' && 'pp-on-scrim']} inert={shell.nowPlayingQueue}>
+     <div class={['pp-np__group', lyricsOn && `pp-np__group--${layout}`]} style:--ratio={coverRatio}>
+      <div class="pp-np__art" bind:this={art} bind:clientWidth={artEdge}>
+        <button class="pp-np__cover" aria-label="{lyricsOn ? 'Hide' : 'Show'} lyrics for {track.title}" aria-keyshortcuts="L" onclick={toggleLyrics}>
+          <Cover coverId={track.coverId} label="Cover of {track.album}" size={coverSize} bind:ratio={coverRatio} />
+        </button>
       </div>
-      <div class="pp-np__side">
+      <div class="pp-np__side" bind:this={side}>
         <div class="pp-np__top">
           <h1 class="pp-np__title pp-selectable" title={track.title}>{track.title}</h1>
           <p class="pp-np__album pp-selectable" title={track.album}>{track.album}</p>
@@ -116,7 +159,7 @@
           <div class="pp-np__quality"><QualityControl /></div>
         </div>
         <div class="pp-np__cluster">
-        <div>
+        <div class="pp-np__seek">
           <Wave class="pp-wave--xl" plain={appPrefs.value?.progressNowPlaying === 'bar'} trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
           <div class="pp-np__times"><span class="pp-time">{clock(player.positionSecs)}</span><span class="pp-time pp-time--end">{clock(track.durationSecs)}</span></div>
         </div>
@@ -133,8 +176,8 @@
         <div class="pp-np__tools" onwheel={volumeWheel}>
           <button class="pp-icon-btn" aria-label="Favourite" title={track.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={track.favourite}
             onclick={() => api.player.setFavourite(track.id, !track.favourite)}><Icon name="heart" solid={track.favourite} /></button>
-          <button class="pp-icon-btn" bind:this={lyricsButton} aria-label="Lyrics" aria-pressed={lyricsOpen}
-            title={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'} onclick={() => lyricsOpen = !lyricsOpen}><Icon name="mic-vocal" /></button>
+          <button class="pp-icon-btn" aria-label="Lyrics" aria-pressed={lyricsOn} aria-keyshortcuts="L"
+            title="{lyricsOn ? 'Hide lyrics' : 'Show lyrics'} (L)" onclick={toggleLyrics}><Icon name="mic-vocal" /></button>
           <button class="pp-icon-btn" aria-label={ps.muted ? 'Unmute' : 'Mute'} title={ps.muted ? 'Unmute' : 'Mute'} aria-pressed={ps.muted} onclick={() => api.player.setMuted(!ps.muted)}>
             <Icon name={ps.muted || ps.volume === 0 ? 'volume-x' : 'volume-2'} />
           </button>
@@ -152,6 +195,15 @@
         {/if}
         </div>
       </div>
+      {#if lyricsOn && queueId}
+        <div class="pp-np__lyrics" bind:this={words}>
+          <Lyrics {queueId} variant={layout}>
+            {#snippet tools()}
+              <div class="pp-np__layout"><Segmented label="Lyrics layout" options={layouts} value={layout} onchange={setLayout} /></div>
+            {/snippet}
+          </Lyrics>
+        </div>
+      {/if}
      </div>
     </div>
   {:else}

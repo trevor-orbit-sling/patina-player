@@ -7,6 +7,7 @@
  * carries one `if` and nothing on `window`.
  */
 import { tick } from 'svelte';
+import { api } from '$lib/api';
 import { jumpTimings } from '$lib/components/jump';
 import { prefs } from '$lib/prefs.svelte';
 import { calibrate, measure, nextFrame, type Saved } from '$lib/spike-list/timing';
@@ -65,6 +66,8 @@ export function installProofHook() {
   Object.assign(window, {
     __ppProof: {
       fling, jumpTimings, hasList: () => bench.target !== null,
+      /** The player the UI is using (mock or native), so a proof can queue and seek without hunting for buttons. */
+      player: api.player,
       /** Set saved view settings the way the UI does, so the page reacts and the change is stored. */
       prefs: (patch: Record<string, object>) => { for (const [key, value] of Object.entries(patch)) prefs.set(key, value); prefs.flush(); },
     },

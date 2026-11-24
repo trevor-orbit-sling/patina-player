@@ -20,8 +20,15 @@
   let lyricsPanel = $state<HTMLDivElement>();
   let lyricsOpen = $state(false);
   $effect(() => {
-    if (shell.nowPlaying || shell.jumpOpen) lyricsPanel?.hidePopover();
+    if (shell.nowPlaying || shell.jumpOpen) shell.transportLyrics = false;
   });
+  /* The button, L and light dismiss all meet in shell.transportLyrics; the popover follows it. */
+  $effect(() => {
+    const want = shell.transportLyrics;
+    if (!lyricsPanel || lyricsPanel.matches(':popover-open') === want) return;
+    if (want) lyricsPanel.showPopover(); else lyricsPanel.hidePopover();
+  });
+  let lyricsWasOpen = false;
 
   /* Scrolling over the volume controls changes the volume (roadmap 1.6). */
   function volumeWheel(event: WheelEvent) {
@@ -67,10 +74,11 @@
     </div>
     <div class="pp-transport__tools" onwheel={volumeWheel}>
       <QualityControl compact />
-      <button class="pp-icon-btn" aria-label="Lyrics" title="Lyrics" aria-expanded={lyricsOpen}
-        aria-controls="transport-lyrics" popovertarget="transport-lyrics"><Icon name="mic-vocal" /></button>
+      <button class="pp-icon-btn" aria-label="Lyrics" title="Lyrics (L)" aria-keyshortcuts="L" aria-expanded={lyricsOpen} aria-controls="transport-lyrics"
+        onpointerdown={() => lyricsWasOpen = lyricsOpen}
+        onclick={() => { if (lyricsWasOpen) lyricsWasOpen = false; else shell.toggleLyrics(false); }}><Icon name="mic-vocal" /></button>
       <div id="transport-lyrics" popover="auto" class="lyrics-panel" bind:this={lyricsPanel}
-        ontoggle={(event) => lyricsOpen = event.newState === 'open'}>
+        ontoggle={(event) => { lyricsOpen = event.newState === 'open'; shell.transportLyrics = lyricsOpen; }}>
         {#if lyricsOpen && queueId}<Lyrics {queueId} />{/if}
       </div>
       <button class="pp-icon-btn" aria-label={ps.muted ? 'Unmute' : 'Mute'} title={ps.muted ? 'Unmute' : 'Mute'} aria-pressed={ps.muted} onclick={() => api.player.setMuted(!ps.muted)}>

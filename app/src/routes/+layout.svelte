@@ -75,6 +75,10 @@
       event.preventDefault();
       if (shell.jumpOpen) return;
       if (shell.nowPlaying) shell.closeNowPlaying(); else shell.openNowPlaying(true);
+    } else if (key === 'l' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.defaultPrevented && !shell.jumpOpen && !menu.request && !typing(event.target) && player.current) {
+      // L shows and hides lyrics wherever you are. From the keyboard: no animation.
+      event.preventDefault();
+      shell.toggleLyrics(true);
     } else if (event.key === 'Escape' && !event.defaultPrevented && !shell.jumpOpen && !menu.request) {
       // Innermost first: Now Playing's queue, then Now Playing, then the slide-over queue.
       if (shell.nowPlayingQueue) shell.nowPlayingQueue = false;

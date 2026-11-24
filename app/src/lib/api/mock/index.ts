@@ -81,6 +81,7 @@ function createPlayer(): PlayerApi {
   const rows = (ids: Id[]) => ids.map(trackAt).filter((t): t is Track => t !== undefined).map(row);
 
   let queue: QueueItem[] = rows(START_QUEUE);
+  let lyricOffset = 0;
   let state: PlayerState = {
     status: queue.length ? 'paused' : 'stopped', current: queue[0] ?? null, index: queue.length ? 0 : -1,
     positionSecs: 0, volume: 0.7, muted: false, shuffle: false, repeat: 'all', queueRevision: 0, revision: 0, seekRevision: 0, stream: null, seekPending: false,
@@ -199,8 +200,21 @@ function createPlayer(): PlayerApi {
       goTo(Math.min(at, queue.length - 1), queue.length ? state.status : 'stopped');
     },
     subscribeWaveform: () => () => {},
-    lyrics: async () => null,
-    adjustLyrics: async () => 0,
+    /* Sample lyrics so both Now Playing layouts can be built without a server: synced for the first
+       queue row (with a 200-character line, CJK, right-to-left and an instrumental gap), plain for
+       the second, none for the third, and so on round. */
+    async lyrics(queueId) {
+      const at = queue.findIndex((item) => item.queueId === queueId);
+      if (at % 3 === 2) return null;
+      const words = [
+        'The river keeps its own slow time', 'and every stone remembers rain', '', 'I walked the long way round to find you',
+        'A line that will not fit on one row however wide the window is, because whoever wrote it kept adding clauses, and then a few more, until the singer ran out of breath and the page ran out of margin',
+        '夜の向こうに灯りがひとつ', 'في آخر الطريق ضوء صغير', 'Hold the note, let it fall', 'Verdigris on the copper bell', 'and we are older than this song',
+      ];
+      const lines = Array.from({ length: at % 3 === 0 ? 60 : 24 }, (_, index) => ({ start: at % 3 === 0 ? 4000 + index * 6000 : undefined, value: words[index % words.length] }));
+      return { lines, synced: at % 3 === 0, offsetMs: 0, adjustmentMs: lyricOffset, source: 'structured' };
+    },
+    adjustLyrics: async (_queueId, deltaMs) => (lyricOffset += deltaMs),
     applyQuality: async () => state,
     /* The sample server converts to Opus and MP3 and has no AAC converter, so the picker's
        "unavailable, and why" state is on show in the mock. */

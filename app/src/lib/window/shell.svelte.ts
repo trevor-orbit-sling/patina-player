@@ -26,6 +26,12 @@ class Shell {
   nowPlayingInstant = $state(false);
   /** Now Playing has its own queue panel, slid over its right edge. */
   nowPlayingQueue = $state(false);
+  /** Lyrics are showing in Now Playing. Kept while the window is open, so closing and reopening Now Playing does not lose them. */
+  lyrics = $state(false);
+  /** The last lyrics change came from the keyboard (L): nothing slides (DESIGN.md, Motion). */
+  lyricsInstant = $state(false);
+  /** The transport's small lyrics popover, when Now Playing is closed. */
+  transportLyrics = $state(false);
 
   get queueOpen() { return this.wide ? this.#queueDocked : this.#queueOver; }
   /** The slide-over is out: it covers the header bar's right end, so it carries its own close button. */
@@ -59,6 +65,13 @@ class Shell {
   closeNowPlaying() {
     this.nowPlaying = false;
     this.nowPlayingQueue = false;
+  }
+
+  /** The lyrics button, the cover, or L: Now Playing's lyrics when it is open, the transport's popover otherwise. */
+  toggleLyrics(fromKeyboard: boolean) {
+    this.lyricsInstant = fromKeyboard;
+    if (this.nowPlaying) this.lyrics = !this.lyrics;
+    else this.transportLyrics = !this.transportLyrics;
   }
 
   toggleQueue(fromKeyboard: boolean) {
