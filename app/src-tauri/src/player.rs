@@ -1438,14 +1438,47 @@ pub struct Waveform {
 }
 
 impl From<pp_audio::Waveform> for Waveform {
+    /// Bars follow loudness (RMS), not sample peaks: mastered tracks hit near full scale on
+    /// almost every beat, so peaks draw a flat block. Each track is scaled so its loud
+    /// passages (98th percentile RMS) reach full height, which keeps quiet intros,
+    /// breakdowns and choruses visibly different.
     fn from(waveform: pp_audio::Waveform) -> Self {
+        let rms: Vec<f32> = waveform
+            .buckets
+            .iter()
+            .map(|bucket| f32::from(bucket.rms) / 255.0)
+            .collect();
+        let mut sorted = rms.clone();
+        sorted.sort_by(f32::total_cmp);
+        let reference = sorted
+            .get(sorted.len().saturating_sub(1) * 98 / 100)
+            .copied()
+            .filter(|level| *level > 0.0)
+            .unwrap_or(1.0);
         Self {
-            peaks: waveform
-                .buckets
+            peaks: rms
                 .into_iter()
-                .map(|bucket| f32::from(bucket.peak) / 255.0)
+                .map(|level| (level / reference).clamp(0.0, 1.0).powf(1.5))
                 .collect(),
         }
+    }
+}
+
+#[cfg(test)]
+mod waveform_tests {
+    use super::*;
+
+    #[test]
+    fn loud_master_still_shows_shape() {
+        // A loud track: peaks pinned near full scale, RMS varying between sections.
+        let buckets = [40u8, 120, 200, 210, 205, 150, 90, 200]
+            .into_iter()
+            .map(|rms| pp_audio::WaveformBucket { peak: 254, rms })
+            .collect();
+        let shown = Waveform::from(pp_audio::Waveform { buckets }).peaks;
+        assert!(shown[0] < 0.2, "quiet intro stays low: {}", shown[0]);
+        assert!(shown[6] < shown[2], "breakdown lower than chorus");
+        assert!(shown.iter().all(|h| (0.0..=1.0).contains(h)));
     }
 }
 
