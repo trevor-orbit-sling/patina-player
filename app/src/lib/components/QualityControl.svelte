@@ -69,7 +69,8 @@
       if (select) select.value = qualityValue(choice);
       return;
     }
-    if (server.active && current && current === player.current?.queueId && player.state?.stream) {
+    if (server.active && current && current === player.current?.queueId
+      && player.state?.status !== 'stopped' && player.state?.stream) {
       const selected = [...(select?.options ?? [])].find((option) => option.value === value)?.textContent ?? '';
       offer = { queueId: current, selected };
       await tick();
@@ -107,7 +108,7 @@
           {/if}
           {#if format.value !== 'flac'}
             {#each QUALITY_RATES as rate (rate)}
-              <option value="{format.value}:{rate}">{format.label} up to {rate}</option>
+              <option value="{format.value}:{rate}">{format.label} ≤{rate}</option>
             {/each}
           {/if}
         </optgroup>
