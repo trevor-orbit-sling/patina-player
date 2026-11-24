@@ -16,7 +16,7 @@ let uid = 0;
 /* ------------------------------------------------------------------ theme: the engine stand-in */
 const S = JSON.parse($('#pp-schemes').textContent);
 const DEFAULTS = { themeMode: 'dark', source: 'custom', seed: 'verdigris', style: 'TonalSpot', contrast: 2, np: 'disabled', ignoreSurfaces: false, instant: false, radius: 1, font: 'system' };
-const state = { ...DEFAULTS, chrome: 'gnome', track: 0, playing: false, pos: 0.38, customSeed: 'verdigris' };
+const state = { ...DEFAULTS, restoreQueue: true, followCover: true, chrome: 'gnome', track: 0, playing: false, pos: 0.38, customSeed: 'verdigris' };
 const FONTS = { system: null, noto: '"Noto Sans", "Noto Sans CJK JP", sans-serif', mono: 'var(--pp-font-mono)' };
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const reduceQuery = matchMedia('(prefers-reduced-motion: reduce)');
@@ -342,7 +342,12 @@ const pageSettings = () => `<div class="pp-main" tabindex="-1">
     <div class="pp-settings"><div>
       <section class="pp-set-group"><div class="pp-set-group__head"><h2 class="pp-set-group__title">Theme and colours</h2><button class="pp-btn pp-btn--quiet" data-act="reset-theme">Restore defaults</button></div>
         ${row('moon', 'Theme mode', '', opts('Theme mode', radio('themeMode', 'system-ld', 'System light/dark', icon('monitor')) + radio('themeMode', 'light', 'Light', icon('sun')) + radio('themeMode', 'dark', 'Dark', icon('moon')) + radio('themeMode', 'black', 'Black', icon('moon', 'pp-icon--solid')) + radio('themeMode', 'system-lb', 'System light/black', icon('monitor'))))}
-        ${row('paint-roller', 'Default colour source', '', opts('Default colour source', radio('source', 'system', 'System accent', icon('monitor')) + radio('source', 'custom', 'Custom colour', icon('pipette')) + radio('source', 'theme', 'Custom theme', icon('palette'), 'aria-disabled="true" title="Import a theme file first (Settings, Styles)"')))}
+        ${row('paint-roller', 'Default colour source', 'Used when nothing is playing, or when now playing colours are off.',
+          opts('Default colour source', radio('source', 'system', 'System accent', icon('monitor')) +
+            radio('source', 'omarchy', 'Omarchy theme', icon('palette'), 'aria-disabled="true" title="No active Omarchy theme found."') +
+            radio('source', 'custom', 'Custom colour', icon('pipette')) +
+            radio('source', 'theme', 'Custom theme', icon('palette'), 'aria-disabled="true" title="Importing theme files arrives with styles (v0.2)"')) +
+          '<p class="pp-set-row__help pp-set-row__opts" role="status">No active Omarchy theme found.</p>')}
         ${row('pipette', 'Seed colour', 'Used when the source is Custom colour.', `<div class="pp-set-row__opts" data-seed-row><div class="pp-cluster" role="radiogroup" aria-label="Seed colour">${Object.entries(S.seeds).filter(([, v]) => v.kind !== 'system').map(([k, v]) => radio('seed', k, v.label.replace(' cover', ''), `<span class="pp-chip__swatch" style="--swatch:var(--pp-seed-${k})"></span>`)).join('')}</div><button class="pp-btn" data-act="pick">Pick…</button></div>`)}
         ${row('palette', 'Palette style', '', opts('Palette style', S.styles.map((s) => radio('style', s, s)).join('')))}
         ${row('layers', 'Colour spec version', '', opts('Colour spec version', '<button class="pp-chip" role="radio" aria-checked="true">2021</button><button class="pp-chip" role="radio" aria-checked="false" aria-disabled="true" title="This page carries 2021 sample schemes only">2025</button>'))}
@@ -517,6 +522,9 @@ function boot() {
     $$('nav[aria-label], aside[aria-label], section[aria-label]', el).forEach((l) => l.setAttribute('aria-label', `${l.getAttribute('aria-label')} (${el.dataset.win} specimen)`)); });
   $$('[data-jump]').forEach((el) => mountJump(el, el.dataset.jump));
   $$('[data-transport]').forEach((el) => (el.innerHTML = transport()));
+  $('[data-onboarding]').innerHTML = onboardingCards();
+  $('[data-general-settings]').innerHTML = settingsRows();
+  $('[data-servers]').innerHTML = serverRows();
   $$('[data-gallery]').forEach((el) => (el.innerHTML = gallery()));
   $$('[data-swatch-table]').forEach((el) => (el.innerHTML = S.roles.map((r) => `<div class="mp-role"><span class="mp-role__chip" style="background:var(--md-sys-color-${r})"></span><code>--md-sys-color-${r}</code></div>`).join('')));
   syncNowPlaying(); setPlaying(false); applyTheme();

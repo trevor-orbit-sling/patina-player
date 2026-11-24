@@ -6,7 +6,7 @@
 > from the master UI page. If code and this file disagree, fix one of them in the same change.
 
 Master UI page: `design/master.html` (open the file; no server, no network) · Sources: `design/src/` ·
-Roadmap items covered: Phase 0 design guidance, 1.3, 1.4, 1.6, 1.7 · Last reviewed: 2026-11-24
+Roadmap items covered: Phase 0 design guidance, 1.1, 1.3–1.8, 1.10 · Last reviewed: 2026-11-24
 
 **Status: direction picked by the agent, not yet confirmed.** Trevor's approval goes in section 9.
 
@@ -178,7 +178,15 @@ Each is on the master page with its states pinned (`#components`) and in use in 
 | Jump | 640 px wide, 52 px input, grouped rows with art, key hints on the highlighted row and in the footer | `#jump` | Moving real focus into the rows, or animating it |
 | Waveform | 2 px bars, 2 px gaps, played part `primary`. It is a slider | `#transport` | A spinner while it loads. Use the plain bar |
 | Settings row | Icon, label, help, then a chip row or a switch. Groups have "Restore defaults" | `#settings` | Hiding options in dropdowns. Symfonium shows every option |
+| Onboarding | Centred 560 px card. Four steps with a check for completed steps and `aria-current="step"` for the current one. Focus moves to the heading after each step. Connection errors stay with their fields. | `#onboarding` | Leaving the keyboard on the button from the previous step |
+| General and Playback rows | Single column up to 640 px. Put a switch, select or slider next to its label and help. Keep status messages aligned with the row text. | `#general-settings` | Separating controls from the help that describes their effect |
+| Saved server row | Show the active server as "In use". Keep connection actions on the right and the server facts beneath the identity. Truncated names and addresses carry their full text in `title`. | `#servers` | Omitting the active marker or making the full address inaccessible |
+| Server write permissions | Separate group under each server. Every switch starts off and links to its own label and help. "Not sent yet" identifies preferences saved for later versions. | `#servers` | Making one server's permission look like an app-wide setting |
 | Toast, banner, empty | Toast on `inverse-surface` with Undo. Banner on `error-container` with a retry | `#components` | "Something went wrong" |
+
+Appearance always shows the Omarchy theme chip. When the active palette is unavailable, dim the chip
+and show the reason below the group. With Omarchy selected, changes to the active theme update the
+base palette live. The theme mode and now playing colour settings still apply.
 
 ## 5. Words in the UI
 
@@ -244,6 +252,7 @@ Each is on the master page with its states pinned (`#components`) and in use in 
 | --- | --- |
 | Tokens | `design/src/tokens.css` (move to `app/src/lib/theme/tokens.css` in Phase 1) |
 | Component CSS | `design/src/app.css` |
+| Shared onboarding and settings CSS | `design/src/onboarding-settings.css`, imported by the app and inlined in the master |
 | Master UI page | `design/master.html`, built by `python3 design/build.py` from `design/src/` |
 | Icon sprite | `design/src/icons.svg`, built by `design/tools/gen_icons.py` |
 | Sample schemes | `design/src/schemes.json`, built by `design/tools/gen_schemes.py`. A design fixture, not the engine |

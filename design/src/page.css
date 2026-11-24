@@ -19,6 +19,8 @@
   .mp-barwin { container: ppwin / inline-size; border-radius: 12px; overflow: clip; box-shadow: 0 0 0 1px var(--md-sys-color-outline-variant); margin-block-end: 16px; }
   .mp-panel { border-radius: 12px; padding: 24px; box-shadow: 0 0 0 1px var(--md-sys-color-outline-variant); }
   .mp-specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 32px 40px; }
+  .mp-settings { container: ppwin / inline-size; }
+  [data-onboarding] .pp-card { align-self: start; }
   .mp-spec__title { font-size: var(--pp-text-m); font-weight: 700; margin-block-end: 12px; }
   .mp-spec__body { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; }
   .mp-spec__note { margin-block-start: 12px; font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); max-inline-size: 65ch; -webkit-user-select: text; user-select: text; }
