@@ -83,7 +83,7 @@ number; numbers only count at load < 8.
 | Cold start to first frame | 3.29 s to WebDriver visible-state acknowledgement; load 3.27 | | | |
 | Frames on time (fling / spectrum) | Fling rAF: 100% at 62.3 Hz, p95 17 ms; load 3.50. Present timestamps unavailable. | | | |
 | Binary size | 25.2 MiB stripped (`strip --strip-all`); static file size, load N/A | | | |
-| Build time (clean) | Not measured clean with embedded UI; final custom-protocol rebuild was incremental (2m44, start load 6.18) | | | |
+| Build time (clean) | Not measured clean with embedded UI; incremental custom-protocol rebuild 2m44 (build load not sampled; excluded) | | | |
 | Blur, cross-fade, spectrum fidelity | Playing spectrum and cover shown; blur / theme cross-fade not timed | | | |
 | Look vs master.html (1-5) | 4/5, light screenshots reviewed; no paired master render | | | |
 | Accessibility tree | Not inspected | | | |
@@ -109,5 +109,6 @@ number; numbers only count at load < 8.
   were not captured.
 - The initial release compile took 5m48 but had neither the built Svelte assets nor Tauri's
   `custom-protocol` feature, so it was not a valid baseline artifact. After `pnpm build`, the final
-  feature-enabled rebuild linked with cached dependencies in 2m44. A clean build-time comparison
-  remains outstanding.
+  feature-enabled rebuild linked with cached dependencies in 2m44; load was not sampled across that
+  compile. These durations are retained as process notes, not eligible bake-off build-time scores.
+  A clean build-time comparison remains outstanding.
