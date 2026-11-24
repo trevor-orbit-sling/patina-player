@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::BufWriter;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
 const TRACKS: u32 = 100_000;
@@ -71,6 +71,7 @@ pub(crate) struct Page {
     items: Vec<Track>,
     total: u32,
     track_count: u32,
+    generation_us: u128,
 }
 
 #[tauri::command]
@@ -80,8 +81,11 @@ pub(crate) fn spike_list_page(view: View, offset: u32, limit: u32) -> Page {
         View::Grid => (ALBUMS, TRACKS_PER_ALBUM),
     };
     let end = offset.saturating_add(limit.min(PAGE_LIMIT)).min(total);
+    let started = Instant::now();
+    let items = (offset..end).map(|i| track(i * stride)).collect();
     Page {
-        items: (offset..end).map(|i| track(i * stride)).collect(),
+        items,
+        generation_us: started.elapsed().as_micros(),
         total,
         track_count: TRACKS,
     }

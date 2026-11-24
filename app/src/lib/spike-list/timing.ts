@@ -57,6 +57,7 @@ export async function measure(setup: Setup, startPx: number, distance: number,
   let peakPx = startPx;
   const first = await nextFrame();
   let previous = first;
+  console.timeStamp('fling-start');
   for (;;) {
     const now = await nextFrame();
     signal.throwIfAborted();
@@ -73,6 +74,7 @@ export async function measure(setup: Setup, startPx: number, distance: number,
     if (t === 1) break;
   }
   await nextFrame();
+  console.timeStamp('fling-end');
   const endPx = probe().scrollTop;
   return invoke<Saved>('spike_list_save', { sample: {
     ...setup, startPx, peakPx, endPx, elapsedMs: previous - first, frameDeltasMs, idleDeltasMs,

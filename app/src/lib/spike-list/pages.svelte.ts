@@ -15,6 +15,7 @@ interface Page {
   items: Track[];
   total: number;
   trackCount: number;
+  generationUs: number;
 }
 
 const PAGE = 128;
@@ -65,9 +66,11 @@ export class LibraryPages {
 
   private async load(page: number) {
     try {
+      console.timeStamp(`page-request ${page}`);
       const response = await invoke<Page>('spike_list_page', {
         view: this.view, offset: page * PAGE, limit: PAGE
       });
+      console.timeStamp(`page-ready ${page} ${response.generationUs}us`);
       this.total = response.total;
       this.trackCount = response.trackCount;
       this.fetched++;
