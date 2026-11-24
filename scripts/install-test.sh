@@ -41,12 +41,14 @@ run_gui() {
   local name="$1"; shift
   local status
   if [[ -x "$ROOT/app/proof/tools/headless.sh" ]]; then
-    if timeout 20s "$ROOT/app/proof/tools/headless.sh" "$@" > "$PROOF/$name.log" 2>&1; then status=0; else status=$?; fi
+  if WAYLAND_DEBUG=1 timeout 20s "$ROOT/app/proof/tools/headless.sh" "$@" > "$PROOF/$name.log" 2>&1; then status=0; else status=$?; fi
   else
     echo "app/proof/tools/headless.sh is required to avoid opening a live window" >&2
     return 1
   fi
   [[ "$status" == 0 || "$status" == 124 ]] || { cat "$PROOF/$name.log"; return "$status"; }
+  grep -Eq 'wl_surface.*attach\(wl_buffer' "$PROOF/$name.log" || { echo "$name did not attach a rendered Wayland buffer" >&2; return 1; }
+  grep -Eq 'wl_surface.*commit\(' "$PROOF/$name.log" || { echo "$name did not commit a Wayland frame" >&2; return 1; }
   echo "launch remained healthy through first-frame startup window (status $status)" >> "$PROOF/$name.log"
 }
 run_gui fedora-rpm-launch "$rpm_bin"
@@ -57,8 +59,8 @@ echo "Fedora 45 RPM extraction/run and AppImage launch passed" | tee "$PROOF/fed
 for distro in ubuntu:24.04 debian:13; do
   name="${distro%%:*}"
   log="$PROOF/$name-install.log"
-  podman run --rm -v "${debs[0]}:/tmp/patina-player.deb:ro,Z" "$distro" bash -lc \
-    'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 > /tmp/deps.log 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/patina-player.deb >> /tmp/install.log 2>&1 && command -v patina-player && ldd /usr/bin/patina-player > /tmp/ldd.log && ! grep -q "not found" /tmp/ldd.log && (timeout 20s xvfb-run -a patina-player > /tmp/launch.log 2>&1 || test "$?" = 124) && DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq patina-player >> /tmp/install.log 2>&1 && ! command -v patina-player && echo "install, launch, purge passed"' \
+  podman run --rm -v "${debs[0]}:/tmp/patina-player.deb:ro,Z" -v "$PROOF:/proof:Z" -v "$ROOT/scripts/xvfb-launch-check.sh:/tmp/xvfb-launch-check.sh:ro,Z" "$distro" bash -lc \
+    "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb x11-utils x11-apps libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 > /tmp/deps.log 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/patina-player.deb >> /tmp/install.log 2>&1 && command -v patina-player && ldd /usr/bin/patina-player > /tmp/ldd.log && ! grep -q 'not found' /tmp/ldd.log && timeout 30s xvfb-run -a bash /tmp/xvfb-launch-check.sh $name && DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq patina-player >> /tmp/install.log 2>&1 && ! command -v patina-player && echo 'install, first frame, purge passed'" \
     > "$log" 2>&1
   cat "$log"
 done
@@ -95,8 +97,8 @@ path.write_text(text)
 PY
 chmod -R a+rwx "$makepkg_dir"
 arch_status=0
-podman run --rm -v "$makepkg_dir:/build:Z" -v "$staged_deb:/tmp/$deb_name:ro,Z" -v "$ROOT/LICENSE:/tmp/patina-LICENSE:ro,Z" archlinux:latest bash -lc \
-  'pacman -Syu --noconfirm --needed base-devel namcap xorg-server-xvfb webkit2gtk-4.1 gtk3 alsa-lib pipewire dbus-glib libsoup3 hicolor-icon-theme cairo && useradd -m builder && chown -R builder:builder /build && cd /build && su builder -c "makepkg --syncdeps --noconfirm" && namcap *.pkg.tar.zst && pacman -U --noconfirm *.pkg.tar.zst && (timeout 20s xvfb-run -a patina-player || test "$?" = 124) && pacman -Rns --noconfirm patina-player-bin && ! command -v patina-player && echo "makepkg, namcap, launch, uninstall passed"' \
+podman run --rm -v "$makepkg_dir:/build:Z" -v "$staged_deb:/tmp/$deb_name:ro,Z" -v "$ROOT/LICENSE:/tmp/patina-LICENSE:ro,Z" -v "$PROOF:/proof:Z" -v "$ROOT/scripts/xvfb-launch-check.sh:/tmp/xvfb-launch-check.sh:ro,Z" archlinux:latest bash -lc \
+  'pacman -Syu --noconfirm --needed base-devel namcap xorg-server-xvfb xorg-xwininfo xorg-xwd webkit2gtk-4.1 gtk3 alsa-lib pipewire dbus-glib libsoup3 hicolor-icon-theme cairo && useradd -m builder && chown -R builder:builder /build && cd /build && su builder -c "makepkg --syncdeps --noconfirm" && namcap *.pkg.tar.zst && pacman -U --noconfirm *.pkg.tar.zst && timeout 30s xvfb-run -a bash /tmp/xvfb-launch-check.sh arch && pacman -Rns --noconfirm patina-player-bin && ! command -v patina-player && echo "makepkg, namcap, first frame, uninstall passed"' \
   > "$PROOF/arch-makepkg-install.log" 2>&1 || arch_status=$?
 # The rootless container's builder UID maps to a subordinate host UID. Restore
 # ownership before the task-created temporary directory is removed by the trap.
