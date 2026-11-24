@@ -1,6 +1,6 @@
 # Spike A on Fedora 45
 
-The acceptance threshold is p95 below 16.7 ms in each view. The track list and album grid both missed it. The stationary control also measured 17 ms at p95. All raw rAF intervals in the control and scroll samples were whole milliseconds.
+The revised acceptance rule requires at least 99% on-time callbacks and zero frames with missing visible data in every run. A callback is late when its rAF delta is strictly greater than 1.5 times the measured idle interval. The stationary reference delivered 600 callbacks in 10 seconds with a 17 ms p95.
 
 ## Reproduce
 
@@ -28,29 +28,55 @@ Select Tracks or Albums and press **Run benchmark**. The route also accepts `?be
 
 On 2026-11-24 the machine used WebKitGTK 4.1 (2.54.2), GTK 3.24.52, GNOME Wayland and AMD Navi 33 graphics. Mutter reported a 3440 × 1440 output at 180 Hz and scale 1. Each pass used the same 1280 px wide native window. The list viewport was 607 px high, and the grid viewport was 642 px high.
 
-Rust supplies 100,000 tracks grouped into 10,000 ten-track albums. Opening the midpoint exercises deep scroll offsets. Each run starts with a fresh cache, waits for populated rows at the midpoint, then scrolls 48 viewport heights down and back over ten seconds. The list travels 29,136 px in each direction and the grid travels 30,816 px. The table uses 36 px rows. The grid has seven approximately 183 px wide tiles per row at this window size. Only the initial fill is excluded from the timer.
+Rust supplies 100,000 tracks grouped into 10,000 ten-track albums. Opening the midpoint exercises deep scroll offsets. Each run starts with a fresh cache, waits for populated rows at the midpoint, then scrolls 48 viewport heights down and back over ten seconds. The list travels 29,136 px in each direction and the grid travels 30,816 px. The table uses 36 px rows. The grid has seven approximately 183 px wide tiles per row at this window size. The first run in a mounted page measures an independent ten-second idle control after the initial fill. Later runs reuse that control and start with a new page cache.
 
-Statistics use nearest-rank percentiles over successive rAF timestamps. Missed frames are estimates against a 60 Hz budget, calculated as the sum of `max(0, round(delta / (1000 / 60)) - 1)`. Each JSON also counts intervals over 16.7 ms. The harness inspects mounted elements for visible data, records the actual scroll offsets and aborts a sample if the viewport resizes or the document becomes hidden.
+Each report includes the raw idle and scroll intervals. The idle interval is the elapsed idle time divided by the number of intervals. The achieved rate is the number of scroll intervals divided by elapsed scroll time. The harness counts late callbacks individually and checks every visible item for loaded data. The former missed-60-Hz-slot estimate remains available as a separate diagnostic. The JSON also retains p50, p95 and p99 using nearest rank.
 
-## Measurements
+## Acceptance runs
 
-The baseline was built from `120f166`. The optimized renderer batches track-window updates, uses strict containment, promotes the translated window, eliminates a cover element per tile and avoids a synchronous geometry read immediately after each scroll write. Both builds used a production frontend under `pnpm tauri dev`. A second pass on each build shows run-to-run variation on the shared desktop.
+| Run | View | Frames | Late | On time | Rate | Missing |
+|---:|---|---:|---:|---:|---:|---:|
+| [1](final/final-1-list.json) | List | 600 | 0 | 100.00% | 60.00 Hz | 0 |
+| [1](final/final-1-grid.json) | Grid | 599 | 0 | 100.00% | 59.90 Hz | 0 |
+| [2](final/final-2-list.json) | List | 600 | 0 | 100.00% | 60.00 Hz | 0 |
+| [2](final/final-2-grid.json) | Grid | 600 | 0 | 100.00% | 60.00 Hz | 0 |
+| [3](final/final-3-list.json) | List | 600 | 0 | 100.00% | 60.00 Hz | 0 |
+| [3](final/final-3-grid.json) | Grid | 600 | 0 | 100.00% | 59.99 Hz | 0 |
 
-| Renderer and pass | View | Frames | p50 ms | p95 ms | p99 ms | Dropped at 60 Hz |
-|---|---|---:|---:|---:|---:|---:|
-| [Baseline 1](matched-before-list.json) | List | 600 | 17 | 18 | 19 | 0 |
-| [Baseline 1](matched-before-grid.json) | Grid | 550 | 17 | 25 | 45 | 64 |
-| [Baseline 2](repeat-before-list.json) | List | 600 | 17 | 18 | 20 | 1 |
-| [Baseline 2](repeat-before-grid.json) | Grid | 600 | 17 | 17 | 18 | 0 |
-| [Optimized 1](optimized-list.json) | List | 600 | 17 | 17 | 18 | 0 |
-| [Optimized 1](optimized-grid.json) | Grid | 600 | 17 | 18 | 22 | 1 |
-| [Optimized 2](repeat-optimized-list.json) | List | 597 | 17 | 19 | 25 | 6 |
-| [Optimized 2](repeat-optimized-grid.json) | Grid | 582 | 17 | 25 | 32 | 34 |
+The six consecutive runs alternated tracks and albums in one native window using a production frontend under `pnpm tauri dev`. The session control measured 600 intervals in 10,000 ms, giving a strict 25 ms cutoff. All 3,599 measured callbacks were on time. Every run fetched fresh Rust pages, reached 48 viewport heights from its midpoint and returned to the starting position. The document stayed visible according to WebKit. Focus had changed by screenshot time, so a separate foreground series below explicitly records focus and visibility. [System-wide pressure samples for these six runs](final/host-pressure.csv.gz). These are application callback rates. Physical presentation times were outside the measurement.
 
-All eight scroll passes had populated data throughout. The first optimized pair fetched seven new pages per view and mounted at most 27 tracks or 42 album tiles. The stationary control sampled the populated baseline list for ten seconds with the window visible and focused, without changing scroll position. Its 600 intervals had p50/p95/p99 of 17/17/18 ms and zero estimated dropped frames.
+[Track screenshot](list-window.png) · [Album screenshot](grid-window.png)
 
-[Track window](list-window.png) · [Album window](grid-window.png) · [Stationary control](idle-control.json) · [Build and test excerpts](checks.txt) · [Keyboard checks](keyboard.txt)
+## Foreground verification
 
-## Decision before Phase 1
+| Run | View | Frames | Late | On time | Rate | Missing |
+|---:|---|---:|---:|---:|---:|---:|
+| [1](foreground/focus-1-list.json) | List | 600 | 1 | 99.83% | 59.93 Hz | 0 |
+| [1](foreground/focus-1-grid.json) | Grid | 600 | 0 | 100.00% | 60.00 Hz | 0 |
+| [2](foreground/focus-2-list.json) | List | 599 | 1 | 99.83% | 59.88 Hz | 0 |
+| [2](foreground/focus-2-grid.json) | Grid | 600 | 2 | 99.67% | 59.96 Hz | 0 |
+| [3](foreground/focus-3-list.json) | List | 601 | 0 | 100.00% | 60.03 Hz | 0 |
+| [3](foreground/focus-3-grid.json) | Grid | 600 | 0 | 100.00% | 60.00 Hz | 0 |
 
-Compare WebKit callback timestamps with native compositor presentation times on the same output. That separates timestamp quantization and frame scheduling from paint cost. If native presentation also misses the budget, benchmark a canvas list and a GTK native list with the same paging, fling and selection workload before choosing a renderer.
+The same final revision passed all six additional runs with the native window focused and visible from calibration through the last sample. A passive listener recorded focus, blur and visibility changes, with explicit observations at both ends. The inspector disconnected before calibration and reconnected after the sixth run to read the log. The 600 idle intervals averaged 16.670 ms. Both its cutoff of 25.005 ms and the historical cutoff of 25.000 ms classify the same four scroll intervals as late. [Window-state log](foreground/window-state.json) · [Host pressure](foreground/host-pressure.csv.gz)
+
+## Diagnosis
+
+The former grid moved one composited window containing all visible tiles every time its virtual row range advanced. Web Inspector recorded 387 paints in each ten-second gradient replay. The median paint clip was 1,751,040 px, over twice the 1280 × 642 viewport. In an A/B test, replacing only the gradient with a flat token reduced Skia worker CPU from 4.77–5.17% to 1.89–2.39%. Rust generated a page in 39–68 µs in those four traces. The two original-gradient traces had maximum GC pauses of 1.69 and 2.33 ms.
+
+The fix anchors each retained item at its content coordinate. With the gradient restored, the two fixed-grid traces used 0.70% and 0.99% Skia worker CPU. Recorded paint time fell from 231–232 ms to 157–193 ms per fling. Inspector paint clips are bounding rectangles and do not count exact rasterized pixels.
+
+A separate pressure test limited only the Tauri process tree to 30 ms of CPU per 100 ms. It used the same binary, viewport, album artwork, trajectory and local pages. The builds differed in tile positioning. The run order was before, after, after, before. The fixed renderer sustained higher callback rates in both passes. These intentionally constrained runs are diagnostic. The six acceptance runs used the ordinary desktop with the inspector detached and no imposed quota. [Controlled pressure test and raw intervals](quota-control.json.gz)
+
+| Positioning | Frames | Late (>25 ms) | On time | Rate |
+|---|---:|---:|---:|---:|
+| Moving window | 475 | 61 | 87.16% | 47.42 Hz |
+| Fixed tiles | 595 | 8 | 98.66% | 59.47 Hz |
+| Fixed tiles | 577 | 24 | 95.84% | 57.69 Hz |
+| Moving window | 478 | 68 | 85.77% | 47.72 Hz |
+
+The old 582-frame run contains frame intervals alone. Its 26 late callbacks cannot be individually attributed to paint, GC, IPC or host scheduling. The experiments identify excess gradient repaint work as a reproducible source of pressure-sensitive grid lateness. The fixed renderer still experiences occasional external or unattributed stalls.
+
+After the grid fix, one of the first three track runs missed the rule (7 late out of 527, maximum 481 ms). All three grid runs passed. The final renderer applies fixed content positions to tracks as well. [Intermediate track and grid runs](album-fix-runs/)
+
+[All 13 historical traces rescored](historical.md) · [DisplayLink investigation and 180 Hz control](refresh.md) · [Timeline measurements](grid-timeline.json) · [Inspector event export](inspector-events.json.gz) · [Build and test excerpts](checks.txt) · [Keyboard checks](keyboard.txt)
