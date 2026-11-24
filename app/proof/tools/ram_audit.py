@@ -64,7 +64,7 @@ stop = threading.Event()
 start = time.monotonic()
 def sample():
     with open(out/'pss.csv', 'w', newline='', buffering=1) as f:
-        writer = csv.writer(f); writer.writerow(['elapsed_s','phase','pid','process','pss_kib'])
+        writer = csv.writer(f); writer.writerow(['elapsed_s','phase','pid','process','pss_kib','swap_pss_kib','memory_some_avg10'])
         while not stop.is_set():
             procs = {}
             for p in Path('/proc').iterdir():
@@ -85,11 +85,13 @@ def sample():
                 if not new: break
                 selected |= new
             elapsed = round(time.monotonic()-start, 2)
+            pressure = Path('/proc/pressure/memory').read_text().split('avg10=')[1].split()[0]
             for pid in sorted(selected):
                 try:
                     lines = (Path('/proc')/str(pid)/'smaps_rollup').read_text().splitlines()
                     pss = next(int(line.split()[1]) for line in lines if line.startswith('Pss:'))
-                    writer.writerow([elapsed, phase[0], pid, procs[pid][1], pss])
+                    swapped = next(int(line.split()[1]) for line in lines if line.startswith('SwapPss:'))
+                    writer.writerow([elapsed, phase[0], pid, procs[pid][1], pss, swapped, pressure])
                 except (OSError, StopIteration, KeyError): pass
             stop.wait(5)
 thread = threading.Thread(target=sample, daemon=True); thread.start()
@@ -111,7 +113,9 @@ try:
         js(d,"document.querySelector('.pp-form [role=switch]').click()")
         mark('initial_full_sync')
         button(d, 'Save and connect')
-        wait(d, "return document.querySelector('.pp-card__title')?.textContent.trim() === 'Your library is ready'", 3600)
+        status = wait(d, "return window.__TAURI_INTERNALS__.invoke('library_sync_status').then(s => ['complete', 'error'].includes(s.status) ? s : null)", 3600)
+        if status['status'] != 'complete': raise RuntimeError('initial full sync failed: ' + repr(status))
+        wait(d, "return document.querySelector('.pp-card__title')?.textContent.trim() === 'Your library is ready'", 30)
         note('Initial full sync completed')
         button(d, 'Continue'); button(d, 'Open my library')
         wait(d, "return location.pathname === '/' && !!document.querySelector('.pp-shelf')", 30)
