@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -6,7 +7,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 
-use crate::route::DefaultRoute;
+use crate::route::{DefaultRoute, pipewire_outputs};
 use crate::{AudioSpec, Error, Output, Player, PlayerEvent, Result};
 
 pub use cpal::DeviceId;
@@ -50,23 +51,26 @@ pub struct DeviceOutput {
 impl DeviceOutput {
     pub fn list_devices() -> Result<Vec<OutputDevice>> {
         let host = cpal::default_host();
+        if host.id() == cpal::HostId::PipeWire {
+            return Ok(unique_outputs(pipewire_outputs()?));
+        }
         let default = host
             .default_output_device()
             .and_then(|device| device.id().ok());
         let mut outputs = Vec::new();
         for device in host.output_devices()? {
             let id = device.id()?;
-            if default.as_ref() == Some(&id)
-                || (id.host() == cpal::HostId::PipeWire && id.id() == "sink_default")
-            {
+            if default.as_ref() == Some(&id) {
                 continue;
             }
-            outputs.push(OutputDevice {
-                id,
-                name: device.description()?.name().to_owned(),
-            });
+            let description = device.description()?;
+            let mut name = description.name().to_owned();
+            if let Some(detail) = description.extended().nth(1) {
+                name = format!("{name} — {detail}");
+            }
+            outputs.push(OutputDevice { id, name });
         }
-        Ok(outputs)
+        Ok(unique_outputs(outputs))
     }
 
     pub fn open_default(buffer_frames: usize) -> Result<(Player, Self)> {
@@ -253,6 +257,22 @@ impl DeviceOutput {
             buffer_nanos,
         })
     }
+}
+
+fn unique_outputs(mut outputs: Vec<OutputDevice>) -> Vec<OutputDevice> {
+    let mut ids = HashSet::new();
+    outputs.retain(|output| ids.insert(output.id.clone()));
+    let mut counts = HashMap::from([("System default".to_owned(), 1)]);
+    for output in &outputs {
+        *counts.entry(output.name.clone()).or_insert(0) += 1;
+    }
+    for output in &mut outputs {
+        if counts[&output.name] > 1 {
+            output.name = format!("{} — {}", output.name, output.id.id());
+        }
+    }
+    outputs.sort_by(|left, right| left.name.cmp(&right.name));
+    outputs
 }
 
 fn describe_route(description: &str, backend: &DeviceId, active: &DeviceId) -> String {
