@@ -465,15 +465,19 @@ struct Playback {
 }
 
 impl Playback {
+    fn open_engine(&self, selection: DeviceSelection) -> Result<Engine, Failure> {
+        let mut engine = Engine::open(selection, self.spectrum.clone())?;
+        engine.audio.set_paused(true);
+        engine.audio.set_volume(self.view.volume);
+        engine.audio.set_muted(self.view.muted);
+        engine.audio.set_repeat(self.view.repeat.into());
+        engine.audio.set_replay_gain(self.gain);
+        Ok(engine)
+    }
+
     fn engine(&mut self) -> Result<&mut Engine, Failure> {
         if self.engine.is_none() {
-            let mut engine = Engine::open(DeviceSelection::SystemDefault, self.spectrum.clone())?;
-            engine.audio.set_paused(true);
-            engine.audio.set_volume(self.view.volume);
-            engine.audio.set_muted(self.view.muted);
-            engine.audio.set_repeat(self.view.repeat.into());
-            engine.audio.set_replay_gain(self.gain);
-            self.engine = Some(engine);
+            self.engine = Some(self.open_engine(DeviceSelection::SystemDefault)?);
         }
         Ok(self.engine.as_mut().expect("opened engine"))
     }
@@ -703,13 +707,7 @@ impl Playback {
                         .select(&mut engine.audio, selection)
                         .map_err(output_error)?;
                 } else {
-                    let mut engine = Engine::open(selection)?;
-                    engine.audio.set_paused(true);
-                    engine.audio.set_volume(self.view.volume);
-                    engine.audio.set_muted(self.view.muted);
-                    engine.audio.set_repeat(self.view.repeat.into());
-                    engine.audio.set_replay_gain(self.gain);
-                    self.engine = Some(engine);
+                    self.engine = Some(self.open_engine(selection)?);
                 }
             }
             Favourite(track_id, favourite) => {
