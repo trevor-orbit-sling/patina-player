@@ -92,18 +92,11 @@ pub fn window_button_layout(state: State<'_, ThemeState>) -> String {
     state.button_layout()
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+/// Track-change notifications are off by default (Trevor).
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
     notifications: bool,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            notifications: false,
-        }
-    }
 }
 
 pub struct Settings {
