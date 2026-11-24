@@ -67,14 +67,27 @@ with app(size=(1920, 1200), mock=True) as driver:
                     time.sleep(.3)
                     if not driver.execute_script("return !!document.querySelector('.pp-np')"):
                         raise RuntimeError('Now Playing did not open')
+                    driver.execute_script("document.querySelector('.pp-np__controls [aria-label=Play]')?.click()")
+                    if not driver.execute_script("return !!document.querySelector('.pp-np__spectrum')"):
+                        raise RuntimeError('Now Playing spectrum is not visible')
                     driver.save_screenshot(str(shots / 'tauri-now-playing.png'))
                 elif name == 'close-now-playing':
                     driver.execute_script("document.querySelector('.pp-np [aria-label=\"Back to library\"]')?.click()")
-                    time.sleep(.1)
+                    time.sleep(.2)
+                    if driver.execute_script("return !!document.querySelector('.pp-np')"):
+                        raise RuntimeError('Now Playing did not close')
                 elif name == 'open-jump':
                     driver.execute_script("document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}))")
+                    time.sleep(.05)
+                    if not driver.execute_script("return !!document.querySelector('.pp-jump[open]')"):
+                        raise RuntimeError('Jump did not open')
                 elif name == 'close-jump':
                     driver.execute_script("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); document.querySelector('#pp-jump-dialog')?.close()")
+                    time.sleep(.05)
+                    if driver.execute_script("return !!document.querySelector('.pp-jump[open]')"):
+                        driver.execute_script("document.querySelector('.pp-jump')?.close()")
+                    if driver.execute_script("return !!document.querySelector('.pp-jump[open]')"):
+                        raise RuntimeError('Jump did not close')
                 elif name == 'next-cover':
                     driver.execute_script("document.querySelector('.pp-transport__controls button[aria-label*=Next]')?.click()")
                 elif name == 'quit':
