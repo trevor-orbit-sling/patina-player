@@ -7,8 +7,9 @@ import sys, time
 from ui_common import BINARY, Keys, Log, Mouse, app, chord, errors, give_keyboard_focus, go, js, keys, resize, settle, shot, wait
 from selenium.webdriver.common.by import By
 
-log = Log("ui-states.txt", f"Keyboard walk, states and worst-case data in the release window: {BINARY}")
 only = set(sys.argv[1:])
+# One section per process (and so per headless session) writes its own log: ui-states-<section>.txt.
+log = Log("ui-states" + ("-" + "-".join(sorted(only)) if only else "") + ".txt", f"Keyboard walk, states and worst-case data in the release window: {BINARY}")
 want = lambda name: not only or name in only
 
 PAGES = [("home", "/"), ("albums", "/albums"), ("artists", "/artists"), ("album-artists", "/album-artists"), ("genres", "/genres"), ("playlists", "/playlists"),

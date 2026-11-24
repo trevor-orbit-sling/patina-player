@@ -1,0 +1,31 @@
+Sign-in, browse, Jump and Now Playing in the release window: /home/trevor/Development/worktrees/patina-player-p1-ui/target/release/patina-player
+
+
+1.4 Jump
+PASS  Ctrl+K: open, focus in the input (combobox controlling a listbox), page inert, no animation (none, 0s); empty query lists ['# Actions', '> Shuffle all | Action', '  Switch to dark mode | Action', '  Open Now Playing | Action', '  Hide the queue | Action', '  Play | Action', '  Next track | Action', '  Previous track | Action']
+PASS  “sa”: groups ['Top hit', 'Artists', 'Albums', 'Tracks', 'Playlists', 'Genres', 'Actions'], first row highlighted: > Saskia Albrecht | Artist · 19 albums
+PASS  arrows move the highlight (“Saskia Chen”); Tab goes to the first row of the next group (Albums: “São Paulo, Hidden”), again to Tracks, Shift+Tab back (“São Paulo, Hidden”); focus never leaves the input (pp-jump-input)
+PASS  the highlighted row (“Keiko Hollis, Anouk Yamada & The Tromsø Pale Satellite Assembly”) left the results for “satc”, so the highlight fell back to the first row: > Journey in Satchidananda | Album · Alice Coltrane · 1971
+PASS  Esc closes Jump and focus returns to where it was (“Grid”)
+PASS  Enter opens the highlighted row (“Kind of Blue”): /album “Kind of Blue”
+PASS  Shift+Enter plays now: transport “Teardrop”, queue ['Teardrop']
+PASS  Ctrl+Enter plays next, Alt+Enter adds to the end: queue is ['Teardrop', 'Archangel', 'Roygbiv', 'Xtal']
+PASS  empty query now shows recent jumps, newest first: ['# Recent', '> Archangel | Track · Burial · Untrue', '  Xtal | Track · Aphex Twin · Selected Ambient Works 85–92', '  Roygbiv | Track · Boards of Canada · Music Has the Right to Children', '  Teardrop | Track · Massive Attack · Mezzanine', '  Kind of Blue | Album · Miles Davis · 1959']
+PASS  diacritics: “bjork” finds “Björk”
+PASS  diacritics: “sigur ros” finds “Sigur Rós”
+PASS  CJK: “坂本” finds “坂本龍一”
+PASS  CJK: “千の” finds “千のナイフ”
+PASS  one letter missing: “satchidanada” finds “Journey in Satchidananda”
+PASS  two letters swapped: “mezzanien” finds “Mezzanine”
+PASS  no match: “Nothing matches “zzqq no such thing”Check the spelling, or try an artist name.”; status says “No results”
+
+1.4 Jump: actions
+PASS  “shuf”: ['# Top hit', '> Shuffle all | Action']; Enter runs it: queue of 500
+PASS  “switch to”: “Switch to dark mode” -> the window went from light to dark
+PASS  “settings ser”: “Open settings: Server” -> ['/settings?section=server', 'Server']
+PASS  initials: “os” offers ['  Open settings: Server | Action', '  Open settings: Appearance | Action']
+
+1.4 Jump: first results within 30 ms of a keystroke (100,000 tracks)
+PASS  51 keystrokes, from the input event to the rows being in the DOM: median 5.0 ms, p95 12.0 ms, max 15.0 ms. Budget 30 ms. (The mock scans 100,000 normalised titles per keystroke; the real figure is pp-library's own benchmark.)
+PASS  no uncaught errors: []
+INFO  0 failures

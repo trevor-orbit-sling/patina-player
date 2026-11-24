@@ -120,21 +120,53 @@ class Mouse:
         self.track()
 
     def track(self):
-        js(self.d, "if (!window.__ppPtrOn) { window.__ppPtrOn = 1; window.__ppPtr = null; addEventListener('pointermove', (e) => (window.__ppPtr = [e.clientX, e.clientY]), true); }")
+        js(self.d, "if (!window.__ppPtrOn) { window.__ppPtrOn = 1; window.__ppPtr = null; window.__ppPtrN = 0; addEventListener('pointermove', (e) => { window.__ppPtr = [e.clientX, e.clientY]; window.__ppPtrN++; }, true); }")
 
     def send(self, command):
         self.p.stdin.write(command + "\n"); self.p.stdin.flush(); self.p.stdout.readline()
 
+    def seen(self):
+        return js(self.d, "return window.__ppPtrN")
+
+    def nudge(self):
+        """Wiggle the real pointer; True once the page reports it."""
+        before = self.seen()
+        self.send("move 2 2"); self.send("move -2 -2")
+        for _ in range(12):
+            time.sleep(0.03)
+            if self.seen() > before:
+                time.sleep(0.03); return True
+        return False
+
+    def home(self):
+        """Find the window again from the screen's corner, the way drive.give_keyboard_focus does."""
+        self.send("move -6000 -6000")
+        for _ in range(16):
+            for _ in range(24):
+                self.send("move 80 0")
+                if self.nudge(): return
+            self.send("move -1920 80")
+        raise AssertionError("the page is not seeing the compositor's pointer anywhere on the screen")
+
+    def where(self):
+        """Where the page sees the real pointer. WebDriver's simulated pointer also fires pointermove,
+        so a position is only trusted once a wiggle of ours has been seen. If the pointer has left
+        the window (a headless session gives no other way to tell), find the window again."""
+        if not self.nudge() and not self.nudge():
+            self.home()
+        return js(self.d, "return window.__ppPtr")
+
     def to(self, x, y):
         self.track()
-        for _ in range(12):
-            self.send("move 1 1"); self.send("move -1 -1"); time.sleep(0.04)
-            at = js(self.d, "return window.__ppPtr")
-            if at is None:
-                self.send("move 30 30"); continue
+        for _ in range(40):
+            at = self.where()
             dx, dy = x - at[0], y - at[1]
             if abs(dx) <= 1 and abs(dy) <= 1: return True
-            self.send(f"move {dx} {dy}"); time.sleep(0.04)
+            # Bounded steps, each one checked: a long blind jump is how a pointer gets lost.
+            step = max(abs(dx), abs(dy)) / 160
+            if step > 1: dx, dy = dx / step, dy / step
+            self.send(f"move {dx} {dy}"); time.sleep(0.03)
+        self.d.save_screenshot(str(SHOTS / "pointer-lost.png"))
         raise AssertionError(f"pointer did not reach {x},{y}: {js(self.d, 'return window.__ppPtr')}")
 
     def centre(self, element, dx=0, dy=0):

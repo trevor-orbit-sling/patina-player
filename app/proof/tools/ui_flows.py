@@ -11,8 +11,9 @@ from ui_common import BINARY, Keys, Log, Mouse, app, chord, errors, give_keyboar
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 
-log = Log("ui-flows.txt", f"Sign-in, browse, Jump and Now Playing in the release window: {BINARY}")
 only = set(sys.argv[1:])
+# One section per process (and so per headless session) writes its own log: ui-flows-<section>.txt.
+log = Log("ui-flows" + ("-" + "-".join(sorted(only)) if only else "") + ".txt", f"Sign-in, browse, Jump and Now Playing in the release window: {BINARY}")
 want = lambda name: not only or name in only
 
 css = lambda d, sel: d.find_element(By.CSS_SELECTOR, sel)
@@ -161,7 +162,6 @@ if want("browse"):
         time.sleep(0.3)
         small = js(d, "return [document.querySelector('.pp-page-head .pp-slider').value, getComputedStyle(document.querySelector('.pp-virtual__item')).width, new Set([...document.querySelectorAll('.pp-virtual__item')].map((e) => e.style.left)).size]")
         log.note(int(small[0]) == 112 and small[2] > 3, f"grid size slider to {small[0]} px: tiles now {small[1]} wide in {small[2]} columns"); shot(d, "browse-albums-grid-small.png")
-        css(d, "#sort-albums").click(); time.sleep(0.1)
         js(d, "const s = document.getElementById('sort-albums'); s.value = 'year'; s.dispatchEvent(new Event('change', { bubbles: true }))"); time.sleep(0.4)
         first = js(d, "return document.querySelector('.pp-virtual__item .pp-tile__sub').textContent")
         click(d, ".pp-page-head__tools .pp-icon-btn", 0.4)

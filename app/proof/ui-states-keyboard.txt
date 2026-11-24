@@ -1,0 +1,35 @@
+Keyboard walk, states and worst-case data in the release window: /home/trevor/Development/worktrees/patina-player-p1-ui/target/release/patina-player
+
+
+Keyboard walk: Tab through every page; every stop must show where focus is
+PASS  the window has keyboard focus (WebKit only draws focus rings in a focused window): True
+PASS  home                        92 stops, 0 without visible focus  [ring]
+PASS  albums (grid)               38 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Albums
+PASS  artists (grid)              36 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Artists
+PASS  album-artists (grid)        36 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Album artists
+PASS  genres (grid)               36 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Genres
+PASS  playlists (grid)            36 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Playlists
+PASS  tracks                      35 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Tracks
+PASS  album                       38 stops, 0 without visible focus  [ring, ring on the active item]  list stop: Tracks on Everything You Wanted to S
+PASS  artist                      49 stops, 0 without visible focus  [ring, ring on the active item]  list stop: Tracks by Dmitri Castellano
+PASS  playlist                    35 stops, 0 without visible focus  [ring, ring on the active item]  list stop: Tracks in Ambient for deep work
+PASS  settings-server             35 stops, 0 without visible focus  [ring]
+PASS  settings-appearance         46 stops, 0 without visible focus  [ring]
+PASS  albums (list)               37 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Albums
+PASS  artists (list)              35 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Artists
+PASS  album-artists (list)        35 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Album artists
+PASS  genres (list)               35 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Genres
+PASS  playlists (list)            35 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Playlists
+INFO  689 Tab stops checked on the pages
+
+Keyboard walk: overlays
+PASS  Jump: Tab stays in the input and moves between groups (6 stop: ['ring', 'caret in the only field', 'caret in the only field', 'caret in the only field', 'caret in the only field', 'caret in the only field'])
+PASS  Now Playing: 15 stops, 0 without visible focus, none of them behind it: ['Back to library', 'Queue', 'More actions for Journey in Satchida', 'Close', 'Seek', 'Shuffle', 'Previous', 'Play', 'Next', 'Repeat: whole queue', 'Favourite', 'Lyrics', 'Mute', 'Volume', 'Next upA Case of You Joni Mitchell']
+PASS  Now Playing queue: 8 stops, 0 without visible focus
+PASS  row menu from the keyboard: arrows move a filled highlight over ['Play now ↵', 'Play next', 'Add to queue', 'Go to album', 'Go to artist']; Tab does not leave the menu (True)
+PASS  table headings are one stop; arrows walk them with a ring: now on “Album, not sorted. Menu key for colu”
+PASS  mini-player route: 4 stops ['Seek', 'Previous', 'Play', 'Next'], 0 without visible focus
+PASS  no uncaught errors: []
+PASS  welcome card: 7 stops ['Close', 'https://music.example.net', 'INPUT', 'INPUT', 'Show password', 'Test connection', 'Save and connect'], 0 without visible focus
+PASS  pressing Save three times in a row saves one server (the button is busy and ignores the rest)
+INFO  0 failures
