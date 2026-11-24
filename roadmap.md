@@ -145,6 +145,15 @@ Design guidance:
 
 ---
 
+## Phase 0 results (2026-11-24)
+
+- Colour engine: 525/540 reference schemes exact; 15 documented upstream differences (2025 Expressive dark). 13 ms cover-to-tokens.
+- Gapless audio: FLAC sample-exact across track joins; seek within 0.003 ms.
+- List speed: 100k-row table and 10k-album grid >= 99.67% frames on time at 60 Hz (rule revised: a frame is late if > 1.5x the idle interval; WebKit rounds rAF deltas to whole ms, so p95 < 16.7 ms was unmeasurable).
+- Refresh rate: WebKitGTK 2.54 defaults pages to 60 Hz. Disabling the WebKit feature `PreferPageRenderingUpdatesNear60FPS` gives 180 Hz on Trevor's display, but the `webkit2gtk` Rust crate has no safe binding for `Settings::set_feature_enabled`. Follow-up: add that binding upstream (gtk-rs gir) rather than use unsafe in our code.
+- Packaging: AppImage (111 MiB, bundles WebKitGTK), deb and rpm build and install; Navidrome dev server seeded with 100,006 tracks.
+- Design: DESIGN.md + master.html (Fable 5.2, ui-craft), proven in Chromium; WebKitGTK proof due in Phase 1.
+
 ## Phase 1: v0.1 Daily driver
 
 ### 1.1 Server connection
