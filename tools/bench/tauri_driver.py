@@ -10,6 +10,7 @@ from pathlib import Path
 
 from selenium import webdriver
 from selenium.webdriver.common.options import ArgOptions
+from selenium.webdriver.support.ui import WebDriverWait
 
 root = Path(__file__).resolve().parents[2]
 binary = Path(os.environ.get('PP_BINARY', root / 'target/release/patina-player')).resolve()
@@ -39,7 +40,8 @@ try:
     options.set_capability('tauri:options', {'application': str(binary)})
     driver = webdriver.Remote(command_executor=f'http://127.0.0.1:{port}', options=options)
     driver.set_script_timeout(30)
-    driver.get('http://tauri.localhost/?mock=demo')
+    WebDriverWait(driver, 20).until(lambda d: d.execute_script(
+        "return innerWidth > 0 && !!document.querySelector('.pp-transport, .pp-welcome')"))
     driver.execute_script("sessionStorage.setItem('pp-proof','1'); location.href='/?mock=demo'")
     time.sleep(3)
     shots = root / 'tools' / 'bench' / 'screenshots'
