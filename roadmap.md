@@ -590,6 +590,7 @@ Design guidance:
 2. **Platforms:** Linux only.
 3. **Real server writes:** off until Trevor enables them per server. Development uses the local Navidrome container.
 4. **Design:** DESIGN.md + master.html approved by Trevor (2026-11-24). Integrated, themed title bar.
+6. **Omarchy:** supported release target with an "Omarchy theme" colour source (Trevor, 2026-11-24). Trevor will get an Omarchy machine for the final hands-on check.
 5. **Fresh-install colours:** follow the playing cover by default (now playing colour source = Material); verdigris seed when nothing is playing.
 
 ## Open Decisions
