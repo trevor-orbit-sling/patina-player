@@ -8,15 +8,18 @@
 #     portal, gvfs and other FUSE services cannot start. GTK is told not to use portals or gvfs.
 #   - Before and after the run it prints the FUSE mounts and fails if any sits under the runtime
 #     dir (after unmounting it), instead of carrying on.
-#   - DISPLAY is unset and GDK is pinned to Wayland, so nothing can fall back to the live session.
+#   - DISPLAY is unset and GDK is pinned to the private Wayland socket.
+#   - Data, config, cache and state are private before any process (including a keyring) starts.
 #
 # Set PP_HEADLESS_AUDIO=1 to borrow only the host PipeWire socket and create a private proof sink.
 # The command must select PP_PROOF_SINK explicitly. The host's default device is left alone.
 # Usage: app/proof/tools/headless.sh <command...>
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-run_dir="$(mktemp -d /tmp/pp-headless-XXXXXX)"
-chmod 700 "$run_dir"
+run_dir="$(mktemp -d /tmp/pp-headless-XXXXXX)" || exit 90
+chmod 700 "$run_dir" || exit 90
+mkdir -p "$run_dir"/xdg/{data,config,cache,state} || exit 90
+dev_music="${PP_DEV_MUSIC_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/patina-player-dev/music}"
 export PP_HEADLESS_SIZE="${PP_HEADLESS_SIZE:-1920x1200}"
 
 check_mounts() {
@@ -58,8 +61,13 @@ if [[ ${PP_HEADLESS_AUDIO:-0} == 1 ]]; then
     sink_name="$sink" sink_properties="node.description=$sink priority.session=1")" || exit 92
   echo "[headless] created proof sink $sink (module $audio_module); host default: $default_sink"
 fi
-env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u PIPEWIRE_RUNTIME_DIR -u PIPEWIRE_REMOTE -u PULSE_SERVER -u PP_PROOF_SINK \
-  "${audio_env[@]}" XDG_RUNTIME_DIR="$run_dir" GDK_BACKEND=wayland PP_HEADLESS=1 \
+env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DBUS_SESSION_BUS_ADDRESS -u DBUS_SESSION_BUS_PID \
+  -u DBUS_SESSION_BUS_WINDOWID -u XAUTHORITY -u SESSION_MANAGER -u XDG_ACTIVATION_TOKEN -u DESKTOP_STARTUP_ID \
+  -u PIPEWIRE_RUNTIME_DIR -u PIPEWIRE_REMOTE -u PULSE_SERVER -u PP_PROOF_SINK -u PATINA_LOG_THEME \
+  "${audio_env[@]}" XDG_RUNTIME_DIR="$run_dir" XDG_DATA_HOME="$run_dir/xdg/data" \
+  XDG_CONFIG_HOME="$run_dir/xdg/config" XDG_CACHE_HOME="$run_dir/xdg/cache" XDG_STATE_HOME="$run_dir/xdg/state" \
+  XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share PATINA_CONFIG_DIR="$run_dir/xdg/config/patina-player" \
+  PP_DEV_MUSIC_DIR="$dev_music" GDK_BACKEND=wayland PP_HEADLESS=1 UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}" \
   GTK_USE_PORTAL=0 GIO_USE_VFS=local NO_AT_BRIDGE=1 GSETTINGS_BACKEND=memory OO7_PAM_SOCKET="$run_dir/oo7-pam.sock" \
   dbus-run-session --config-file="$here/headless-dbus.conf" -- bash -c '
     mutter --headless --wayland --no-x11 --virtual-monitor "$PP_HEADLESS_SIZE" --wayland-display pp-proof >"$XDG_RUNTIME_DIR/mutter.log" 2>&1 &

@@ -1,10 +1,11 @@
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use pp_audio::{DeviceId, DeviceOutput, DeviceSelection, LocalFile, Player, PlayerEvent};
+use pp_audio::{DeviceId, DeviceOutput, DeviceSelection, LocalFile, Player, PlayerEvent, Spectrum};
 
 use super::{CHANNELS, WAV_SCALE, ffmpeg, sweep, wait_for_buffer, write_wav};
 
@@ -143,7 +144,7 @@ impl Drop for Capture {
 fn drive_until(
     player: &mut Player,
     device: &mut DeviceOutput,
-    done: impl Fn(&Player, &DeviceOutput) -> bool,
+    mut done: impl FnMut(&Player, &DeviceOutput) -> bool,
 ) {
     let deadline = Instant::now() + DEADLINE;
     while !done(player, device) {
@@ -171,6 +172,85 @@ fn proof_path(fixture_dir: &Path, name: &str) -> PathBuf {
         .map_or_else(|| fixture_dir.to_owned(), PathBuf::from);
     fs::create_dir_all(&dir).unwrap();
     dir.join(name)
+}
+
+#[test]
+#[ignore = "requires crates/pp-audio/tests/with-pipewire.sh"]
+fn spectrum_reads_pre_volume_pcm_and_follows_device_switch() {
+    isolated();
+    let first = Sink::new("patina_spectrum_first");
+    let second = Sink::new("patina_spectrum_second");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tone.wav");
+    let tone: Vec<_> = (0..RATE as usize * 3)
+        .flat_map(|i| {
+            let phase = std::f32::consts::TAU * (i % 48) as f32 / 48.0;
+            [(0.4 * WAV_SCALE * phase.sin()) as i32; CHANNELS]
+        })
+        .collect();
+    write_wav(&path, RATE, &tone);
+    let spectrum = Spectrum::default();
+    let (mut player, mut device) = DeviceOutput::open_with_spectrum(
+        8192,
+        DeviceSelection::Device(first.device()),
+        spectrum.clone(),
+    )
+    .unwrap();
+    player.enqueue(LocalFile::new(path));
+    player.set_volume(0.0);
+    wait_for_buffer(&mut player, 8192);
+    spectrum.set_playing(true);
+    device.play().unwrap();
+    drive_until(&mut player, &mut device, |player, _| {
+        player.position().is_some_and(|pos| pos.frame >= 2048)
+    });
+    assert_eq!(spectrum.analyzed_windows(), 0);
+
+    let (tx, rx) = mpsc::channel();
+    let id = spectrum
+        .subscribe(64, move |frame| tx.send(frame).is_ok())
+        .unwrap();
+    let observe = |player: &mut Player, device: &mut DeviceOutput| {
+        let mut observed = None;
+        drive_until(player, device, |_, _| {
+            rx.try_iter().any(|frame| {
+                if frame.bands[35] > 180 {
+                    observed = Some(frame);
+                    true
+                } else {
+                    false
+                }
+            })
+        });
+        let frame = observed.unwrap();
+        assert_eq!(frame.bands.iter().copied().max(), Some(frame.bands[35]));
+        frame
+    };
+    let before = observe(&mut player, &mut device);
+    device
+        .select(&mut player, DeviceSelection::Device(second.device()))
+        .unwrap();
+    let windows = spectrum.analyzed_windows();
+    drive_until(&mut player, &mut device, |_, _| {
+        spectrum.analyzed_windows() >= windows + 4
+    });
+    rx.try_iter().for_each(drop);
+    let after = observe(&mut player, &mut device);
+    assert!(after.sequence > before.sequence);
+    assert!(after.audible_at_ms > before.audible_at_ms);
+    spectrum.unsubscribe(id);
+    let windows = spectrum.analyzed_windows();
+    let position = player.position().unwrap().frame;
+    drive_until(&mut player, &mut device, |player, _| {
+        player
+            .position()
+            .is_some_and(|pos| pos.frame >= position + 4096)
+    });
+    assert_eq!(spectrum.analyzed_windows(), windows);
+    println!(
+        "Private PipeWire: 1 kHz at zero volume, band 35 level {}, {} analyzed windows, no FFTs after unsubscribe",
+        after.bands[35], windows
+    );
 }
 
 #[test]

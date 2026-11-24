@@ -525,6 +525,8 @@ function boot() {
   $('[data-onboarding]').innerHTML = onboardingCards();
   $('[data-general-settings]').innerHTML = settingsRows();
   $('[data-servers]').innerHTML = serverRows();
+  $('[data-server-block]').innerHTML = serverBlock();
+  $('[data-diagnostics]').innerHTML = diagnosticsPage();
   $$('[data-gallery]').forEach((el) => (el.innerHTML = gallery()));
   $$('[data-swatch-table]').forEach((el) => (el.innerHTML = S.roles.map((r) => `<div class="mp-role"><span class="mp-role__chip" style="background:var(--md-sys-color-${r})"></span><code>--md-sys-color-${r}</code></div>`).join('')));
   syncNowPlaying(); setPlaying(false); applyTheme();

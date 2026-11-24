@@ -1,0 +1,7 @@
+Progress bar style (plan section 6). Real window, private headless session, local Navidrome 0.64.2, debug build.
+Command: PP_HEADLESS_AUDIO=1 app/proof/tools/headless.sh uv run --with selenium --with pillow --with numpy python app/proof/tools/ui_now_playing.py progress
+Proof profile: /tmp/pp-np-proof-9oyvap8t
+
+First run (before the waveform cache had its own switch) FAILED as it should: a .waveform file was still written with both on Bar.
+PASS both Bar: track played 3 s with no waveform and no waveform file; plain slider seeked 3.71 -> 0 -> 5.00 s by keyboard; Now Playing switched to Waveform live: 1495 buckets for the same queue row in 0.19 s, transport still a bar
+Screenshots (git-ignored): app/proof/ui/progress-settings-bar.png, progress-transport-bar.png, progress-np-bar.png, progress-np-waveform-transport-bar.png

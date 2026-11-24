@@ -92,18 +92,11 @@ pub fn window_button_layout(state: State<'_, ThemeState>) -> String {
     state.button_layout()
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+/// Track-change notifications are off by default (Trevor).
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
     notifications: bool,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            notifications: true,
-        }
-    }
 }
 
 pub struct Settings {
@@ -440,8 +433,8 @@ pub fn observe(
             if dirty && let Some(desktop) = &desktop {
                 let media = mpris(&snapshot, cover_path.clone());
                 let position = media.position;
-                let seeked = snapshot.seek_revision != previous_seek;
-                previous_seek = snapshot.seek_revision;
+                let seeked = snapshot.state.seek_revision != previous_seek;
+                previous_seek = snapshot.state.seek_revision;
                 let row = snapshot
                     .state
                     .current

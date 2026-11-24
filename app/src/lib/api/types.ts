@@ -37,6 +37,7 @@ export interface DesktopApi {
 }
 
 export interface PlaybackPosition {
+  seekRevision: number;
   queueId: Id | null;
   positionSecs: number;
 }
@@ -152,6 +153,17 @@ export interface PlayerState {
   repeat: RepeatMode;
   /** Changes whenever the queue's contents or order change, so the UI knows to re-read it. */
   queueRevision: number;
+  revision: number;
+  seekRevision: number;
+  stream: AudioStreamInfo | null;
+  seekPending: boolean;
+}
+
+export interface AudioStreamInfo {
+  codec: string;
+  sampleRate: number;
+  bitDepth: number | null;
+  bitrateKbps: number | null;
 }
 
 export interface SearchResults {
@@ -242,7 +254,7 @@ export interface PlayerApi {
   pause(): Promise<void>;
   next(): Promise<void>;
   previous(): Promise<void>;
-  seek(positionSecs: number): Promise<void>;
+  seek(positionSecs: number, queueId: Id): Promise<PlayerState>;
   setVolume(volume: number): Promise<void>;
   setMuted(muted: boolean): Promise<void>;
   setShuffle(shuffle: boolean): Promise<void>;
@@ -271,17 +283,61 @@ export interface PlayerApi {
   moveQueueItem(queueId: Id, beforeQueueId: Id | null): Promise<void>;
   /** Removing the playing row moves on to the next one. */
   removeQueueItem(queueId: Id): Promise<void>;
+  /** Current stream's waveform when its audio has been analysed. */
+  waveform(queueId: Id): Promise<Waveform | null>;
+  subscribeWaveform(listener: (update: WaveformUpdate) => void): () => void;
+  lyrics(queueId: Id): Promise<TrackLyrics | null>;
+  adjustLyrics(queueId: Id, deltaMs: number): Promise<number>;
+  applyQuality(queueId: Id): Promise<PlayerState>;
   /**
-   * The shape drawn in the seek bar. Until pp-audio analyses real audio (v0.2) every answer has
-   * `placeholder: true`: a stand-in that is stable per track and not a picture of the sound.
+   * Which formats the server really converts to, found by asking it for a few bytes of each.
+   * Checked once per server and remembered; `refresh` asks again. `null` for a server that is not
+   * the one in use.
    */
-  waveform(trackId: Id): Promise<Waveform>;
+  streamFormats(serverId: Id, refresh?: boolean): Promise<FormatOffers | null>;
+  /** The file on the server as its tags describe it, or `null` when the track has left the library. */
+  trackSource(trackId: Id): Promise<TrackSource | null>;
+}
+
+export interface FormatOffer {
+  format: 'opus' | 'mp3' | 'aac';
+  available: boolean;
+  /** Why not, in plain words. `null` when available. */
+  reason: string | null;
+}
+
+export interface FormatOffers {
+  formats: FormatOffer[];
+  /** The file type the check was made with, for example "flac". */
+  checkedWith: string | null;
+}
+
+export interface TrackSource {
+  suffix: string | null;
+  bitDepth: number | null;
+  /** Hz. */
+  sampleRate: number | null;
+  bitRateKbps: number | null;
+  channels: number | null;
+  lossless: boolean;
+}
+
+export interface TrackLyrics {
+  lines: { start?: number; value: string }[];
+  synced: boolean;
+  offsetMs: number;
+  adjustmentMs: number;
+  source: 'structured' | 'legacy' | 'embedded';
+}
+
+export interface WaveformUpdate {
+  queueId: Id;
+  waveform: Waveform | null;
 }
 
 export interface Waveform {
   /** Peak per slice, 0 to 1, evenly spaced over the track. The UI resamples to its own width. */
   peaks: number[];
-  placeholder: boolean;
 }
 
 /* ---------- Server connection (roadmap 1.1) ---------- */
@@ -355,6 +411,8 @@ export interface ServerApi {
   save(draft: ServerDraft): Promise<SaveResult>;
   remove(serverId: Id): Promise<void>;
   setActive(serverId: Id): Promise<void>;
+  /** Rename a saved server. An empty name puts its host name back (music.example.net). Nothing is sent to the server. */
+  rename(serverId: Id, name: string): Promise<ServerAccount>;
 
   /* Added for onboarding and Settings > Server. */
   /** Start syncing the active server's library. Returns at once; progress arrives through `subscribeSync`. */
@@ -411,7 +469,132 @@ export interface Api {
   settings: SettingsApi;
   /** Added for Settings > General and Playback. */
   prefs: PrefsApi;
+  /** Added for Settings > About & diagnostics and the developer overlay. */
+  diagnostics: DiagnosticsApi;
+  /** Added for the artist and album info popovers (plan section 7). */
+  info: InfoApi;
+  /** Added for the live spectrum in Now Playing (plan section 4). */
+  spectrum: SpectrumApi;
 }
+
+/* ---------- Live spectrum (plan section 4) ---------- */
+
+export interface SpectrumFrame {
+  sequence: number;
+  audibleAtMs: number;
+  /** Low to high, 0 to 255: -60 dBFS to 0 dBFS. Tapped after ReplayGain and EQ, before the volume. */
+  bands: number[];
+}
+
+export interface SpectrumSubscription {
+  ready: Promise<unknown>;
+  /** Stop the frames. Safe to call twice. */
+  close(): Promise<void>;
+}
+
+export interface SpectrumApi {
+  /**
+   * Frames of what is being heard, about 60 a second, while the subscription is open. `bands` is
+   * 48 to 64. A new subscription replaces the last one. Keep it open through a pause: the bars
+   * fall to the floor, then the frames stop.
+   */
+  subscribe(bands: number, onFrame: (frame: SpectrumFrame) => void): SpectrumSubscription;
+}
+
+/* ---------- Artist and album info (plan section 7) ---------- */
+
+export interface InfoLink { label: string; url: string }
+export interface SimilarArtist {
+  /** `null` when the artist is not in this library. */
+  id: Id | null;
+  name: string;
+}
+
+/** What is known about an artist or an album: local facts at once, the server's text when it arrives. */
+export interface EntityInfo {
+  id: Id;
+  name: string;
+  albumCount: number;
+  trackCount: number;
+  year: number | null;
+  firstYear: number | null;
+  lastYear: number | null;
+  durationSecs: number;
+  formats: string[];
+  coverId: Id | null;
+  /** Biography or album notes, as plain paragraphs. Empty when the server has none. */
+  paragraphs: string[];
+  links: InfoLink[];
+  musicBrainzId: string | null;
+  /** An image URL under the app's own cover scheme, or `null`. */
+  imageUrl: string | null;
+  similarArtists: SimilarArtist[];
+  /** The server's text is still being fetched: an `info-updated` event follows. */
+  loading: boolean;
+  stale: boolean;
+}
+
+export interface InfoEvent {
+  kind: 'artist' | 'album';
+  id: Id;
+  serverId: Id;
+  error: { code: string; message: string; fingerprint: string | null } | null;
+}
+
+export interface InfoApi {
+  artist(artistId: Id): Promise<EntityInfo>;
+  album(albumId: Id): Promise<EntityInfo>;
+  /** Tracks from this library, most played on the server's source first. Empty when the server has none. */
+  topSongs(artistId: Id, count: number): Promise<Track[]>;
+  similarSongs(trackId: Id, count: number): Promise<Track[]>;
+  /** Opens a link in the system browser. The backend only allows last.fm, musicbrainz.org, wikipedia.org and discogs.com. */
+  openExternal(url: string): Promise<void>;
+  /** Fires when the server's text for an artist or album has arrived, or failed. */
+  subscribe(listener: (event: InfoEvent) => void): () => void;
+}
+
+/* ---------- Diagnostics (Settings > About & diagnostics, the developer overlay) ---------- */
+
+/**
+ * What the app knows about itself, for a bug report. The backend fills in what it can: every group
+ * is optional and the UI says "Not reported" for the rest. Nothing in here is a credential: no
+ * password, token, salt or API key, and no server address.
+ */
+export interface DiagnosticsSnapshot {
+  app?: { version?: string | null; commit?: string | null; debugBuild?: boolean };
+  runtime?: { webkitGtk?: string | null; gtk?: string | null };
+  server?: {
+    name?: string | null; serverType?: string | null; serverVersion?: string | null; apiVersion?: string | null;
+    openSubsonic?: boolean; extensions?: { name: string; versions: number[] }[];
+  } | null;
+  /** The last sync. `error` is the real error text, not a summary. `finishedAt` is ISO 8601. */
+  sync?: {
+    status?: 'idle' | 'running' | 'complete' | 'error'; finishedAt?: string | null; error?: string | null;
+    /** What that sync fetched and how long it took, when the backend recorded it. */
+    albums?: number | null; tracks?: number | null; durationMs?: number | null;
+  } | null;
+  cache?: Partial<CacheUsage> | null;
+  /** The app's own process and its WebKit processes. PSS shares shared pages out fairly, so the total is honest. */
+  memory?: { totalPssBytes?: number; processes?: { pid: number; name: string; pssBytes: number; rssBytes?: number | null }[] } | null;
+  audio?: {
+    output?: string | null;
+    /** `null` while nothing is playing. */
+    stream?: { codec?: string | null; sampleRate?: number | null; bitDepth?: number | null; channels?: number | null; bitRateKbps?: number | null } | null;
+  } | null;
+  logDir?: string | null;
+}
+
+export interface DiagnosticsApi {
+  snapshot(): Promise<DiagnosticsSnapshot>;
+  /** The newest `lines` lines of the log, oldest first, already redacted by the backend. */
+  logTail(lines: number): Promise<string[]>;
+  openLogFolder(): Promise<void>;
+  /** Write a zip of the logs and the redacted diagnostics to `path`. */
+  exportBundle(path: string): Promise<void>;
+  /** Where "Export a debug bundle" offers to save: the Downloads folder, with a dated file name. */
+  defaultBundlePath(): Promise<string>;
+}
+
 
 /* ---------- App preferences (Settings > General, Settings > Playback) ---------- */
 
@@ -440,7 +623,13 @@ export interface AppPrefs {
   gainPreventClipping: boolean;
   /** By server id. */
   transcode: Record<Id, Transcode>;
+  /** The transport bar's progress bar, and the mini-player's. With both set to `bar` no track is analysed. */
+  progressTransport: ProgressStyle;
+  progressNowPlaying: ProgressStyle;
 }
+
+/** A progress bar drawn as the track's waveform, or plainly. The same slider either way. */
+export type ProgressStyle = 'waveform' | 'bar';
 
 export interface CacheUsage {
   coverFiles: number;

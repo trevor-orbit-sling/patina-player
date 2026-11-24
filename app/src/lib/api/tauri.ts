@@ -1,9 +1,10 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '$lib/debug/ipc';
+import { Channel } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { createSubscriber } from 'svelte/reactivity';
 import type {
-  Album, Api, Artist, BackendFailure, DesktopApi, Genre, Id, LibraryApi, PageRequest, PlaybackPosition,
-  PlayerApi, PlayerState, Playlist, SearchResults, ServerWrites, SyncStatus, Track, TrackSort,
+  Album, Api, Artist, BackendFailure, DesktopApi, DiagnosticsSnapshot, Genre, Id, LibraryApi, PageRequest, PlaybackPosition,
+  PlayerApi, PlayerState, Playlist, SearchResults, ServerWrites, SpectrumFrame, SyncStatus, Track, TrackSort,
 } from './types';
 
 type ConnectionErrorKind =
@@ -73,7 +74,6 @@ export interface TauriApi extends Api {
     removeQueueItem(queueId: Id): Promise<void>;
     playList(request: PageRequest<TrackSort>, startIndex: number): Promise<void>;
     shuffleAll(): Promise<void>;
-    waveform(trackId: Id): Promise<{ peaks: number[]; placeholder: boolean }>;
     outputDevices(): Promise<{ id: Id | null; name: string }[]>;
     setOutputDevice(deviceId: Id | null): Promise<void>;
     subscribePosition(listener: (position: PlaybackPosition) => void): () => void;
@@ -86,6 +86,7 @@ export interface TauriApi extends Api {
     save(draft: ServerDraft): Promise<SaveResult>;
     remove(id: Id): Promise<void>;
     setActive(id: Id): Promise<void>;
+    rename(id: Id, name: string): Promise<ServerAccount>;
     sync(): Promise<void>;
     syncStatus(): Promise<SyncStatus>;
     subscribeSync(listener: (status: SyncStatus) => void): () => void;
@@ -116,9 +117,18 @@ export function mockCoverUrl(id: Id): string {
   return `${coverOrigin}/mock/${encodeURIComponent(id)}`;
 }
 
-function coverUrl(id: Id): string {
+/** Sizes the cover scheme serves (app/src-tauri/src/covers.rs). */
+const COVER_SIZES = [96, 160, 320, 640, 1024] as const;
+
+/** Smallest served size covering the requested edge (callers pass device pixels). */
+function coverSize(sizePx?: number): number {
+  if (!sizePx) return 320;
+  return COVER_SIZES.find((size) => size >= sizePx) ?? 1024;
+}
+
+function coverUrl(id: Id, sizePx?: number): string {
   const encoded = Array.from(new TextEncoder().encode(id), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return `${coverOrigin}/art/320/${encoded}`;
+  return `${coverOrigin}/art/${coverSize(sizePx)}/${encoded}`;
 }
 
 function connectionError(value: unknown): ConnectionError {
@@ -149,6 +159,46 @@ async function save(draft: ServerDraft): Promise<SaveResult> {
   } catch (error) {
     return { ok: false, error: connectionError(error) };
   }
+}
+
+/** `diagnostics_snapshot` as the backend sends it (app/src-tauri/src/diagnostics.rs). */
+interface BackendDiagnostics {
+  appVersion?: string; gitCommit?: string | null; webkitGtkVersion?: string | null; gtkVersion?: string | null; debugBuild?: boolean;
+  lastSync?: { at?: number; ok?: boolean; error?: string | null; albums?: number; tracks?: number; durationMs?: number } | null;
+  memory?: { process?: string; pid: number; pssBytes?: number | null; rssBytes?: number | null }[] | null;
+  audio?: { output?: string | null; streamFormat?: { codec?: string | null; sampleRate?: number | null; channels?: number | null; bitDepth?: number | null; bitrateKbps?: number | null } | null } | null;
+}
+
+/**
+ * Into the shape the UI reads. The backend's `server` and `cache` groups are left out on purpose:
+ * the window already has both in more detail (the server's name and API version, covers and audio
+ * apart), and Settings > About falls back to those.
+ */
+function diagnosticsFromBackend(raw: BackendDiagnostics): DiagnosticsSnapshot {
+  // The kernel cuts a process name to 15 characters ("WebKitWebProces"): give the known ones their whole name back.
+  const whole = (name: string) => ['WebKitWebProcess', 'WebKitNetworkProcess', 'WebKitGPUProcess'].find((known) => name.length === 15 && known.startsWith(name)) ?? name;
+  const processes = (raw.memory ?? []).map((p) => ({ pid: p.pid, name: p.process ? whole(p.process) : `process ${p.pid}`, pssBytes: p.pssBytes ?? 0, rssBytes: p.rssBytes ?? null }));
+  const last = raw.lastSync;
+  const stream = raw.audio?.streamFormat;
+  return {
+    app: { version: raw.appVersion ?? null, commit: raw.gitCommit ?? null, debugBuild: raw.debugBuild ?? import.meta.env.DEV },
+    runtime: { webkitGtk: raw.webkitGtkVersion ?? null, gtk: raw.gtkVersion ?? null },
+    sync: last ? {
+      status: last.ok ? 'complete' : 'error', finishedAt: last.at ? new Date(last.at * 1000).toISOString() : null, error: last.error ?? null,
+      albums: last.albums ?? null, tracks: last.tracks ?? null, durationMs: last.durationMs ?? null,
+    } : undefined,
+    memory: processes.length ? { processes, totalPssBytes: processes.reduce((sum, p) => sum + p.pssBytes, 0) } : null,
+    audio: raw.audio ? {
+      output: raw.audio.output ?? null,
+      stream: stream ? { codec: stream.codec ?? null, sampleRate: stream.sampleRate ?? null, bitDepth: stream.bitDepth ?? null, channels: stream.channels ?? null, bitRateKbps: stream.bitrateKbps ?? null } : null,
+    } : null,
+  };
+}
+
+/** patina-player-debug-20261124-1912.zip: sorts by date, and two exports a minute apart do not collide. */
+export function bundleName(now = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `patina-player-debug-${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.zip`;
 }
 
 export function createTauriApi(): TauriApi {
@@ -192,7 +242,7 @@ export function createTauriApi(): TauriApi {
       pause: () => invoke('player_pause'),
       next: () => invoke('player_next'),
       previous: () => invoke('player_previous'),
-      seek: (positionSecs) => invoke('player_seek', { positionSecs }),
+      seek: (positionSecs, queueId) => invoke('player_seek', { positionSecs, queueId }),
       setVolume: (volume) => invoke('player_set_volume', { volume }),
       setMuted: (muted) => invoke('player_set_muted', { muted }),
       setShuffle: (shuffle) => invoke('player_set_shuffle', { shuffle }),
@@ -208,7 +258,13 @@ export function createTauriApi(): TauriApi {
       albumTrackIds: (albumId) => invoke('player_album_track_ids', { albumId }),
       playList: (request: PageRequest<TrackSort>, startIndex: number) => invoke('player_play_list', { request, startIndex }),
       shuffleAll: () => invoke('player_shuffle_all'),
-      waveform: (trackId) => invoke('player_waveform', { trackId }),
+      waveform: (queueId) => invoke('player_waveform', { queueId }),
+      subscribeWaveform: (listener) => subscribe('player:waveform', listener),
+      lyrics: (queueId) => invoke('player_lyrics', { queueId }),
+      adjustLyrics: (queueId, deltaMs) => invoke('player_adjust_lyrics', { queueId, deltaMs }),
+      applyQuality: (queueId) => invoke('player_apply_quality', { queueId }),
+      streamFormats: (serverId, refresh = false) => invoke('quality_formats', { serverId, refresh }),
+      trackSource: (trackId) => invoke('quality_source', { trackId }),
       outputDevices: () => invoke('player_output_devices'),
       setOutputDevice: (deviceId) => invoke('player_set_output_device', { deviceId }),
     },
@@ -222,6 +278,7 @@ export function createTauriApi(): TauriApi {
       save,
       remove: (id) => invoke('server_remove', { id }),
       setActive: (id) => invoke('server_set_active', { id }),
+      rename: (id, name) => invoke('server_rename', { id, name }),
       sync: () => invoke('library_sync'),
       syncStatus: () => invoke('library_sync_status'),
       subscribeSync: (listener) => subscribe<SyncStatus>('library:sync', listener),
@@ -242,6 +299,41 @@ export function createTauriApi(): TauriApi {
       outputDevices: () => invoke('player_output_devices'),
       setOutputDevice: (deviceId) => invoke('player_set_output_device', { deviceId }),
       restoreQueue: (trackIds, index, positionSecs) => invoke('player_restore', { trackIds, index, positionSecs }),
+    },
+    diagnostics: {
+      snapshot: async () => diagnosticsFromBackend(await invoke<BackendDiagnostics>('diagnostics_snapshot')),
+      logTail: (lines) => invoke<string[]>('log_tail', { lines }),
+      openLogFolder: () => invoke('log_open_folder'),
+      exportBundle: (path) => invoke('debug_bundle_export', { path }),
+      defaultBundlePath: async () => {
+        const { downloadDir, homeDir, join } = await import('@tauri-apps/api/path');
+        // Not every session has a Downloads folder set (a bare window manager, a test session): home is next best.
+        return join(await downloadDir().catch(() => homeDir()), bundleName());
+      },
+    },
+    spectrum: {
+      subscribe(bands, onFrame) {
+        let closed = false;
+        const stream = new Channel<SpectrumFrame>((frame) => { if (!closed) onFrame(frame); });
+        const ready = invoke<number>('spectrum_subscribe', { bands, stream });
+        return {
+          ready,
+          async close() {
+            if (closed) return;
+            closed = true;
+            const subscriptionId = await ready.catch(() => null);
+            if (subscriptionId !== null) await invoke<void>('spectrum_unsubscribe', { subscriptionId }).catch(() => {});
+          },
+        };
+      },
+    },
+    info: {
+      artist: (artistId) => invoke('artist_info', { artistId }),
+      album: (albumId) => invoke('album_info', { albumId }),
+      topSongs: (artistId, count) => invoke('artist_top_songs', { artistId, count }),
+      similarSongs: (trackId, count) => invoke('similar_songs', { trackId, count }),
+      openExternal: (url) => invoke('open_external', { url }),
+      subscribe: (listener) => subscribe('info-updated', listener),
     },
     desktop: {
       preferences: () => invoke('desktop_preferences'),

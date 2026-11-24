@@ -1,6 +1,9 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::thread::{self, JoinHandle};
 
 use crate::WaveformCache;
 
@@ -23,6 +26,11 @@ pub trait Source: Send + Sync {
         Err(io::ErrorKind::Unsupported.into())
     }
 
+    /// Start speculative caching. Keep the handle while this source is wanted.
+    fn start_download(&self) -> io::Result<Option<Download>> {
+        Ok(None)
+    }
+
     /// Default waveform destination and stable media key for this source.
     fn waveform_target(&self) -> Option<(&WaveformCache, &str)> {
         None
@@ -31,6 +39,33 @@ pub trait Source: Send + Sync {
     /// Schedule open and decoding on background workers for slow sources.
     fn background_io(&self) -> bool {
         false
+    }
+}
+
+/// A speculative transfer. Dropping the handle cancels it without waiting for I/O.
+pub struct Download {
+    cancelled: Arc<AtomicBool>,
+    worker: JoinHandle<()>,
+}
+
+impl Download {
+    pub(crate) fn spawn(work: impl FnOnce(&AtomicBool) + Send + 'static) -> io::Result<Self> {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let signal = Arc::clone(&cancelled);
+        let worker = thread::Builder::new()
+            .name("pp-audio-download".into())
+            .spawn(move || work(&signal))?;
+        Ok(Self { cancelled, worker })
+    }
+
+    pub(crate) fn is_finished(&self) -> bool {
+        self.worker.is_finished()
+    }
+}
+
+impl Drop for Download {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Relaxed);
     }
 }
 

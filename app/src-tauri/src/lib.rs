@@ -1,10 +1,16 @@
 mod covers;
 mod desktop;
+mod diagnostics;
+mod info;
 mod library;
+mod logging;
+mod lyrics;
 mod player;
 mod prefs;
+mod quality;
 mod server;
 mod settings;
+mod spectrum;
 mod spike_list;
 mod theme;
 
@@ -35,6 +41,7 @@ fn frontend_ready(app: tauri::AppHandle, mode: tauri::State<'_, MockMode>, mock:
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    logging::init();
     let intent = desktop::startup_command();
     if pp_desktop::forward(intent.0).is_ok() {
         return;
@@ -51,7 +58,7 @@ pub fn run() {
     security.dev_csp.clone_from(&security.csp);
 
     tauri::Builder::default()
-        .register_asynchronous_uri_scheme_protocol(covers::SCHEME, covers::protocol)
+        .register_asynchronous_uri_scheme_protocol(covers::SCHEME, info::protocol)
         .on_window_event(desktop::window_event)
         .setup(move |app| {
             // A scratch profile keeps desktop proofs away from the operator's application files.
@@ -67,10 +74,13 @@ pub fn run() {
             app.manage(accounts);
             app.manage(mirror);
             app.manage(covers::Cache::new(&cache));
+            app.manage(info::InfoCache::new(&cache));
             let prefs = prefs::Prefs::load(&dir);
             app.manage(player::AudioCache::new(cache, prefs.get().audio_cache_mb));
             app.manage(prefs);
             app.manage(MockMode::default());
+            app.manage(quality::Probes::default());
+            app.manage(pp_audio::Spectrum::default());
             app.manage(theme::ThemeState::load(
                 Some(&dir),
                 desktop::DesktopHints::default(),
@@ -83,6 +93,15 @@ pub fn run() {
             }
             if let Some(window) = app.get_webview_window("main") {
                 app.state::<desktop::Settings>().restore(&window);
+                use webkit2gtk::{SettingsExt, WebViewExt};
+                let _ = window.with_webview(|webview| {
+                    if let Some(settings) = webview.inner().settings() {
+                        tracing::info!(
+                            enabled = settings.enables_developer_extras(),
+                            "WebKit inspector"
+                        );
+                    }
+                });
             }
             prefs::apply_gain(app.handle());
 
@@ -120,6 +139,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            diagnostics::diagnostics_snapshot,
+            diagnostics::log_tail,
+            diagnostics::log_open_folder,
+            diagnostics::debug_bundle_export,
+            diagnostics::frontend_log,
             frontend_ready,
             desktop::window_button_layout,
             desktop::desktop_panel_widths,
@@ -134,6 +158,7 @@ pub fn run() {
             server::server_list,
             server::server_remove,
             server::server_set_active,
+            server::server_rename,
             server::server_writes,
             server::server_set_writes,
             server::library_sync_status,
@@ -179,10 +204,22 @@ pub fn run() {
             player::player_play_list,
             player::player_shuffle_all,
             player::player_waveform,
+            spectrum::spectrum_subscribe,
+            spectrum::spectrum_unsubscribe,
+            player::player_apply_quality,
+            quality::quality_formats,
+            quality::quality_source,
+            lyrics::player_lyrics,
+            lyrics::player_adjust_lyrics,
             player::player_set_favourite,
             player::player_output_devices,
             player::player_set_output_device,
             covers::cover_bytes,
+            info::artist_info,
+            info::album_info,
+            info::artist_top_songs,
+            info::similar_songs,
+            info::open_external,
             player::player_restore,
             prefs::prefs_get,
             prefs::prefs_set,

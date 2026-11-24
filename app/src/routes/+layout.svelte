@@ -1,13 +1,14 @@
 <script lang="ts">
+  import '$lib/log';
   import '$lib/theme/tokens.css';
   import '$lib/theme/app.css';
-  import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { announcer } from '$lib/announce.svelte';
   import sprite from '$lib/icons/icons.svg?raw';
   import ContextMenu from '$lib/components/ContextMenu.svelte';
+  import InfoPopover from '$lib/components/InfoPopover.svelte';
   import HeaderBar from '$lib/components/HeaderBar.svelte';
   import Jump from '$lib/components/Jump.svelte';
   import NowPlaying from '$lib/components/NowPlaying.svelte';
@@ -15,6 +16,7 @@
   import Sidebar from '$lib/components/Sidebar.svelte';
   import Transport from '$lib/components/Transport.svelte';
   import { menu } from '$lib/components/menu.svelte';
+  import DevOverlay from '$lib/debug/Overlay.svelte';
   import DragGhost from '$lib/drag/DragGhost.svelte';
   import { player } from '$lib/player/player.svelte';
   import { prefs } from '$lib/prefs.svelte';
@@ -23,7 +25,7 @@
   import { servers } from '$lib/signin/servers.svelte';
   import { sync } from '$lib/signin/sync.svelte';
   import { theme } from '$lib/theme/theme.svelte';
-  import { shell } from '$lib/window/shell.svelte';
+  import { appWindow, shell } from '$lib/window/shell.svelte';
 
   let { children } = $props();
   const path = $derived(page.url.pathname.replace(/\/$/, '') || '/');
@@ -36,7 +38,7 @@
     // Theme first, then show the window: nobody sees the fallback colours flash. No
     // requestAnimationFrame here: a hidden window never gets a frame.
     await theme.start();
-    await getCurrentWindow().show().catch(() => {});
+    await appWindow()?.show().catch(() => {});
     await Promise.all([shell.start(), prefs.start(), servers.refresh()]);
     // First run, or a set-up that was closed half-way: the onboarding card is the only thing to show (roadmap 1.1).
     if (servers.loaded && !servers.error && !path.startsWith('/spike') && path !== '/mini') {
@@ -57,6 +59,9 @@
     const key = event.key.toLowerCase();
     const ctrl = event.ctrlKey && !event.altKey && !event.shiftKey;
     if (path === '/welcome' || path.startsWith('/spike')) return;
+    if (event.target instanceof HTMLElement && event.target.closest('dialog[open]')) return;
+    // An open popover (stream quality, lyrics) takes Escape for itself: it must not also close what is underneath.
+    if (event.key === 'Escape' && document.querySelector('[popover]:popover-open')) return;
     if (path === '/mini') {
       if (event.key === ' ' && !typing(event.target) && !(event.target as HTMLElement | null)?.closest('button, [role="slider"]')) { event.preventDefault(); void player.toggle(); }
       return;
@@ -71,6 +76,10 @@
       event.preventDefault();
       if (shell.jumpOpen) return;
       if (shell.nowPlaying) shell.closeNowPlaying(); else shell.openNowPlaying(true);
+    } else if (key === 'l' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.defaultPrevented && !shell.jumpOpen && !menu.request && !typing(event.target) && player.current) {
+      // L shows and hides lyrics wherever you are. From the keyboard: no animation.
+      event.preventDefault();
+      shell.toggleLyrics(true);
     } else if (event.key === 'Escape' && !event.defaultPrevented && !shell.jumpOpen && !menu.request) {
       // Innermost first: Now Playing's queue, then Now Playing, then the slide-over queue.
       if (shell.nowPlayingQueue) shell.nowPlayingQueue = false;
@@ -112,8 +121,10 @@
   </div>
   <Jump />
   <ContextMenu />
+  <InfoPopover />
   <DragGhost />
 {/if}
+<DevOverlay />
 <p class="visually-hidden" role="status" aria-live="polite">{announcer.message}</p>
 
 <style>

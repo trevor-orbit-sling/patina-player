@@ -67,5 +67,85 @@
   .pp-server-row__tools { display: flex; gap: var(--pp-space-2); align-items: center; flex-wrap: wrap; justify-content: flex-end; }
   .pp-server-row .pp-facts { grid-column: 2 / -1; margin-block-start: var(--pp-space-2); }
   .pp-set-group__body { padding: var(--pp-space-3) var(--pp-space-4) var(--pp-space-4); }
-  .pp-settings--one { grid-template-columns: minmax(0, 640px); }
+  /* Two classes on purpose: app.css sets the two-column settings grid later in the same layer. */
+  .pp-settings.pp-settings--one { grid-template-columns: minmax(0, 640px); }
+  .pp-label__aside { font-weight: 400; color: var(--md-sys-color-on-surface-variant); margin-inline-start: var(--pp-space-1); }
+
+  /* ---------- Sidebar server block and its popover ---------- */
+  /* The button is only as wide as its name, so the rest of the sidebar head still drags the window. */
+  .pp-sidebar__head > .pp-server { inline-size: auto; flex: 0 1 auto; min-inline-size: 0; gap: var(--pp-space-2); }
+  .pp-server > .pp-icon { flex: none; inline-size: 14px; block-size: 14px; color: var(--md-sys-color-on-surface-variant); }
+  .pp-server:is([aria-expanded="true"], .is-open) { background: var(--pp-state-press); }
+  .pp-server--none { pointer-events: none; }
+  /* The dot is the sync state. Shape as well as colour: solid is settled, a ring is in progress or out of reach. */
+  .pp-status-dot--syncing { background: none; box-shadow: inset 0 0 0 2px var(--md-sys-color-primary); animation: pp-pulse 0.9s ease-in-out infinite alternate; }
+  .pp-status-dot--error { background: var(--md-sys-color-error); border-radius: 0; transform: rotate(45deg) scale(0.86); }
+  .pp-status-dot--offline { background: none; box-shadow: inset 0 0 0 2px var(--md-sys-color-outline); }
+  .pp-status-dot--never { background: none; box-shadow: inset 0 0 0 2px var(--md-sys-color-primary); }
+  @media (prefers-reduced-motion: reduce) { .pp-status-dot--syncing { animation: none; } }
+  .pp-tooltip.pp-servertip { position: fixed; inset: auto; margin: 0; border: 0; display: grid; gap: 2px; justify-items: start; max-inline-size: 280px; padding: var(--pp-space-2) var(--pp-space-3); box-shadow: var(--pp-shadow-float); font: var(--pp-text-xs)/1.5 var(--pp-font-ui); pointer-events: none; }
+  .pp-servertip:not(:popover-open):not(.is-specimen) { display: none; }
+  .pp-tooltip.pp-servertip.is-specimen { position: static; }
+  .pp-servertip__line { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-servertip__state { display: flex; gap: 6px; align-items: flex-start; }
+  .pp-servertip__state .pp-icon { flex: none; inline-size: 14px; block-size: 14px; margin-block-start: 2px; }
+  .pp-serverpop { inline-size: 288px; max-inline-size: calc(100vw - 16px); }
+  .pp-serverpop:not(:popover-open):not(.is-specimen) { display: none; }
+  .pp-serverpop.is-specimen { position: static; }
+  .pp-serverpop__head { padding: var(--pp-space-2) var(--pp-space-2) var(--pp-space-1); }
+  .pp-serverpop__name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-serverpop__sub, .pp-serverpop__label { font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-serverpop__label { font-size: var(--pp-text-xs); font-weight: 650; padding: var(--pp-space-1) var(--pp-space-2); }
+  .pp-serverpop__form { display: grid; gap: var(--pp-space-1); padding: var(--pp-space-1) var(--pp-space-2) var(--pp-space-2); }
+  .pp-serverpop__form .pp-field { background: var(--md-sys-color-surface-container-highest); }
+  .pp-serverpop__form .pp-form__actions { margin-block-start: var(--pp-space-2); }
+  .pp-serverpop__msg { padding: var(--pp-space-1) var(--pp-space-2); }
+  .pp-serverpop .pp-menu__item[aria-pressed="true"] { font-weight: 650; }
+
+  /* ---------- Settings > About & diagnostics ---------- */
+  .pp-settings.pp-settings--wide { grid-template-columns: minmax(0, 760px); }
+  .pp-facts--report { gap: var(--pp-space-2) var(--pp-space-5); font-size: var(--pp-text-m); }
+  .pp-facts--report dt { color: var(--md-sys-color-on-surface-variant); opacity: 1; }
+  .pp-facts--report dd { -webkit-user-select: text; user-select: text; cursor: text; }
+  .pp-facts__aside { color: var(--md-sys-color-on-surface-variant); font-weight: 400; }
+  .pp-report-error { display: flex; gap: var(--pp-space-2); align-items: flex-start; margin-block-start: var(--pp-space-1); padding: var(--pp-space-2) var(--pp-space-3); border-radius: var(--pp-radius-s); background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
+  .pp-report-error > .pp-icon { flex: none; margin-block-start: 1px; }
+  .pp-report-table { inline-size: 100%; border-collapse: collapse; font-size: var(--pp-text-m); font-variant-numeric: tabular-nums; }
+  .pp-report-table :is(th, td) { padding: var(--pp-space-1) 0; text-align: start; font-weight: 400; }
+  .pp-report-table thead th { font-size: var(--pp-text-xs); font-weight: 650; color: var(--md-sys-color-on-surface-variant); }
+  .pp-report-table .is-num { text-align: end; padding-inline-start: var(--pp-space-4); white-space: nowrap; }
+  .pp-report-table tbody tr, .pp-report-table tfoot tr { box-shadow: inset 0 1px 0 var(--md-sys-color-outline-variant); }
+  .pp-report-table tfoot :is(th, td) { font-weight: 650; }
+  .pp-log {
+    margin: 0; max-block-size: 320px; overflow: auto; overscroll-behavior: contain; padding: var(--pp-space-3); border-radius: var(--pp-radius-s);
+    background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface);
+    font: var(--pp-text-xs)/1.5 var(--pp-font-mono); white-space: pre; tab-size: 4; -webkit-user-select: text; user-select: text; cursor: text;
+  }
+  .pp-log:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+  .pp-set-group__head .pp-btn { gap: var(--pp-space-2); }
+  .pp-set-row > .pp-btn { gap: var(--pp-space-2); }
+
+  /* ---------- Developer overlay (Ctrl+Shift+D) ---------- */
+  .pp-devlay {
+    position: fixed; inset-block-start: calc(var(--pp-headerbar) + var(--pp-space-2)); inset-inline-end: var(--pp-space-2); z-index: 40;
+    inline-size: 320px; max-inline-size: calc(100vw - 16px); padding: var(--pp-space-2) var(--pp-space-3) var(--pp-space-3);
+    border-radius: var(--pp-radius-m); background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface);
+    box-shadow: var(--pp-shadow-float); font: var(--pp-text-xs)/1.5 var(--pp-font-mono); font-variant-numeric: tabular-nums;
+  }
+  .pp-devlay.is-specimen { position: static; }
+  .pp-devlay__head { display: flex; align-items: center; gap: var(--pp-space-1); margin-block-end: var(--pp-space-1); }
+  .pp-devlay__title { flex: 1; font: 650 var(--pp-text-xs)/1.5 var(--pp-font-ui); }
+  .pp-devlay__btn { min-inline-size: 24px; min-block-size: 24px; padding-inline: var(--pp-space-2); display: inline-grid; place-items: center; border-radius: var(--pp-radius-xs); font: 650 var(--pp-text-xs)/1 var(--pp-font-ui); color: inherit; }
+  .pp-devlay__btn:has(.pp-icon) { padding-inline: 0; }
+  .pp-devlay__btn .pp-icon { inline-size: 14px; block-size: 14px; }
+  .pp-devlay__btn:is(:hover, .is-hover) { background: color-mix(in oklab, currentColor 14%, transparent); }
+  .pp-devlay__btn:focus-visible { outline: 2px solid var(--md-sys-color-inverse-primary); outline-offset: 1px; }
+  .pp-devlay__facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px var(--pp-space-3); margin: 0 0 var(--pp-space-2); }
+  .pp-devlay__facts dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+  .pp-devlay__dim { opacity: 0.72; }
+  .pp-devlay__bad { color: var(--md-sys-color-error-container); }
+  .pp-devlay__table { inline-size: 100%; border-collapse: collapse; table-layout: fixed; }
+  .pp-devlay__table :is(th, td) { padding: 1px 0; font-weight: 400; text-align: end; inline-size: 52px; }
+  .pp-devlay__table :is(th, td):first-child { text-align: start; inline-size: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-devlay__table thead th { opacity: 0.72; box-shadow: inset 0 -1px 0 color-mix(in oklab, currentColor 24%, transparent); }
 }

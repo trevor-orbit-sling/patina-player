@@ -150,12 +150,7 @@ impl Credentials {
             ));
         }
         let info = client.verify().await?;
-        let name = self.name.trim();
-        let name = if name.is_empty() {
-            client.server_address()
-        } else {
-            name.to_owned()
-        };
+        let name = display_name(&self.name, &client.server_address());
         Ok((client, info, name))
     }
 }
@@ -284,6 +279,7 @@ struct SyncSlot {
     status: SyncStatus,
     generation: u64,
     cancel: CancellationToken,
+    last: Option<serde_json::Value>,
 }
 
 pub struct Accounts {
@@ -328,10 +324,22 @@ impl Accounts {
                 [&server.id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             );
-            let (name, active) = match stored {
+            let (name, active): (String, bool) = match stored {
                 Ok(value) => value,
-                Err(rusqlite::Error::QueryReturnedNoRows) => (server.address.clone(), false),
+                Err(rusqlite::Error::QueryReturnedNoRows) => (host_name(&server.address), false),
                 Err(error) => return Err(error.into()),
+            };
+            // Before names defaulted to the host, an unnamed server was saved under its whole
+            // address. Those become the host name once; a name the user typed is left alone.
+            let name = if is_address(&name, &server.address) {
+                let host = host_name(&server.address);
+                connection.execute(
+                    "UPDATE patina_accounts SET name=? WHERE id=?",
+                    params![host, server.id],
+                )?;
+                host
+            } else {
+                name
             };
             profiles.push(Profile {
                 server,
@@ -349,7 +357,12 @@ impl Accounts {
             db,
             profiles: RwLock::new(profiles),
             client: Mutex::new(None),
-            sync: RwLock::default(),
+            sync: RwLock::new(SyncSlot {
+                last: std::fs::read(dir.join("last-sync.json"))
+                    .ok()
+                    .and_then(|data| serde_json::from_slice(&data).ok()),
+                ..SyncSlot::default()
+            }),
             sync_gate: Mutex::new(()),
             operations: Mutex::new(()),
             credentials,
@@ -381,6 +394,17 @@ impl Accounts {
             .iter()
             .find(|profile| profile.active)
             .map(|profile| profile.server.id.clone())
+    }
+
+    pub fn supports(&self, id: &str, extension: &str) -> bool {
+        self.profile(id).is_some_and(|profile| {
+            profile
+                .server
+                .info
+                .extensions
+                .iter()
+                .any(|item| item.name == extension && !item.versions.is_empty())
+        })
     }
 
     pub async fn client(&self) -> Result<(String, Client), Failure> {
@@ -554,6 +578,71 @@ pub async fn server_set_writes(
     .await
 }
 
+/// The part of a server address people recognise: `music.example.net`, or `127.0.0.1:4533`.
+/// No scheme, sign-in, path or trailing slash.
+pub(crate) fn host_name(address: &str) -> String {
+    let rest = address.trim();
+    let rest = rest.split_once("://").map_or(rest, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    if host.is_empty() {
+        address.trim().to_owned()
+    } else {
+        host.to_lowercase()
+    }
+}
+
+/// True when a saved name is only the server's address written out.
+fn is_address(name: &str, address: &str) -> bool {
+    let plain = |text: &str| text.trim().trim_end_matches('/').to_lowercase();
+    let name = plain(name);
+    !name.is_empty() && (name == plain(address) || name.contains("://"))
+}
+
+const NAME_LIMIT: usize = 80;
+
+/// The name to show for a server: what the user typed, or its host name when they typed nothing.
+fn display_name(typed: &str, address: &str) -> String {
+    let typed = typed.split_whitespace().collect::<Vec<_>>().join(" ");
+    if typed.is_empty() {
+        host_name(address)
+    } else {
+        let cut: String = typed.chars().take(NAME_LIMIT).collect();
+        cut.trim_end().to_owned()
+    }
+}
+
+/// Rename a saved server. An empty name puts the host name back. Nothing is sent to the server.
+#[tauri::command]
+pub async fn server_rename(
+    state: State<'_, Accounts>,
+    id: String,
+    name: String,
+) -> Result<ServerProfile, Failure> {
+    let _ops = state.operations.lock().await;
+    let mut profile = state
+        .profile(&id)
+        .ok_or_else(|| Failure::new("account", "That music server is no longer configured."))?;
+    profile.name = display_name(&name, &profile.server.address);
+    let db = state.db.clone();
+    let stored = profile.clone();
+    blocking(move || Ok(save_profile(&account_db(&db)?, &stored)?)).await?;
+    if let Some(saved) = state
+        .profiles
+        .write()
+        .unwrap()
+        .iter_mut()
+        .find(|saved| saved.server.id == id)
+    {
+        saved.name.clone_from(&profile.name);
+        profile.active = saved.active;
+        profile.server.last_sync = saved.server.last_sync;
+    }
+    Ok(profile.into())
+}
+
 fn account_db(path: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open(path)?;
     db.busy_timeout(std::time::Duration::from_secs(8))?;
@@ -606,6 +695,29 @@ fn reset_sync(app: &AppHandle, state: &Accounts) {
     let _ = app.emit("library:sync", SyncStatus::Idle);
 }
 
+fn log_error_chain(error: &(dyn std::error::Error + 'static)) {
+    let mut current = Some(error);
+    let mut depth = 0;
+    while let Some(cause) = current {
+        let message = if matches!(
+            cause.downcast_ref::<pp_library::Error>(),
+            Some(pp_library::Error::Protocol(
+                pp_subsonic::Error::Server { .. }
+            ))
+        ) || matches!(
+            cause.downcast_ref::<pp_subsonic::Error>(),
+            Some(pp_subsonic::Error::Server { .. })
+        ) {
+            "Subsonic server error (server text omitted)".to_owned()
+        } else {
+            pp_subsonic::redact_text(&cause.to_string())
+        };
+        tracing::error!(depth, message, "sync error cause");
+        current = cause.source();
+        depth += 1;
+    }
+}
+
 pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
     let state = app.state::<Accounts>();
     let id = state.id().ok_or_else(signed_out)?;
@@ -624,6 +736,8 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
     };
     let app = app.clone();
     async_runtime::spawn(async move {
+        let started = std::time::Instant::now();
+        tracing::info!("library sync started");
         let state = app.state::<Accounts>();
         let _gate = state.sync_gate.lock().await;
         if cancel.is_cancelled() {
@@ -646,7 +760,11 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
                         },
                     );
                 })
-                .await?;
+                .await
+                .map_err(|error| {
+                    log_error_chain(&error);
+                    Failure::from(error)
+                })?;
             if let Some(current) = state
                 .profiles
                 .write()
@@ -662,6 +780,40 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
             })
         }
         .await;
+        match &result {
+            Ok(SyncStatus::Complete { progress, .. }) => tracing::info!(
+                albums = progress.albums_fetched,
+                tracks = progress.tracks_fetched,
+                elapsed_ms = started.elapsed().as_millis(),
+                "library sync complete"
+            ),
+            Err(error) => tracing::error!(
+                code = error.code,
+                elapsed_ms = started.elapsed().as_millis(),
+                "library sync failed"
+            ),
+            _ => {}
+        }
+        {
+            let mut slot = state.sync.write().unwrap();
+            if slot.generation == generation {
+                let progress = match &slot.status {
+                    SyncStatus::Running { progress } => *progress,
+                    _ => SyncProgress::default(),
+                };
+                let (ok, error) = match &result {
+                    Ok(_) => (true, None),
+                    Err(e) => (false, Some(e.code)),
+                };
+                let last = serde_json::json!({"serverId": id, "at": time::OffsetDateTime::now_utc().unix_timestamp(), "ok": ok, "error": error, "albums": progress.albums_fetched, "tracks": progress.tracks_fetched, "durationMs": started.elapsed().as_millis()});
+                if let Some(dir) = state.db.parent()
+                    && let Ok(data) = serde_json::to_vec(&last)
+                {
+                    let _ = std::fs::write(dir.join("last-sync.json"), data);
+                }
+                slot.last = Some(last);
+            }
+        }
         publish(
             &app,
             &state,
@@ -786,6 +938,16 @@ pub async fn library_sync(app: AppHandle) -> Result<(), Failure> {
     start_sync(&app)
 }
 
+pub fn diagnostics_last_sync(state: &Accounts) -> Option<serde_json::Value> {
+    let id = state.id()?;
+    let mut last = state.sync.read().unwrap().last.clone()?;
+    if last["serverId"].as_str() != Some(&id) {
+        return None;
+    }
+    last.as_object_mut()?.remove("serverId");
+    Some(last)
+}
+
 #[tauri::command]
 pub fn library_sync_status(state: State<'_, Accounts>) -> SyncStatus {
     state.sync.read().unwrap().status.clone()
@@ -809,6 +971,97 @@ mod tests {
         });
         assert_eq!(failure.code, "server");
         assert!(!failure.message.contains("untrusted response"));
+    }
+
+    #[test]
+    fn a_server_is_named_after_its_host_unless_the_user_names_it() {
+        assert_eq!(host_name("https://music.example.net/"), "music.example.net");
+        assert_eq!(
+            host_name("https://Music.Example.net/navidrome/"),
+            "music.example.net"
+        );
+        assert_eq!(host_name("http://127.0.0.1:4533"), "127.0.0.1:4533");
+        assert_eq!(
+            host_name("https://me:secret@music.example.net/x?y#z"),
+            "music.example.net"
+        );
+        assert_eq!(host_name("music.example.net"), "music.example.net");
+        assert_eq!(
+            display_name("  ", "https://music.example.net/"),
+            "music.example.net"
+        );
+        assert_eq!(
+            display_name("  Home   server ", "https://music.example.net/"),
+            "Home server"
+        );
+        assert_eq!(
+            display_name(&"x".repeat(200), "https://a.b/")
+                .chars()
+                .count(),
+            NAME_LIMIT
+        );
+        assert!(is_address(
+            "https://music.example.net",
+            "https://music.example.net/"
+        ));
+        assert!(is_address(
+            "HTTPS://music.example.net/",
+            "https://music.example.net/"
+        ));
+        assert!(!is_address("Home server", "https://music.example.net/"));
+        assert!(!is_address(
+            "music.example.net",
+            "https://music.example.net/"
+        ));
+    }
+
+    /// A profile saved before names defaulted to the host: its name is the whole address.
+    #[test]
+    fn servers_named_by_their_address_become_the_host_name_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let ids = {
+            let accounts = Accounts::open(dir.path()).unwrap();
+            let info: ServerInfo = serde_json::from_value(serde_json::json!({
+                "ping": { "status": "ok", "version": "1.16.1" }, "extensions": [], "auth_mode": "SaltedToken"
+            }))
+            .unwrap();
+            let db = account_db(&accounts.db).unwrap();
+            let mut ids = Vec::new();
+            for (address, name) in [
+                ("https://music.example.net", "https://music.example.net/"),
+                ("https://other.example.net", "Kitchen"),
+            ] {
+                let client = Client::new(
+                    address,
+                    "listener",
+                    AuthMode::SaltedToken,
+                    Secret::new("not-used"),
+                    ConnectionOptions::default(),
+                )
+                .unwrap();
+                let id = account_id(&client);
+                accounts.library.save_server(&id, &client, &info).unwrap();
+                db.execute(
+                    "INSERT INTO patina_accounts(id,name,active) VALUES(?,?,0)",
+                    params![id, name],
+                )
+                .unwrap();
+                ids.push(id);
+            }
+            ids
+        };
+        let accounts = Accounts::open(dir.path()).unwrap();
+        assert_eq!(accounts.profile(&ids[0]).unwrap().name, "music.example.net");
+        assert_eq!(accounts.profile(&ids[1]).unwrap().name, "Kitchen");
+        let stored: String = account_db(&accounts.db)
+            .unwrap()
+            .query_row(
+                "SELECT name FROM patina_accounts WHERE id=?",
+                [&ids[0]],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, "music.example.net");
     }
 
     #[tokio::test]

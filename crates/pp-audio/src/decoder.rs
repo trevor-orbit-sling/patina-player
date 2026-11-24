@@ -1,4 +1,7 @@
-use std::sync::OnceLock;
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicU32, Ordering::Relaxed},
+};
 use std::time::Duration;
 
 use symphonia::core::codecs::audio::well_known::{
@@ -14,7 +17,8 @@ use symphonia::core::meta::{Metadata, RawTag, RawValue};
 use symphonia::core::units::{TimeBase, Timestamp};
 
 use crate::source::{MediaReader, SourceReader};
-use crate::{AudioSpec, Error, ReplayGain, Result, Source};
+use crate::stream_info::StreamMeasurement;
+use crate::{AudioSpec, Error, ReplayGain, Result, Source, StreamInfo};
 
 pub trait Decoder: Send {
     fn spec(&self) -> AudioSpec;
@@ -30,6 +34,7 @@ pub struct SymphoniaDecoder {
     reader: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
     spec: AudioSpec,
+    seekable: bool,
     track_id: u32,
     time_base: TimeBase,
     origin: i64,
@@ -38,6 +43,9 @@ pub struct SymphoniaDecoder {
     seek_frame: Option<i64>,
     duration: Option<Duration>,
     gain: ReplayGain,
+    stream: StreamMeasurement,
+    packet_bytes: u64,
+    packet_frames: u64,
 }
 
 impl SymphoniaDecoder {
@@ -58,17 +66,8 @@ impl SymphoniaDecoder {
             registry
         });
 
-        let mut hint = Hint::new();
-        if let Some(extension) = extension {
-            hint.with_extension(extension);
-        }
-        let media = MediaSourceStream::new(Box::new(MediaReader(source)), Default::default());
-        let mut reader = symphonia::default::get_probe().probe(
-            &hint,
-            media,
-            Default::default(),
-            Default::default(),
-        )?;
+        let seekable = source.is_seekable();
+        let mut reader = probe(source, extension)?;
         let track = reader
             .default_track(TrackType::Audio)
             .ok_or(Error::NoTrack)?;
@@ -78,6 +77,7 @@ impl SymphoniaDecoder {
             .and_then(|params| params.audio())
             .ok_or(Error::NoTrack)?;
         let codec = params.codec;
+        let bit_depth = params.bits_per_coded_sample.or(params.bits_per_sample);
         let decoder =
             codecs.make_audio_decoder(params, &AudioDecoderOptions::default().gapless(true))?;
         let params = decoder.codec_params();
@@ -93,6 +93,18 @@ impl SymphoniaDecoder {
                 .filter(|&count| count > 0)
                 .ok_or(Error::NoTrack)?,
         };
+        let stream = StreamMeasurement {
+            format: StreamInfo {
+                codec: codecs
+                    .get_audio_decoder(codec)
+                    .map_or("audio", |decoder| decoder.codec.info.short_name),
+                sample_rate: spec.rate,
+                bit_depth: bit_depth.or(params.bits_per_sample),
+                bitrate_kbps: None,
+            },
+            bitrate: Arc::new(AtomicU32::new(0)),
+        };
+        tracing::info!(codec = ?codec, sample_rate = spec.rate, channels = spec.channels, "audio stream format");
         let track_id = track.id;
         let time_base = track
             .time_base
@@ -140,6 +152,7 @@ impl SymphoniaDecoder {
             reader,
             decoder,
             spec,
+            seekable,
             track_id,
             time_base,
             origin,
@@ -148,7 +161,34 @@ impl SymphoniaDecoder {
             seek_frame: None,
             duration,
             gain,
+            stream,
+            packet_bytes: 0,
+            packet_frames: 0,
         })
+    }
+
+    /// A fresh decoder can walk forward through formats delivered without byte ranges.
+    pub(crate) fn seek_from_start(&mut self, frame: u64) -> Result<()> {
+        if self.seekable {
+            return self.seek(frame);
+        }
+        self.seek_frame = Some(self.timestamp_at(frame)?);
+        Ok(())
+    }
+
+    fn timestamp_at(&self, frame: u64) -> Result<i64> {
+        let wanted = i64::try_from(frame)
+            .ok()
+            .and_then(|frame| self.origin.checked_add(frame))
+            .ok_or(Error::Seek)?;
+        if self.playable_end.is_some_and(|end| wanted >= end) {
+            return Err(Error::Seek);
+        }
+        Ok(wanted)
+    }
+
+    pub(crate) fn stream_measurement(&self) -> StreamMeasurement {
+        self.stream.clone()
     }
 
     pub fn duration(&self) -> Option<Duration> {
@@ -160,6 +200,59 @@ impl SymphoniaDecoder {
         self.gain = tags.fill_missing(self.gain);
         self.gain
     }
+}
+
+fn probe(source: Box<dyn SourceReader>, extension: Option<&str>) -> Result<Box<dyn FormatReader>> {
+    let mut hint = Hint::new();
+    if let Some(extension) = extension {
+        hint.with_extension(extension);
+    }
+    let media = MediaSourceStream::new(Box::new(MediaReader(source)), Default::default());
+    Ok(symphonia::default::get_probe().probe(
+        &hint,
+        media,
+        Default::default(),
+        Default::default(),
+    )?)
+}
+
+/// Read lyrics from the original container tags, including ID3 and Vorbis comments.
+pub fn embedded_lyrics(source: &dyn Source) -> Result<Option<crate::EmbeddedLyrics>> {
+    let input = source.open_cached().or_else(|_| source.open())?;
+    let mut reader = probe(input, source.extension())?;
+    let track = reader
+        .default_track(TrackType::Audio)
+        .ok_or(Error::NoTrack)?;
+    let id = u64::from(track.id);
+    let rate = track
+        .codec_params
+        .as_ref()
+        .and_then(|p| p.audio())
+        .and_then(|p| p.sample_rate)
+        .unwrap_or_default();
+    let mut metadata = reader.metadata();
+    let mut text = None;
+    while let Some(revision) = metadata.current() {
+        let tags = revision
+            .per_track
+            .iter()
+            .filter(|track| track.track_id == id)
+            .flat_map(|track| &track.metadata.tags)
+            .chain(&revision.media.tags);
+        for tag in tags {
+            match crate::lyrics::from_tag(&tag.raw, rate) {
+                synced @ Some(crate::EmbeddedLyrics::Synced(_)) => return Ok(synced),
+                candidate @ Some(crate::EmbeddedLyrics::Text(_)) if text.is_none() => {
+                    text = candidate
+                }
+                _ => {}
+            }
+        }
+        if metadata.pop().is_none() {
+            break;
+        }
+    }
+    Ok(text)
 }
 
 impl Decoder for SymphoniaDecoder {
@@ -185,6 +278,25 @@ impl Decoder for SymphoniaDecoder {
                 || audio.spec().channels().count() != self.spec.channels
             {
                 return Err(Error::FormatChanged);
+            }
+
+            // Publish a running bitrate from actual packets, independent of the requested cap.
+            if self.packet_frames < u64::from(self.spec.rate) * 8 {
+                self.packet_bytes += packet.data.len() as u64;
+                self.packet_frames += timestamp_frames(
+                    i64::try_from(packet.block_dur().get()).unwrap_or(i64::MAX),
+                    self.time_base,
+                    self.spec.rate,
+                )
+                .max(0) as u64;
+                if self.packet_frames >= u64::from(self.spec.rate) / 10 {
+                    let kbps = (u128::from(self.packet_bytes) * 8 * u128::from(self.spec.rate)
+                        + u128::from(self.packet_frames) * 500)
+                        / (u128::from(self.packet_frames) * 1000);
+                    self.stream
+                        .bitrate
+                        .store(kbps.min(u128::from(u32::MAX)) as u32, Relaxed);
+                }
             }
 
             let packet_trim = |duration: symphonia::core::units::Duration| {
@@ -227,13 +339,7 @@ impl Decoder for SymphoniaDecoder {
     }
 
     fn seek(&mut self, frame: u64) -> Result<()> {
-        let wanted = i64::try_from(frame)
-            .ok()
-            .and_then(|frame| self.origin.checked_add(frame))
-            .ok_or(Error::Seek)?;
-        if self.playable_end.is_some_and(|end| wanted >= end) {
-            return Err(Error::Seek);
-        }
+        let wanted = self.timestamp_at(frame)?;
 
         // Decode preroll before cutting to the requested sample. That primes
         // decoder history (e.g. the MP3 bit reservoir and AAC overlap).

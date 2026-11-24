@@ -1,6 +1,10 @@
 <script lang="ts">
   import { api } from '$lib/api';
   import ChipGroup from '$lib/components/ChipGroup.svelte';
+  import Segmented, { type Segment } from '$lib/components/Segmented.svelte';
+  import type { ProgressStyle } from '$lib/api';
+  import { appPrefs } from './appPrefs.svelte';
+  import { spectrum } from '$lib/components/spectrum.svelte';
   import type { Option } from '$lib/components/chips';
   import Cover from '$lib/components/Cover.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -51,7 +55,18 @@
     { value: 'dominant', label: 'Dominant colour' }, { value: 'vibrant', label: 'Vibrant colour' },
   ];
   const fonts: { value: FontChoice; label: string }[] = [
-    { value: 'system', label: 'System default' }, { value: 'noto', label: 'Noto Sans' }, { value: 'mono', label: 'Monospace' },
+    { value: 'system', label: 'System default' },
+    { value: 'inter', label: 'Inter' }, { value: 'roboto-flex', label: 'Roboto Flex' },
+    { value: 'open-sans', label: 'Open Sans' }, { value: 'lato', label: 'Lato' },
+    { value: 'montserrat', label: 'Montserrat' }, { value: 'poppins', label: 'Poppins' },
+    { value: 'source-sans-3', label: 'Source Sans 3' }, { value: 'noto-sans', label: 'Noto Sans' },
+    { value: 'ibm-plex-sans', label: 'IBM Plex Sans' }, { value: 'manrope', label: 'Manrope' },
+    { value: 'dm-sans', label: 'DM Sans' }, { value: 'work-sans', label: 'Work Sans' },
+    { value: 'nunito', label: 'Nunito' }, { value: 'figtree', label: 'Figtree' },
+    { value: 'outfit', label: 'Outfit' }, { value: 'plus-jakarta-sans', label: 'Plus Jakarta Sans' },
+    { value: 'lexend', label: 'Lexend' }, { value: 'lora', label: 'Lora' },
+    { value: 'merriweather', label: 'Merriweather' }, { value: 'jetbrains-mono', label: 'JetBrains Mono' },
+    { value: 'mono', label: 'Monospace (system)' },
   ];
   const checkLabels: Record<ContrastCheck['id'], string> = {
     text: 'Text on surface', 'secondary-text': 'Secondary text on panels', 'primary-label': 'Primary button label',
@@ -66,6 +81,11 @@
   const sample = query(() => api.library.albums({ limit: 3 }));
   let picker = $state<HTMLInputElement>();
   const failing = $derived((theme.payload?.checks ?? []).filter((check) => !check.pass).length);
+
+  /* Progress bar style lives with the app preferences, not the theme: the player reads it to decide
+     whether to analyse tracks at all. */
+  void appPrefs.load();
+  const progressStyles: Segment<ProgressStyle>[] = [{ value: 'waveform', label: 'Waveform' }, { value: 'bar', label: 'Bar' }];
 </script>
 
 {#snippet row(icon: string, label: string, help: string)}
@@ -122,6 +142,32 @@
           <button class="pp-switch" role="switch" aria-checked={s.instant} aria-label="Instant colour updates" onclick={() => set({ instant: !s.instant })}></button></div>
       </section>
 
+      {#if appPrefs.value}
+        {@const bars = appPrefs.value}
+        <section class="pp-set-group" aria-labelledby="set-progress">
+          <div class="pp-set-group__head">
+            <h2 class="pp-set-group__title" id="set-progress">Progress bar style</h2>
+            <button class="pp-btn pp-btn--quiet" onclick={() => appPrefs.set({ progressTransport: 'waveform', progressNowPlaying: 'waveform' })}>Restore defaults</button>
+          </div>
+          <div class="pp-set-row">{@render row('audio-lines', 'Transport bar', 'The bar along the bottom of the window, and the mini-player.')}<span></span>
+            <div class="progress-style"><Segmented label="Transport bar progress style" options={progressStyles} value={bars.progressTransport} onchange={(progressTransport) => appPrefs.set({ progressTransport })} /></div></div>
+          <div class="pp-set-row">{@render row('disc-3', 'Now Playing', 'The large view of the playing track.')}<span></span>
+            <div class="progress-style"><Segmented label="Now Playing progress style" options={progressStyles} value={bars.progressNowPlaying} onchange={(progressNowPlaying) => appPrefs.set({ progressNowPlaying })} /></div></div>
+          <p class="pp-set-row__help pp-set-group__msg">Both seek the same way. {bars.progressTransport === 'bar' && bars.progressNowPlaying === 'bar' ? 'With both set to Bar, tracks are no longer analysed for a waveform.' : 'Set both to Bar and tracks are not analysed for a waveform at all.'}</p>
+          {#if appPrefs.error}<p class="pp-field-msg pp-set-group__msg" role="alert"><Icon name="triangle-alert" /><span>{appPrefs.error}</span></p>{/if}
+        </section>
+      {/if}
+
+      <section class="pp-set-group" aria-labelledby="set-spectrum">
+        <div class="pp-set-group__head">
+          <h2 class="pp-set-group__title" id="set-spectrum">Now Playing spectrum</h2>
+          <button class="pp-btn pp-btn--quiet" onclick={() => spectrum.reset()}>Restore defaults</button>
+        </div>
+        <div class="pp-set-row pp-set-row--switch">{@render row('audio-lines', 'Spectrum', 'Bars that move with the music, under the controls in Now Playing. They show what you hear, after volume matching.')}
+          <button class="pp-switch" role="switch" aria-checked={spectrum.on} aria-label="Spectrum" aria-describedby={spectrum.reducedMotion ? 'set-spectrum-why' : undefined} onclick={() => spectrum.set(!spectrum.on)}></button></div>
+        {#if spectrum.reducedMotion}<p class="pp-set-row__help pp-set-group__msg" id="set-spectrum-why">{spectrum.choice === null ? 'Off because your desktop asks for reduced motion. Turn it on here if you want it anyway.' : 'Your desktop asks for reduced motion; this choice overrides that for the spectrum only.'}</p>{/if}
+      </section>
+
       <section class="pp-set-group" aria-labelledby="set-shape">
         <div class="pp-set-group__head">
           <h2 class="pp-set-group__title" id="set-shape">Shape and type</h2>
@@ -134,6 +180,7 @@
           <select class="pp-select" aria-label="Font" value={s.font} onchange={(event) => set({ font: event.currentTarget.value as FontChoice })}>
             {#each fonts as font (font.value)}<option value={font.value}>{font.label}</option>{/each}
           </select></div>
+        <p class="font-sample" aria-live="polite" style:font-family="var(--pp-font-{s.font})">Aa Bb Cc · 0123456789 · Now playing</p>
       </section>
     </div>
 
@@ -167,6 +214,8 @@
 {/if}
 
 <style>
+  .progress-style { inline-size: 200px; max-inline-size: 100%; }
   .error { margin-block-end: var(--pp-space-4); }
   .source { font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); }
+  .font-sample { margin: 0 0 var(--pp-space-4) var(--pp-space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--pp-text-m); font-variant-numeric: tabular-nums; }
 </style>

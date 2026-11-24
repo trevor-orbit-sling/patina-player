@@ -60,6 +60,26 @@
     --pp-font-mono: ui-monospace, "Adwaita Mono", "Noto Sans Mono", monospace;
     --pp-font-system: system-ui, "Adwaita Sans", Cantarell, "Noto Sans", "Noto Sans CJK JP", "Noto Sans CJK SC", sans-serif;
     --pp-font-noto: "Noto Sans", "Noto Sans CJK JP", "Noto Sans CJK SC", sans-serif;
+    --pp-font-inter: "Inter Variable", var(--pp-font-system);
+    --pp-font-roboto-flex: "Roboto Flex Variable", var(--pp-font-system);
+    --pp-font-open-sans: "Open Sans Variable", var(--pp-font-system);
+    --pp-font-lato: "Lato", var(--pp-font-system);
+    --pp-font-montserrat: "Montserrat Variable", var(--pp-font-system);
+    --pp-font-poppins: "Poppins", var(--pp-font-system);
+    --pp-font-source-sans-3: "Source Sans 3 Variable", var(--pp-font-system);
+    --pp-font-noto-sans: "Noto Sans Variable", "Noto Sans CJK JP", "Noto Sans CJK SC", sans-serif;
+    --pp-font-ibm-plex-sans: "IBM Plex Sans Variable", var(--pp-font-system);
+    --pp-font-manrope: "Manrope Variable", var(--pp-font-system);
+    --pp-font-dm-sans: "DM Sans Variable", var(--pp-font-system);
+    --pp-font-work-sans: "Work Sans Variable", var(--pp-font-system);
+    --pp-font-nunito: "Nunito Variable", var(--pp-font-system);
+    --pp-font-figtree: "Figtree Variable", var(--pp-font-system);
+    --pp-font-outfit: "Outfit Variable", var(--pp-font-system);
+    --pp-font-plus-jakarta-sans: "Plus Jakarta Sans Variable", var(--pp-font-system);
+    --pp-font-lexend: "Lexend Variable", var(--pp-font-system);
+    --pp-font-lora: "Lora Variable", var(--pp-font-system);
+    --pp-font-merriweather: "Merriweather Variable", var(--pp-font-system);
+    --pp-font-jetbrains-mono: "JetBrains Mono Variable", var(--pp-font-mono);
 
     /* 3a. Shape. Every radius scales with the style document's corner setting. */
     --pp-radius-xs: calc(4px * var(--pp-shape-scale));   /* table thumbs, kbd, focus inset */
@@ -113,6 +133,14 @@
     --pp-focus: var(--md-sys-color-primary);
     --pp-scrim: color-mix(in srgb, var(--md-sys-color-scrim) 48%, transparent);
     --pp-veil: color-mix(in oklab, var(--md-sys-color-surface) 78%, transparent);   /* over blurred cover */
+    /* Immersive lyrics: the cover, blurred, under a scrim dark enough that lyric lines at 55% still
+       reach 4.5:1 over a white cover. The scrim is dark in every mode, so the ink on it is the
+       light one: `light-dark()` follows the color-scheme that data-pp-mode sets. */
+    --pp-scrim-lyrics: color-mix(in srgb, var(--md-sys-color-scrim) 84%, transparent);
+    --pp-on-scrim: light-dark(var(--md-sys-color-inverse-on-surface), var(--md-sys-color-on-surface));
+    --pp-on-scrim-variant: color-mix(in srgb, var(--pp-on-scrim) 78%, transparent);
+    --pp-primary-on-scrim: light-dark(var(--md-sys-color-inverse-primary), var(--md-sys-color-primary));
+    --pp-on-primary-on-scrim: light-dark(var(--md-sys-color-on-primary-container), var(--md-sys-color-on-primary));
     --pp-shadow-float: 0 1px 2px color-mix(in srgb, var(--md-sys-color-shadow) 24%, transparent),
       0 10px 32px color-mix(in srgb, var(--md-sys-color-shadow) 30%, transparent);
     --pp-shadow-cover: 0 2px 6px color-mix(in srgb, var(--md-sys-color-shadow) 22%, transparent),

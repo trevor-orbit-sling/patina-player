@@ -1,10 +1,12 @@
 //! One owner pumps pp-audio and serializes playback intents from IPC and MPRIS.
 use crate::{
     library::{self, Browse, Mirror, Track, tracks_for_queue},
+    prefs::Transcode,
     server::{Accounts, Failure, blocking},
 };
 use pp_audio::{
-    DeviceOutput, DeviceSelection, Player as Audio, PlayerEvent, StreamCache, StreamRequest,
+    DeviceOutput, DeviceSelection, Player as Audio, PlayerEvent, Spectrum, StreamCache,
+    StreamRequest,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -67,6 +69,10 @@ pub struct PlayerState {
     pub shuffle: bool,
     pub repeat: Repeat,
     pub queue_revision: u64,
+    pub revision: u64,
+    pub seek_revision: u64,
+    pub stream: Option<pp_audio::StreamInfo>,
+    pub seek_pending: bool,
 }
 
 impl Default for PlayerState {
@@ -81,6 +87,10 @@ impl Default for PlayerState {
             shuffle: false,
             repeat: Repeat::Off,
             queue_revision: 0,
+            revision: 0,
+            seek_revision: 0,
+            stream: None,
+            seek_pending: false,
         }
     }
 }
@@ -90,6 +100,7 @@ impl Default for PlayerState {
 struct PlaybackPosition {
     queue_id: Option<String>,
     position_secs: f64,
+    seek_revision: u64,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -97,7 +108,8 @@ pub struct Snapshot {
     pub state: PlayerState,
     pub queue_len: usize,
     pub next_cover: Option<String>,
-    pub seek_revision: u64,
+    pub output: Option<String>,
+    pub stream_spec: Option<pp_audio::AudioSpec>,
     session_ids: Option<Arc<[String]>>,
 }
 
@@ -124,12 +136,49 @@ impl Snapshot {
 pub struct Prepared {
     audio: pp_audio::QueueItem,
     track: Track,
+    media: Media,
 }
 
 #[derive(Clone)]
 struct Entry {
     public: QueueItem,
     audio: pp_audio::QueueItem,
+    media: Media,
+}
+
+#[derive(Clone)]
+struct Media {
+    server: String,
+    client: pp_subsonic::Client,
+    track_id: String,
+    cache: StreamCache,
+    original: StreamRequest,
+    quality: Transcode,
+}
+
+impl Media {
+    fn source(&self) -> pp_audio::StreamSource {
+        let mut request = self.original.clone();
+        if let Some(format) = self.quality.format.as_deref() {
+            request.url = self
+                .client
+                .stream_url(&self.track_id, self.quality.max_bit_rate, Some(format))
+                .as_url()
+                .clone();
+            request.cache_key = format!(
+                "{}:{format}:{}",
+                request.cache_key.trim_end_matches(":raw"),
+                self.quality.max_bit_rate.unwrap_or_default()
+            );
+            request.extension = Some(format.into());
+        }
+        let source = self.cache.source(request);
+        if self.quality.format.is_some() {
+            source.without_ranges()
+        } else {
+            source
+        }
+    }
 }
 
 pub enum Intent {
@@ -156,6 +205,10 @@ pub enum Intent {
     Favourite(String, bool),
     /// ReplayGain mode, preamp and the fallback for untagged audio (Settings > Playback).
     Gain(pp_audio::ReplayGainSettings),
+    /// Whether any progress bar is drawn as a waveform. When none is, analysis is skipped.
+    WaveformAnalysis(bool),
+    Quality(String, Transcode),
+    ReloadQuality(String),
     /// Put last session's queue back, paused, at a row and a position (Settings > General).
     Restore(Vec<Prepared>, usize, f64),
 }
@@ -164,6 +217,7 @@ enum Request {
     WarmOutput,
     Command(Intent, Option<oneshot::Sender<Result<(), Failure>>>),
     Queue(oneshot::Sender<Vec<QueueItem>>),
+    Waveform(String, oneshot::Sender<Option<Waveform>>),
 }
 
 #[derive(Clone)]
@@ -176,10 +230,14 @@ impl Control {
     pub fn start(app: AppHandle) -> std::io::Result<Self> {
         let (tx, rx) = mpsc::channel();
         let (view, snapshot) = watch::channel(Snapshot::default());
+        let spectrum = app.state::<Spectrum>().inner().clone();
         std::thread::Builder::new()
             .name("patina-playback".into())
             .spawn(move || {
-                let mut player = Playback::default();
+                let mut player = Playback {
+                    spectrum,
+                    ..Playback::default()
+                };
                 loop {
                     match rx.recv_timeout(Duration::from_millis(5)) {
                         Ok(Request::WarmOutput) => {
@@ -197,6 +255,9 @@ impl Control {
                         Ok(Request::Queue(reply)) => {
                             let _ = reply.send(player.queue());
                         }
+                        Ok(Request::Waveform(queue_id, reply)) => {
+                            let _ = reply.send(player.waveform(&queue_id));
+                        }
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
@@ -206,6 +267,7 @@ impl Control {
                     if player.dirty {
                         player.publish(&app, &view);
                     }
+                    player.poll_waveform(&app);
                 }
             })?;
         Ok(Self { tx, view: snapshot })
@@ -227,7 +289,7 @@ impl Control {
         let _ = self.tx.send(Request::Command(intent, None));
     }
 
-    async fn request(&self, intent: Intent) -> Result<(), Failure> {
+    pub(crate) async fn request(&self, intent: Intent) -> Result<(), Failure> {
         let (reply, receiver) = oneshot::channel();
         self.tx
             .send(Request::Command(intent, Some(reply)))
@@ -271,7 +333,7 @@ impl AudioCache {
         }
     }
 
-    async fn get(&self) -> Result<&StreamCache, Failure> {
+    pub(crate) async fn get(&self) -> Result<&StreamCache, Failure> {
         self.cache
             .get_or_try_init(|| {
                 let dir = self.directory.clone();
@@ -294,9 +356,14 @@ struct Engine {
 }
 
 impl Engine {
-    fn open(selection: DeviceSelection) -> Result<Self, Failure> {
+    fn open(selection: DeviceSelection, spectrum: Spectrum) -> Result<Self, Failure> {
         let (mut audio, output) =
-            DeviceOutput::open(BUFFER_FRAMES, selection).map_err(output_error)?;
+            DeviceOutput::open_with_spectrum(BUFFER_FRAMES, selection, spectrum)
+                .map_err(output_error)?;
+        audio.set_transport_fades(pp_audio::TransportFades {
+            seek_ms: 12,
+            ..Default::default()
+        });
         output.play().map_err(output_error)?;
         let events = audio.events();
         Ok(Self {
@@ -352,13 +419,21 @@ impl Engine {
         for event in self.events.try_iter() {
             match event {
                 PlayerEvent::State(state) => {
+                    tracing::info!(?state, "playback state changed");
                     self.state = state;
                     changed = true;
                 }
                 PlayerEvent::Position(_)
                 | PlayerEvent::QueueChanged(_)
-                | PlayerEvent::TrackChanged(_) => changed = true,
-                PlayerEvent::Error(_) => {
+                | PlayerEvent::TrackChanged(_)
+                | PlayerEvent::OutputChanged(_) => changed = true,
+                PlayerEvent::SeekFailed(_) => {
+                    error = Some(Failure::new(
+                        "seek",
+                        "Could not open audio at that position.",
+                    ));
+                }
+                PlayerEvent::Error(_) if error.is_none() => {
                     error = Some(Failure::new(
                         "audio",
                         "Playback encountered an audio error.",
@@ -375,28 +450,39 @@ impl Engine {
 #[derive(Default)]
 struct Playback {
     engine: Option<Engine>,
+    spectrum: Spectrum,
     view: PlayerState,
     order: Vec<String>,
     // Kept only during shuffle so the original order survives a manual track jump.
     unshuffled: Option<Vec<String>>,
     serial: u64,
-    seek_revision: u64,
     dirty: bool,
     stopped: bool,
     gain: pp_audio::ReplayGainSettings,
+    /// Off when every progress bar is drawn plainly (Settings > Appearance): nothing is analysed.
+    no_waveform: bool,
     last_checkpoint: Option<Instant>,
+    waveform_track: Option<pp_audio::TrackId>,
+    waveform_source: Option<Arc<dyn pp_audio::Source>>,
+    waveform_ready: bool,
+    waveform_checked: Option<Instant>,
 }
 
 impl Playback {
+    fn open_engine(&self, selection: DeviceSelection) -> Result<Engine, Failure> {
+        let mut engine = Engine::open(selection, self.spectrum.clone())?;
+        engine.audio.set_paused(true);
+        engine.audio.set_volume(self.view.volume);
+        engine.audio.set_muted(self.view.muted);
+        engine.audio.set_repeat(self.view.repeat.into());
+        engine.audio.set_replay_gain(self.gain);
+        engine.audio.set_waveform_analysis(!self.no_waveform);
+        Ok(engine)
+    }
+
     fn engine(&mut self) -> Result<&mut Engine, Failure> {
         if self.engine.is_none() {
-            let mut engine = Engine::open(DeviceSelection::SystemDefault)?;
-            engine.audio.set_paused(true);
-            engine.audio.set_volume(self.view.volume);
-            engine.audio.set_muted(self.view.muted);
-            engine.audio.set_repeat(self.view.repeat.into());
-            engine.audio.set_replay_gain(self.gain);
-            self.engine = Some(engine);
+            self.engine = Some(self.open_engine(DeviceSelection::SystemDefault)?);
         }
         Ok(self.engine.as_mut().expect("opened engine"))
     }
@@ -412,6 +498,7 @@ impl Playback {
                         track: prepared.track,
                     },
                     audio: prepared.audio,
+                    media: prepared.media,
                 }
             })
             .collect()
@@ -461,12 +548,14 @@ impl Playback {
             Previous => self.step(-1),
             Seek(secs) => self.seek(secs)?,
             SetPosition(queue_id, secs) => {
-                if self
-                    .view
-                    .current
-                    .as_ref()
-                    .is_some_and(|row| row.queue_id == queue_id)
-                {
+                if self.engine.as_ref().is_some_and(|engine| {
+                    engine
+                        .audio
+                        .queue()
+                        .current
+                        .and_then(|id| engine.entries.get(&id))
+                        .is_some_and(|row| row.public.queue_id == queue_id)
+                }) {
                     self.seek(secs)?;
                 }
             }
@@ -571,6 +660,49 @@ impl Playback {
                     engine.audio.set_replay_gain(settings);
                 }
             }
+            WaveformAnalysis(enabled) => {
+                self.no_waveform = !enabled;
+                // Look again: a waveform that was not wanted a moment ago is now.
+                self.waveform_ready = false;
+                if let Some(engine) = &mut self.engine {
+                    // The stream cache starts analysis by itself when a download completes: tell it
+                    // first, so the player's request for the current track is not refused.
+                    if let Some(entry) = engine.entries.values().next() {
+                        entry.media.cache.set_waveform_analysis(enabled);
+                    }
+                    engine.audio.set_waveform_analysis(enabled);
+                }
+            }
+            Quality(server, quality) => {
+                if let Some(engine) = &mut self.engine {
+                    let mut sources = HashMap::new();
+                    for (&id, entry) in &mut engine.entries {
+                        if entry.media.server == server && entry.media.quality != quality {
+                            entry.media.quality = quality.clone();
+                            entry.audio.source = Arc::new(entry.media.source());
+                            sources.insert(id, Arc::clone(&entry.audio.source));
+                        }
+                    }
+                    if !sources.is_empty() {
+                        engine.audio.update_sources(sources);
+                    }
+                }
+            }
+            ReloadQuality(queue_id) => {
+                if let Some(engine) = &mut self.engine
+                    && engine
+                        .audio
+                        .current_track()
+                        .and_then(|id| engine.entries.get(&id))
+                        .is_some_and(|entry| entry.public.queue_id == queue_id)
+                    && let Some(position) = engine.audio.reload_source().map_err(|_| {
+                        Failure::new("quality", "Could not switch the playing track’s quality.")
+                    })?
+                {
+                    self.view.position_secs = position.as_secs_f64();
+                    self.view.seek_revision += 1;
+                }
+            }
             Restore(tracks, index, position) => {
                 if tracks.is_empty() || index >= tracks.len() {
                     return Ok(());
@@ -593,13 +725,7 @@ impl Playback {
                         .select(&mut engine.audio, selection)
                         .map_err(output_error)?;
                 } else {
-                    let mut engine = Engine::open(selection)?;
-                    engine.audio.set_paused(true);
-                    engine.audio.set_volume(self.view.volume);
-                    engine.audio.set_muted(self.view.muted);
-                    engine.audio.set_repeat(self.view.repeat.into());
-                    engine.audio.set_replay_gain(self.gain);
-                    self.engine = Some(engine);
+                    self.engine = Some(self.open_engine(selection)?);
                 }
             }
             Favourite(track_id, favourite) => {
@@ -712,17 +838,18 @@ impl Playback {
 
     fn seek(&mut self, seconds: f64) -> Result<(), Failure> {
         if let Some(engine) = &mut self.engine {
-            let duration = self
-                .view
+            let duration = engine
+                .audio
+                .queue()
                 .current
-                .as_ref()
-                .map_or(0.0, |entry| entry.track.duration_secs as f64);
+                .and_then(|id| engine.entries.get(&id))
+                .map_or(0.0, |entry| entry.public.track.duration_secs as f64);
             if !seconds.is_finite() {
                 return Err(Failure::new("seek", "Choose a finite playback position."));
             }
             let seconds = seconds.max(0.0);
             let target = if duration > 0.0 {
-                seconds.min(duration)
+                seconds.min(duration - 0.001)
             } else {
                 seconds
             };
@@ -733,7 +860,7 @@ impl Playback {
                 .seek(time)
                 .map_err(|_| Failure::new("seek", "That position is not available yet."))?;
             self.view.position_secs = target;
-            self.seek_revision += 1;
+            self.view.seek_revision += 1;
         }
         Ok(())
     }
@@ -762,12 +889,60 @@ impl Playback {
         }
     }
 
+    fn waveform(&self, queue_id: &str) -> Option<Waveform> {
+        if self.no_waveform {
+            return None;
+        }
+        let engine = self.engine.as_ref()?;
+        let id = engine.audio.current_track()?;
+        let entry = engine.entries.get(&id)?;
+        if entry.public.queue_id != queue_id {
+            return None;
+        }
+        engine.audio.waveform(id).ok().flatten().map(Waveform::from)
+    }
+
+    fn poll_waveform(&mut self, app: &AppHandle) {
+        if self
+            .waveform_checked
+            .is_some_and(|since| since.elapsed() < Duration::from_millis(120))
+        {
+            return;
+        }
+        self.waveform_checked = Some(Instant::now());
+        let Some(engine) = &self.engine else { return };
+        let id = engine.audio.current_track();
+        let source = engine.audio.current_source();
+        let changed = self.waveform_track != id
+            || matches!((&self.waveform_source, source), (Some(old), Some(new)) if !Arc::ptr_eq(old, new));
+        self.waveform_track = id;
+        if changed {
+            self.waveform_source = source.cloned();
+        }
+        if changed {
+            self.waveform_ready = false;
+        }
+        let Some(queue_id) = id
+            .and_then(|id| engine.entries.get(&id))
+            .map(|entry| entry.public.queue_id.clone())
+        else {
+            return;
+        };
+        if !self.waveform_ready {
+            let waveform = self.waveform(&queue_id);
+            self.waveform_ready = waveform.is_some();
+            if changed || self.waveform_ready {
+                let _ = app.emit("player:waveform", WaveformUpdate { queue_id, waveform });
+            }
+        }
+    }
+
     fn pump(&mut self) -> Option<Failure> {
         let engine = self.engine.as_mut()?;
         // The decoder reports a failure once through its event stream.
         let _ = engine.output.pump(&mut engine.audio);
         let (changed, error) = engine.drain();
-        self.dirty |= changed;
+        self.dirty |= changed || engine.audio.seek_pending() != self.view.seek_pending;
         error
     }
 
@@ -802,13 +977,15 @@ impl Playback {
                 .filter(|pos| Some(pos.track) == queue.current)
             {
                 self.view.position_secs = position.time().as_secs_f64();
-            } else if sender.borrow().seek_revision == self.seek_revision
+            } else if sender.borrow().state.seek_revision == self.view.seek_revision
                 && current.as_ref().map(|row| &row.queue_id)
                     != self.view.current.as_ref().map(|row| &row.queue_id)
             {
                 self.view.position_secs = 0.0;
             }
             self.view.current = current;
+            self.view.stream = engine.audio.stream_info();
+            self.view.seek_pending = engine.audio.seek_pending();
             self.view.status = match engine.state {
                 _ if self.stopped => Status::Stopped,
                 pp_audio::PlayerState::Playing | pp_audio::PlayerState::Buffering => {
@@ -828,17 +1005,28 @@ impl Playback {
             next_cover = next_id.and_then(|id| engine.entries[&id].public.track.cover_id.clone());
         }
         let old = sender.borrow();
+        if old.state.status != self.view.status {
+            self.spectrum
+                .set_playing(self.view.status == Status::Playing);
+        }
         let queue_changed = old.state.queue_revision != self.view.queue_revision;
         let session_ids = if queue_changed {
             Some(self.queue().into_iter().map(|row| row.track.id).collect())
         } else {
             old.session_ids.clone()
         };
-        let snapshot = Snapshot {
+        let mut snapshot = Snapshot {
             state: self.view.clone(),
             queue_len: self.order.len(),
             next_cover,
-            seek_revision: self.seek_revision,
+            stream_spec: self
+                .engine
+                .as_ref()
+                .and_then(|engine| engine.audio.stream_spec()),
+            output: self
+                .engine
+                .as_ref()
+                .map(|engine| engine.output.description().to_owned()),
             session_ids,
         };
         if *old == snapshot {
@@ -846,16 +1034,20 @@ impl Playback {
         }
         let queue_id = self.view.current.as_ref().map(|row| &row.queue_id);
         let track_changed = old.state.current.as_ref().map(|row| &row.queue_id) != queue_id;
-        let position_changed = old.state.position_secs != self.view.position_secs || track_changed;
+        let seek_changed = old.state.seek_revision != self.view.seek_revision;
+        let position_changed =
+            old.state.position_secs != self.view.position_secs || track_changed || seek_changed;
         let checkpoint = queue_changed
             || track_changed
-            || old.seek_revision != self.seek_revision
+            || seek_changed
             || old.state.status != self.view.status
             || (position_changed
                 && self
                     .last_checkpoint
                     .is_none_or(|at| at.elapsed() >= SESSION_CHECKPOINT));
         drop(old);
+        self.view.revision += 1;
+        snapshot.state.revision = self.view.revision;
         sender.send_replace(snapshot);
         if checkpoint {
             sender
@@ -872,6 +1064,7 @@ impl Playback {
                 PlaybackPosition {
                     queue_id: queue_id.cloned(),
                     position_secs: self.view.position_secs,
+                    seek_revision: self.view.seek_revision,
                 },
             );
         }
@@ -920,6 +1113,25 @@ async fn prepare(app: &AppHandle, track_ids: Vec<String>) -> Result<Vec<Prepared
         .collect()
 }
 
+pub(crate) fn original_stream(
+    server: &str,
+    client: &pp_subsonic::Client,
+    track: &pp_subsonic::Track,
+) -> StreamRequest {
+    StreamRequest {
+        url: client
+            .stream_url(&track.id, None, Some("raw"))
+            .as_url()
+            .clone(),
+        headers: Default::default(),
+        cache_key: format!(
+            "{server}/{}:{:?}:{:?}:raw",
+            track.id, track.size, track.created
+        ),
+        extension: track.suffix.clone(),
+    }
+}
+
 async fn prepare_rows(
     app: &AppHandle,
     track_ids: Vec<String>,
@@ -938,41 +1150,22 @@ async fn prepare_rows(
     .await?;
     let state = app.state::<AudioCache>();
     let cache = state.get().await?;
-    // Settings > Playback: this server's transcoding choice. None means the original file.
-    let transcode = app.state::<crate::prefs::Prefs>().transcode(&id);
+    let prefs = app.state::<crate::prefs::Prefs>();
+    cache.set_waveform_analysis(prefs.wants_waveform());
+    let quality = prefs.transcode(&id);
     Ok(tracks
         .into_iter()
         .map(|row| {
             row.map(|(track, raw)| {
-                let mut audio = pp_audio::QueueItem::new(
-                    cache.source(StreamRequest {
-                        url: match &transcode {
-                            Some((format, rate)) => {
-                                client.stream_url(&track.id, *rate, Some(format))
-                            }
-                            None => client.stream_url(&track.id, None, Some("raw")),
-                        }
-                        .as_url()
-                        .clone(),
-                        headers: Default::default(),
-                        cache_key: match &transcode {
-                            Some((format, rate)) => format!(
-                                "{id}/{}:{:?}:{:?}:{format}:{}",
-                                track.id,
-                                raw.size,
-                                raw.created,
-                                rate.unwrap_or(0)
-                            ),
-                            None => {
-                                format!("{id}/{}:{:?}:{:?}:raw", track.id, raw.size, raw.created)
-                            }
-                        },
-                        extension: match &transcode {
-                            Some((format, _)) => Some(format.clone()),
-                            None => raw.suffix,
-                        },
-                    }),
-                );
+                let media = Media {
+                    server: id.clone(),
+                    client: client.clone(),
+                    track_id: track.id.clone(),
+                    cache: cache.clone(),
+                    original: original_stream(&id, &client, &raw),
+                    quality: quality.clone(),
+                };
+                let mut audio = pp_audio::QueueItem::new(media.source());
                 audio.artist = Some(track.artist_id.clone());
                 audio.album = Some(track.album_id.clone());
                 audio.duration = (track.duration_secs > 0)
@@ -985,7 +1178,11 @@ async fn prepare_rows(
                         album_peak: gain.album_peak,
                     };
                 }
-                Prepared { audio, track }
+                Prepared {
+                    audio,
+                    track,
+                    media,
+                }
             })
         })
         .collect())
@@ -1060,7 +1257,19 @@ action!(player_play() => Intent::Play);
 action!(player_pause() => Intent::Pause);
 action!(player_next() => Intent::Next);
 action!(player_previous() => Intent::Previous);
-action!(player_seek(position_secs: f64) => Intent::Seek(position_secs));
+#[tauri::command]
+pub async fn player_seek(
+    control: State<'_, Control>,
+    position_secs: f64,
+    queue_id: Option<String>,
+) -> Result<PlayerState, Failure> {
+    let intent = match queue_id {
+        Some(queue_id) => Intent::SetPosition(queue_id, position_secs),
+        None => Intent::Seek(position_secs),
+    };
+    control.request(intent).await?;
+    Ok(control.view.borrow().state.clone())
+}
 action!(player_set_volume(volume: f32) => Intent::Volume(volume));
 action!(player_set_muted(muted: bool) => Intent::Mute(muted));
 action!(player_set_shuffle(shuffle: bool) => Intent::Shuffle(shuffle));
@@ -1069,6 +1278,15 @@ action!(player_play_queue_item(queue_id: String) => Intent::GoTo(queue_id));
 action!(player_move_queue_item(queue_id: String, before_queue_id: Option<String>) => Intent::Move(queue_id, before_queue_id));
 action!(player_remove_queue_item(queue_id: String) => Intent::Remove(queue_id));
 action!(player_clear_queue() => Intent::Clear);
+
+#[tauri::command]
+pub async fn player_apply_quality(
+    queue_id: String,
+    control: State<'_, Control>,
+) -> Result<PlayerState, Failure> {
+    control.request(Intent::ReloadQuality(queue_id)).await?;
+    Ok(control.view.borrow().state.clone())
+}
 
 #[tauri::command]
 pub async fn player_play_now(
@@ -1187,7 +1405,11 @@ pub async fn player_set_output_device(
             .map_err(|_| Failure::new("output", "Choose an available audio output."))?,
         None => DeviceSelection::SystemDefault,
     };
-    control.request(Intent::Output(selection)).await
+    let result = control.request(Intent::Output(selection)).await;
+    if result.is_ok() {
+        tracing::info!("audio output changed");
+    }
+    result
 }
 
 const PLAY_LIST_LIMIT: u32 = 500;
@@ -1216,27 +1438,72 @@ pub async fn player_shuffle_all(app: AppHandle) -> Result<(), Failure> {
     replace(&app, ids, 0).await
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Waveform {
     peaks: Vec<f32>,
-    placeholder: bool,
+}
+
+impl From<pp_audio::Waveform> for Waveform {
+    /// Bars follow loudness (RMS), not sample peaks: mastered tracks hit near full scale on
+    /// almost every beat, so peaks draw a flat block. Each track is scaled so its loud
+    /// passages (98th percentile RMS) reach full height, which keeps quiet intros,
+    /// breakdowns and choruses visibly different.
+    fn from(waveform: pp_audio::Waveform) -> Self {
+        let rms: Vec<f32> = waveform
+            .buckets
+            .iter()
+            .map(|bucket| f32::from(bucket.rms) / 255.0)
+            .collect();
+        let mut sorted = rms.clone();
+        sorted.sort_by(f32::total_cmp);
+        let reference = sorted
+            .get(sorted.len().saturating_sub(1) * 98 / 100)
+            .copied()
+            .filter(|level| *level > 0.0)
+            .unwrap_or(1.0);
+        Self {
+            peaks: rms
+                .into_iter()
+                .map(|level| (level / reference).clamp(0.0, 1.0).powf(1.5))
+                .collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod waveform_tests {
+    use super::*;
+
+    #[test]
+    fn loud_master_still_shows_shape() {
+        // A loud track: peaks pinned near full scale, RMS varying between sections.
+        let buckets = [40u8, 120, 200, 210, 205, 150, 90, 200]
+            .into_iter()
+            .map(|rms| pp_audio::WaveformBucket { peak: 254, rms })
+            .collect();
+        let shown = Waveform::from(pp_audio::Waveform { buckets }).peaks;
+        assert!(shown[0] < 0.2, "quiet intro stays low: {}", shown[0]);
+        assert!(shown[6] < shown[2], "breakdown lower than chorus");
+        assert!(shown.iter().all(|h| (0.0..=1.0).contains(h)));
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WaveformUpdate {
+    queue_id: String,
+    waveform: Option<Waveform>,
 }
 
 #[tauri::command]
-pub fn player_waveform(track_id: String) -> Waveform {
-    use sha2::{Digest, Sha256};
-    let hash = Sha256::digest(track_id.as_bytes());
-    let peaks = (0..480)
-        .map(|index| {
-            let x = index as f32 / 479.0;
-            let envelope = (x * 15.0).min((1.0 - x) * 10.0).min(1.0);
-            let period = 8.0 + f32::from(hash[0]) / 20.0;
-            let crest = ((x * period).sin().abs() + f32::from(hash[index % 32]) / 255.0) * 0.4;
-            (envelope * crest).clamp(0.06, 1.0)
-        })
-        .collect();
-    Waveform {
-        peaks,
-        placeholder: true,
-    }
+pub async fn player_waveform(
+    queue_id: String,
+    control: State<'_, Control>,
+) -> Result<Option<Waveform>, Failure> {
+    let (reply, receiver) = oneshot::channel();
+    control
+        .tx
+        .send(Request::Waveform(queue_id, reply))
+        .map_err(|_| stopped())?;
+    receiver.await.map_err(|_| stopped())
 }

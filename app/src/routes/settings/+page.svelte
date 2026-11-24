@@ -3,11 +3,12 @@
   import { page } from '$app/state';
   import Icon from '$lib/components/Icon.svelte';
   import ServerSettings from '$lib/signin/ServerSettings.svelte';
+  import About from '$lib/settings/About.svelte';
   import Appearance from '$lib/settings/Appearance.svelte';
   import General from '$lib/settings/General.svelte';
   import Playback from '$lib/settings/Playback.svelte';
 
-  /* General, Server, Playback and Appearance are built. The other sections belong to other roadmap items and say so. */
+  /* General, Server, Playback, Appearance and About (about and diagnostics; the short label keeps seven tabs on one line) are built. The other sections belong to other roadmap items and say so. */
   const tabs = [
     { id: 'general', label: 'General', arrives: '' },
     { id: 'server', label: 'Server', arrives: '' },
@@ -15,6 +16,7 @@
     { id: 'appearance', label: 'Appearance', arrives: '' },
     { id: 'now-playing', label: 'Now Playing', arrives: 'Layout options for the Now Playing view arrive with its editor (roadmap 2.3).' },
     { id: 'shortcuts', label: 'Shortcuts', arrives: 'The shortcut list arrives with desktop integration (roadmap 1.8).' },
+    { id: 'about', label: 'About', arrives: '' },
   ] as const;
   type TabId = (typeof tabs)[number]['id'];
   /* The open section is in the address (?section=server), so Jump and links can open one and Back returns to the last. */
@@ -52,6 +54,8 @@
       <General />
     {:else if active === 'playback'}
       <Playback />
+    {:else if active === 'about'}
+      <About />
     {:else}
       <div class="pp-empty"><Icon name="settings" /><p class="pp-empty__title">{current.label} settings are not built yet</p><p>{current.arrives}</p></div>
     {/if}

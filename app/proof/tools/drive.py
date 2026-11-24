@@ -6,11 +6,13 @@ same engine and the same build a user gets. Nothing here uses Chromium.
 Usage from another script:
     with app(layout="appmenu:minimize,maximize,close") as d: ...
 """
-import contextlib, os, shutil, subprocess, sys, tempfile, time, urllib.request
+import contextlib, os, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 from selenium import webdriver
 from selenium.webdriver.common.options import ArgOptions
+
+from private_profile import profile_environment, require_headless, webdriver_ports
 
 ROOT = Path(__file__).resolve().parents[3]
 PROOF = Path(__file__).resolve().parents[1]
@@ -19,25 +21,32 @@ BINARY = Path(os.environ.get("PP_BINARY", ROOT / "target/debug/patina-player"))
 
 @contextlib.contextmanager
 def app(layout=None, config_dir=None, log=None, size=None):
-    scratch = Path(config_dir or tempfile.mkdtemp(prefix="pp-proof-config-"))
+    require_headless()
+    scratch = Path(config_dir or tempfile.mkdtemp(prefix="pp-proof-config-", dir="/tmp"))
+    env = profile_environment(scratch)
     timing = PROOF / "scratch-timing.log"
     timing.unlink(missing_ok=True)
-    env = dict(os.environ, PATINA_CONFIG_DIR=str(scratch), PATINA_LOG_THEME=str(timing))
+    env.update(PATINA_CONFIG_DIR=str(scratch), PATINA_LOG_THEME=str(timing))
     if layout:
         env["PATINA_BUTTON_LAYOUT"] = layout
+    port, native_port = webdriver_ports()
+    endpoint = f"http://127.0.0.1:{port}"
     out = open(log or PROOF / "scratch-driver.log", "w")
-    server = subprocess.Popen(["tauri-driver"], env=env, stdout=out, stderr=subprocess.STDOUT)
+    server = subprocess.Popen(["tauri-driver", "--port", port, "--native-port", native_port],
+                              env=env, stdout=out, stderr=subprocess.STDOUT)
     try:
         for _ in range(50):
+            if server.poll() is not None:
+                raise RuntimeError(f"Private WebDriver exited. See {out.name}")
             try:
-                urllib.request.urlopen("http://127.0.0.1:4444/status", timeout=0.5)
+                urllib.request.urlopen(f"{endpoint}/status", timeout=0.5)
                 break
             except Exception:
                 time.sleep(0.1)
         options = ArgOptions()
         options.set_capability("browserName", "wry")
         options.set_capability("tauri:options", {"application": str(BINARY)})
-        driver = webdriver.Remote(command_executor="http://127.0.0.1:4444", options=options)
+        driver = webdriver.Remote(command_executor=endpoint, options=options)
         try:
             wait(driver, "return !!document.querySelector('.pp-transport .pp-play') && innerWidth > 0")
             if size:
@@ -51,8 +60,6 @@ def app(layout=None, config_dir=None, log=None, size=None):
         server.terminate()
         server.wait(timeout=5)
         out.close()
-        if not config_dir:
-            shutil.rmtree(scratch, ignore_errors=True)
 
 
 def wait(driver, script, timeout=10.0, *args):

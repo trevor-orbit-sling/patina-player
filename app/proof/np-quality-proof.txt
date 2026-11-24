@@ -1,0 +1,18 @@
+Stream quality chip and popover (plan sections 1 and 2). Real window, private headless session, local Navidrome 0.64.2, debug build.
+Command: PP_HEADLESS_AUDIO=1 app/proof/tools/headless.sh uv run --with selenium --with pillow --with numpy python app/proof/tools/ui_now_playing.py quality
+Proof profile: /tmp/pp-np-proof-n6an2v2a
+
+Server check: {'checkedWith': 'flac', 'formats': [{'reason': None, 'format': 'opus', 'available': True}, {'reason': None, 'format': 'mp3', 'available': True}, {'reason': None, 'format': 'aac', 'available': True}]}
+PASS chip named the stream each time: ['FLAC 16/44.1', 'MP3 128', 'Opus 192', 'AAC 192']; keyboard walk chip -> Original/Convert -> Format -> Bitrate -> From the next song (focus back on the chip, FLAC kept playing, next song MP3 128 kbps measured); pointer in Now Playing: Opus 192, This song now switched the same queue row at 1.19 s from 1.06 s (Opus 207 kbps measured); AAC offered and decoded here at 129 kbps measured; Original restored; Escape closed only the popover; same panel saved the default in Settings; transport fits at 900x600
+
+An earlier run failed at the Escape step: Escape closed Now Playing as well as the popover. Fixed in routes/+layout.svelte.
+After this run the chip was changed to show the measured bitrate when it is more than 25% from the one asked for (the mono fixture's AAC measured 129 at "192").
+
+What the server really offers (checked by hand with curl against the same server):
+- The Subsonic API has no list of formats or bitrates. `stream` takes any `format` and any `maxBitRate`.
+- Asked for a format it has no converter for (format=wav, format=bogus) Navidrome sends Ogg/Opus and says nothing. So the app
+  asks for 64 kbps of each format once per server and reads the first bytes that come back.
+- The OpenSubsonic `transcoding` extension's getTranscodeDecision said canTranscode=false for AAC in every container tried
+  (aac, adts, m4a, mp4) while `stream?format=aac` on the same track returned real ADTS AAC. The stream check is the one used.
+- Opus above 256 kbps on a mono file returns a 291-byte error instead of audio (libopus limit per channel). Not handled yet.
+Screenshots (git-ignored): app/proof/ui/quality-*.png, mock-quality-*.png

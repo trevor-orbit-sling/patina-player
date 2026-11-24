@@ -92,7 +92,7 @@
           <h1 class="pp-card__title" tabindex="-1" bind:this={heading}>Connect to your music server</h1>
           <p class="pp-card__lede">Sign in once and Patina reconnects by itself. Test the connection first if you like; nothing is saved until you connect.</p>
         </div>
-        <ServerForm onsaved={connected} oncancel={() => onboarding.go('welcome')} cancelLabel="Back" />
+        <ServerForm showName onsaved={connected} oncancel={() => onboarding.go('welcome')} cancelLabel="Back" />
       {:else if step === 'sync'}
         <div>
           <h1 class="pp-card__title" tabindex="-1" bind:this={heading}>

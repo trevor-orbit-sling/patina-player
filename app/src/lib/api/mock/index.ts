@@ -4,8 +4,11 @@
  */
 import type { Api, AppPrefs, Id, LibraryApi, PlayerApi, PlayerState, PrefsApi, QueueItem, RepeatMode, Track, Waveform } from '../types';
 import { covers } from './covers';
+import { createInfo } from './info';
+import { createSpectrum } from './spectrum';
 import { START_QUEUE, lib, queries, search, shelves, trackAt } from './library';
 import { scenario } from './scenario';
+import { diagnostics } from './diagnostics';
 import { server } from './server';
 import { settings } from './settings';
 
@@ -80,13 +83,14 @@ function createPlayer(): PlayerApi {
   const rows = (ids: Id[]) => ids.map(trackAt).filter((t): t is Track => t !== undefined).map(row);
 
   let queue: QueueItem[] = rows(START_QUEUE);
+  let lyricOffset = 0;
   let state: PlayerState = {
     status: queue.length ? 'paused' : 'stopped', current: queue[0] ?? null, index: queue.length ? 0 : -1,
-    positionSecs: 0, volume: 0.7, muted: false, shuffle: false, repeat: 'all', queueRevision: 0,
+    positionSecs: 0, volume: 0.7, muted: false, shuffle: false, repeat: 'all', queueRevision: 0, revision: 0, seekRevision: 0, stream: null, seekPending: false,
   };
   const listeners = new Set<(state: PlayerState) => void>();
   const set = (patch: Partial<PlayerState>) => {
-    state = { ...state, ...patch };
+    state = { ...state, ...patch, revision: state.revision + 1 };
     for (const listener of listeners) listener(state);
   };
   const goTo = (index: number, status: PlayerState['status'] = state.status === 'stopped' ? 'playing' : state.status) => {
@@ -130,8 +134,14 @@ function createPlayer(): PlayerApi {
     pause: async () => { if (state.current) set({ status: 'paused' }); },
     next: async () => goTo(state.index + 1),
     previous: async () => (state.positionSecs > 3 ? set({ positionSecs: 0 }) : goTo(state.index - 1)),
-    seek: async (positionSecs) => {
-      if (state.current) set({ positionSecs: Math.min(Math.max(0, positionSecs), state.current.track.durationSecs) });
+    seek: async (positionSecs, queueId) => {
+      if (state.current?.queueId === queueId) {
+        set({
+          positionSecs: Math.min(Math.max(0, positionSecs), state.current.track.durationSecs),
+          seekRevision: state.seekRevision + 1,
+        });
+      }
+      return state;
     },
     setVolume: async (volume) => set({ volume: Math.min(1, Math.max(0, volume)), muted: false }),
     setMuted: async (muted) => set({ muted }),
@@ -191,11 +201,49 @@ function createPlayer(): PlayerApi {
       state = { ...state, queueRevision: state.queueRevision + 1 };
       goTo(Math.min(at, queue.length - 1), queue.length ? state.status : 'stopped');
     },
-    async waveform(trackId) {
+    subscribeWaveform: () => () => {},
+    /* Sample lyrics so both Now Playing layouts can be built without a server: synced for the first
+       queue row (with a 200-character line, CJK, right-to-left and an instrumental gap), plain for
+       the second, none for the third, and so on round. */
+    async lyrics(queueId) {
+      const at = queue.findIndex((item) => item.queueId === queueId);
+      if (at % 3 === 2) return null;
+      const words = [
+        'The river keeps its own slow time', 'and every stone remembers rain', '', 'I walked the long way round to find you',
+        'A line that will not fit on one row however wide the window is, because whoever wrote it kept adding clauses, and then a few more, until the singer ran out of breath and the page ran out of margin',
+        '夜の向こうに灯りがひとつ', 'في آخر الطريق ضوء صغير', 'Hold the note, let it fall', 'Verdigris on the copper bell', 'and we are older than this song',
+      ];
+      const lines = Array.from({ length: at % 3 === 0 ? 60 : 24 }, (_, index) => ({ start: at % 3 === 0 ? 4000 + index * 6000 : undefined, value: words[index % words.length] }));
+      return { lines, synced: at % 3 === 0, offsetMs: 0, adjustmentMs: lyricOffset, source: 'structured' };
+    },
+    adjustLyrics: async (_queueId, deltaMs) => (lyricOffset += deltaMs),
+    applyQuality: async () => state,
+    /* The sample server converts to Opus and MP3 and has no AAC converter, so the picker's
+       "unavailable, and why" state is on show in the mock. */
+    streamFormats: async () => ({
+      checkedWith: 'flac',
+      formats: [
+        { format: 'opus', available: true, reason: null },
+        { format: 'mp3', available: true, reason: null },
+        { format: 'aac', available: false, reason: 'The server has no AAC converter set up. It sent Opus instead.' },
+      ],
+    }),
+    async trackSource(trackId) {
+      const found = /^([A-Za-z0-9]+)(?: (\d+)\/([\d.]+))?(?: (\d+)(?: kbps)?)?$/.exec(trackAt(trackId)?.quality ?? '');
+      if (!found) return null;
+      const suffix = found[1].toLowerCase();
+      const lossless = ['flac', 'alac', 'wav'].includes(suffix);
+      return {
+        suffix, lossless, channels: 2, bitDepth: found[2] ? Number(found[2]) : null, sampleRate: found[3] ? Number(found[3]) * 1000 : null,
+        bitRateKbps: found[4] ? Number(found[4]) : found[2] ? Math.round(Number(found[2]) * Number(found[3]) * 2 * 0.58) : null,
+      };
+    },
+    async waveform(queueId) {
+      const trackId = queue.find((row) => row.queueId === queueId)?.track.id ?? queueId;
       let wave = waveforms.get(trackId);
       if (!wave) {
         if (waveforms.size > 64) waveforms.clear();
-        waveforms.set(trackId, (wave = { peaks: placeholderPeaks(trackId), placeholder: true }));
+        waveforms.set(trackId, (wave = { peaks: placeholderPeaks(trackId) }));
       }
       return wave;
     },
@@ -207,12 +255,16 @@ export function createMockApi(): Api {
      so the first keystroke in Jump is not the one that pays for it. */
   if (typeof window !== 'undefined') setTimeout(() => search('warm up'), 400);
   const player = createPlayer();
+  /* The sample spectrum moves only while the sample player is "playing". */
+  let playing = false;
+  player.subscribe((state) => { playing = state.status === 'playing'; });
+  void player.state().then((state) => { playing = state.status === 'playing'; });
   /* Preferences in the mock live for the session and change nothing: there is no audio to change. */
   let prefs: AppPrefs = {
     restoreQueue: true, closeToBackground: false, audioCacheMb: 1024, gainMode: 'off', gainPreampDb: 0, gainFallbackDb: 0,
-    gainPreventClipping: true, transcode: {},
+    gainPreventClipping: true, transcode: {}, progressTransport: 'waveform', progressNowPlaying: 'waveform',
   };
-  let notifications = true;
+  let notifications = false;
   let usage = { coverFiles: 412, coverBytes: 38_400_000, audioBytes: 512_000_000, audioLimitBytes: 1024 * 1024 * 1024 };
   const prefsApi: PrefsApi = {
     get: async () => prefs,
@@ -229,5 +281,5 @@ export function createMockApi(): Api {
     setOutputDevice: async () => {},
     restoreQueue: async (trackIds, index) => { await player.playNow(trackIds, index); await player.pause(); },
   };
-  return { library, player, covers, server, settings, prefs: prefsApi };
+  return { library, player, covers, server, settings, prefs: prefsApi, diagnostics, info: createInfo(), spectrum: createSpectrum(() => playing) };
 }

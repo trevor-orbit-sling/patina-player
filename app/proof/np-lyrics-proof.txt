@@ -1,0 +1,15 @@
+Now Playing lyrics layouts (plan section 3). Real window, private headless session, debug build.
+
+1. Real synced lyrics from the local Navidrome 0.64.2 (fixtures prepared with np_fixtures.py, then restored and byte-verified)
+Command: PP_HEADLESS_AUDIO=1 app/proof/tools/headless.sh uv run --with selenium --with pillow --with numpy python app/proof/tools/ui_now_playing.py lyrics
+Proof profile: /tmp/pp-np-proof-eafjct5c
+PASS L opened Split (cover 280 px); highlighted Fixture lyric line 03 at 2.880 s (expected 2.875); current line at 40% of the lyric area; line click and Down, Down, Enter both seeked; +0.5 s nudge saved; hand scroll offered Back to current line, which returned at once on click and by itself after 5.0 s; Immersive chosen by pointer, saved in the profile, kept across closing Now Playing; L toggled the transport popover; cover and button toggled lyrics; plain lyrics marked Not synced; empty state for a song with none
+
+2. Layout facts and measured contrast, mock covers: app/proof/np-lyrics-contrast.txt (0 failures).
+   Other lines at 55% measured 4.8:1 to 5.6:1 in light, dark and black at 1440x900 and 1000x700; the current line 13:1 to 16:1.
+   The scrim is 84% of the scrim role: a pure white cover would leave the 55% lines at about 4.7:1 by calculation. No sample cover is white.
+
+3. Reduced motion (Chromium, mock): showing lyrics runs no moving animation, only 150 ms opacity fades.
+
+Not proven: the fixture tracks have no cover art, so Immersive over a real server cover was only seen with the mock's covers.
+Screenshots (git-ignored): app/proof/ui/lyrics-real-*.png, lyrics-split-1440.png, lyrics-immersive-<mode>-<width>-<n>.png, mock-lyrics-*.png

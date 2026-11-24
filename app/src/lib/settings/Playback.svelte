@@ -1,10 +1,11 @@
 <script lang="ts">
   import { api } from '$lib/api';
-  import type { OutputDevice, ReplayGainMode, Transcode } from '$lib/api';
+  import type { OutputDevice, ReplayGainMode } from '$lib/api';
   import ChipGroup from '$lib/components/ChipGroup.svelte';
   import type { Option } from '$lib/components/chips';
   import Icon from '$lib/components/Icon.svelte';
   import { prefs } from '$lib/prefs.svelte';
+  import QualityPanel from '$lib/components/QualityPanel.svelte';
   import { servers } from '$lib/signin/servers.svelte';
   import { appPrefs } from './appPrefs.svelte';
 
@@ -35,17 +36,6 @@
     { value: 'off', label: 'Off' }, { value: 'track', label: 'Per track' }, { value: 'album', label: 'Per album' }, { value: 'auto', label: 'Automatic' },
   ];
   const dB = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(1)} dB`;
-  const FORMATS: { value: NonNullable<Transcode['format']> | ''; label: string }[] = [
-    { value: '', label: 'Original file' }, { value: 'opus', label: 'Opus' }, { value: 'mp3', label: 'MP3' }, { value: 'aac', label: 'AAC' }, { value: 'flac', label: 'FLAC' },
-  ];
-  const RATES = [96, 128, 192, 256, 320];
-  function setTranscode(serverId: string, change: Partial<Transcode>) {
-    if (!p) return;
-    const current = p.transcode[serverId] ?? { format: null, maxBitRate: null };
-    const next = { ...current, ...change };
-    const rest = Object.fromEntries(Object.entries(p.transcode).filter(([id]) => id !== serverId));
-    void appPrefs.set({ transcode: next.format ? { ...rest, [serverId]: next } : rest });
-  }
 </script>
 
 <div class="pp-settings pp-settings--one">
@@ -98,26 +88,12 @@
       </section>
 
       <section class="pp-set-group" aria-labelledby="p-trans">
-        <div class="pp-set-group__head"><h2 class="pp-set-group__title" id="p-trans">What each server sends</h2></div>
-        <p class="pp-set-row__help pp-set-group__msg">“Original file” plays exactly what is on the server. Choose a format to have the server convert on the way, which saves data on a slow link. It applies from the next track you start.</p>
+        <div class="pp-set-group__head"><h2 class="pp-set-group__title" id="p-trans">Stream quality</h2></div>
+        <p class="pp-set-row__help pp-quality-help">Each server has its own default. “Original” plays exactly what is on the server. Converting saves data on a slow or metered link. A change starts with the next song.</p>
         {#each servers.list as server (server.id)}
-          {@const choice = p.transcode[server.id] ?? { format: null, maxBitRate: null }}
-          <div class="pp-set-row">
-            <Icon name="server" />
-            <span class="pp-set-row__label pp-server-row__name" title={server.name}>{server.name}</span>
-            <span class="pp-cluster">
-              <label class="visually-hidden" for="t-f-{server.id}">Format from {server.name}</label>
-              <select class="pp-select" id="t-f-{server.id}" value={choice.format ?? ''} onchange={(event) => setTranscode(server.id, { format: (event.currentTarget.value || null) as Transcode['format'] })}>
-                {#each FORMATS as format (format.value)}<option value={format.value}>{format.label}</option>{/each}
-              </select>
-              {#if choice.format && choice.format !== 'flac'}
-                <label class="visually-hidden" for="t-r-{server.id}">Highest bitrate from {server.name}</label>
-                <select class="pp-select" id="t-r-{server.id}" value={String(choice.maxBitRate ?? '')} onchange={(event) => setTranscode(server.id, { maxBitRate: event.currentTarget.value ? Number(event.currentTarget.value) : null })}>
-                  <option value="">Server’s choice</option>
-                  {#each RATES as rate (rate)}<option value={String(rate)}>Up to {rate} kbit/s</option>{/each}
-                </select>
-              {/if}
-            </span>
+          <div class="pp-quality-server">
+            <h3 class="pp-quality-server__name" title={server.name}><Icon name="server" /><span>{server.name}</span>{#if server.active}<span class="pp-quality-server__tag">In use</span>{/if}</h3>
+            <QualityPanel {server} />
           </div>
         {:else}
           <div class="pp-empty"><Icon name="server" /><p class="pp-empty__title">No server yet</p><a class="pp-btn" href="/settings?section=server">Open server settings</a></div>
@@ -128,3 +104,12 @@
     {/if}
   </div>
 </div>
+
+<style>
+  .pp-quality-help { padding: 0 var(--pp-space-4) var(--pp-space-3); }
+  .pp-quality-server { display: grid; gap: var(--pp-space-3); padding: var(--pp-space-3) var(--pp-space-4) var(--pp-space-4); }
+  .pp-quality-server + .pp-quality-server { box-shadow: inset 0 1px 0 var(--md-sys-color-outline-variant); }
+  .pp-quality-server__name { display: flex; align-items: center; gap: var(--pp-space-2); font-size: var(--pp-text-m); font-weight: 650; min-inline-size: 0; }
+  .pp-quality-server__name span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+  .pp-quality-server__tag { flex: none; font-size: var(--pp-text-xs); font-weight: 550; color: var(--md-sys-color-on-surface-variant); }
+</style>

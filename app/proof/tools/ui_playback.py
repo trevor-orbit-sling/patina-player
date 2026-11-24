@@ -160,8 +160,7 @@ def main():
         select(driver, "#p-device", output["id"])
         eventually(lambda: (call(driver, "settings_get", key="ui") or {}).get("output", {}).get("id") == output["id"],
                    "proof sink saving through Playback settings")
-        select(driver, "[id^=t-f-]", "mp3")
-        select(driver, "[id^=t-r-]", "128")
+        select(driver, ".pp-settings select[aria-label^='Stream quality for']", "mp3:128")
         eventually(lambda: call(driver, "prefs_get")["transcode"].get(server["id"]) ==
                    {"format": "mp3", "maxBitRate": 128}, "128 kbit/s MP3 preference")
         shot(driver, "polish-playback-output.png")
@@ -172,7 +171,7 @@ def main():
         info = verify_transcode()
         note(f"PASS 128 kbit/s MP3 played at {level(capture):.2f} dBFS; actual cached response: {info}")
 
-        select(driver, "[id^=t-f-]", "")
+        select(driver, ".pp-settings select[aria-label^='Stream quality for']", "")
         eventually(lambda: not call(driver, "prefs_get")["transcode"], "original-file setting")
         with record("gain-off") as capture:
             call(driver, "player_play_now", trackIds=[ids[0]], startIndex=0)

@@ -5,7 +5,7 @@
   import { count } from '$lib/format';
   import { playlistHref } from '$lib/nav';
   import { query } from '$lib/query.svelte';
-  import { servers } from '$lib/signin/servers.svelte';
+  import ServerSwitcher from '$lib/signin/ServerSwitcher.svelte';
   import WindowControls from '$lib/window/WindowControls.svelte';
   import { shell } from '$lib/window/shell.svelte';
   import Icon from './Icon.svelte';
@@ -40,9 +40,7 @@
 <nav class="pp-sidebar" aria-label="Library">
   <div class="pp-sidebar__head" data-tauri-drag-region="deep">
     <WindowControls buttons={shell.buttons.left} />
-    <p class="server" title={servers.active ? `${servers.active.username} at ${servers.active.url}` : undefined}>
-      <span class={['pp-status-dot', !servers.active && 'pp-status-dot--off']} aria-hidden="true"></span><span class="pp-server__name">{servers.active?.name ?? 'No server'}</span>
-    </p>
+    <ServerSwitcher />
   </div>
   <div class="pp-sidebar__scroll">
     <ul role="list">{@render item('/', 'Home', 'house')}</ul>
@@ -63,24 +61,20 @@
   </div>
   <div class="pp-sidebar__foot">
     <ul role="list">{@render item('/settings', 'Settings', 'settings')}</ul>
-    <p class="pp-sync" role="status">
-      {#if !isTauriBackend}
-        <Icon name="info" /><span>Sample data. Nothing is streamed.</span>
+    <!-- Quiet when all is well: the server block's dot and tooltip carry "synced" and when. This line
+         only appears while a sync runs or after one failed. -->
+    <div role="status">
+      {#if !isTauriBackend && sync.status.status !== 'running' && sync.status.status !== 'error'}
+        <p class="pp-sync"><Icon name="info" /><span>Sample data. Nothing is streamed.</span></p>
       {:else if sync.status.status === 'running'}
-        <Icon name="refresh-cw" /><span>Syncing: {count(sync.status.progress.albumsFetched)} albums so far</span>
+        <p class="pp-sync"><Icon name="refresh-cw" /><span>Syncing: {count(sync.status.progress.albumsFetched)} albums · {count(sync.status.progress.tracksFetched)} tracks</span></p>
       {:else if sync.status.status === 'error'}
-        <Icon name="triangle-alert" /><span>The last sync stopped. <a class="pp-link" href="/settings?section=server">See why</a></span>
-      {:else if servers.active?.lastSyncedAt}
-        <Icon name="check" /><span>Synced {new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(servers.active.lastSyncedAt))}</span>
-      {:else}
-        <Icon name="info" /><span>Not synced yet</span>
+        <p class="pp-sync"><Icon name="triangle-alert" /><span>The last sync stopped. <a class="pp-link" href="/settings?section=server">See why</a></span></p>
       {/if}
-    </p>
+    </div>
   </div>
 </nav>
 
 <style>
-  /* The server switcher becomes a button with a menu when servers exist (roadmap 1.1). Until then it is a label. */
-  .server { display: flex; align-items: center; gap: var(--pp-space-2); min-inline-size: 0; flex: 1; block-size: var(--pp-control); padding-inline: var(--pp-space-2); font-weight: 650; pointer-events: none; }
   .pp-sidebar__head { gap: var(--pp-space-1); }
 </style>

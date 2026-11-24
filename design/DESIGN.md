@@ -6,7 +6,7 @@
 > from the master UI page. If code and this file disagree, fix one of them in the same change.
 
 Master UI page: `design/master.html` (open the file; no server, no network) · Sources: `design/src/` ·
-Roadmap items covered: Phase 0 design guidance, 1.1, 1.3–1.8, 1.10 · Last reviewed: 2026-11-24
+Roadmap items covered: Phase 0 design guidance, 1.1, 1.3–1.8, 1.10, diagnostics · Last reviewed: 2026-11-24
 
 **Status: direction picked by the agent, not yet confirmed.** Trevor's approval goes in section 9.
 
@@ -158,8 +158,14 @@ Sizes are in rem so the desktop text-scale setting applies.
 - **Queue:** docked from 1200 px window width. Below that it slides over the browser from the right.
 - **Transport:** cover and title, controls, waveform with times, tools. Below 1100 px shuffle,
   repeat, lyrics, output and the volume slider fold away. Minimum window is 900 x 600.
-- **Now Playing:** cover on the left three-fifths, track and controls on the right, over a blurred
-  copy of the cover under a 78% surface veil. A solid surface is the alternative (`data-bg="solid"`).
+- **Now Playing:** one centred composition (plan section 5): the cover and the info column as a group,
+  48 px apart, centred in the window. The cover's edge is the smaller of the free height and 46% of the
+  window's width; the info column is as tall as the cover and 360 to 640 px wide, with the track at the
+  cover's top edge, the waveform and controls in the middle, and Next up at its bottom edge. No panel
+  behind the cover; a cover that is not square keeps its shape in the square slot. The context line in
+  the bar sits on the window's centre line. Below 1100 px the cover goes above the info, still one
+  centred column. All of it over a blurred copy of the cover under a 78% surface veil; a solid surface
+  is the alternative (`data-bg="solid"`).
 - **Cards:** only for settings groups (the GNOME boxed-list look). Everything else is rows, grids
   and tone steps.
 
@@ -182,6 +188,15 @@ Each is on the master page with its states pinned (`#components`) and in use in 
 | General and Playback rows | Single column up to 640 px. Put a switch, select or slider next to its label and help. Keep status messages aligned with the row text. | `#general-settings` | Separating controls from the help that describes their effect |
 | Saved server row | Show the active server as "In use". Keep connection actions on the right and the server facts beneath the identity. Truncated names and addresses carry their full text in `title`. | `#servers` | Omitting the active marker or making the full address inaccessible |
 | Server write permissions | Separate group under each server. Every switch starts off and links to its own label and help. "Not sent yet" identifies preferences saved for later versions. | `#servers` | Making one server's permission look like an app-wide setting |
+| Sidebar server block | A button as wide as its name: state dot, name, chevron. Named after the server's host (`music.example.net`) unless the user names it. Click opens a 288 px popover (menu surface): Rename in place, Switch server when several are saved, Server settings. The dot is the sync state by shape and colour (solid synced, pulsing ring syncing, diamond error, grey ring offline). A tooltip on hover (600 ms) or keyboard focus (at once) gives name, user, state with an icon, and last synced. The sidebar footer shows a sync line only while syncing or after a failure | `#server-block` | Showing the URL as the name, a permanent "Synced" line, or colour as the only state cue |
+| About & diagnostics | Settings tab "About". Report actions first (Copy diagnostics is the page's one primary button, Export a debug bundle asks for a path inline), then facts, a memory table with a total, the last 200 log lines in a mono box that scrolls inside itself, and the developer overlay switch. Nothing shown or copied is a credential; log lines are redacted again in the UI | `#diagnostics` | Summarising an error instead of showing its real text, or letting the log widen the page |
+| Developer overlay | Ctrl+Shift+D. 320 px, top right under the header bar, `inverse-surface`, mono tabular numbers. Never animates, never takes focus. Development builds always; release builds behind the About switch | `#diagnostics` | Measuring while hidden, or covering the window buttons |
+| Segmented control | Radiogroup of equal-width segments on `surface-container-highest`, one `surface` thumb that slides 150 ms for a pointer and jumps for the keyboard. 28 px, or 44 px with a second line. A whole row can be off (`aria-disabled`, no tab stop) | `app/src/lib/components/Segmented.svelte` (not on the master page yet) | More than five segments, or using it for actions |
+| Stream quality chip | Names the stream, never the setting: "FLAC 16/44.1", "FLAC · Lossless", "MP3 320", "Opus 192" plus a small convert glyph, "…" while unknown. 24 px face with a 1 px outline inside a 32 px target. Read from the decoder; the file's tags until then | `QualityControl.svelte` (not on the master page yet) | Showing "Original", or saying "Lossless" of a lossy codec |
+| Stream quality popover | 360 px, radius l, floats. Two radios: Original (the file's facts and data per hour) and Convert on the server, with a Format row and a Bitrate row of segments under it, off while Original is chosen. A format the server did not really send when asked is off with the reason beneath. "This song now" or "From the next song" (the default) appears when the playing song still has the old stream. Saves as it changes. The same body is the per-server default in Settings > Playback | `QualityPanel.svelte` (not on the master page yet) | A native select, or offering a format the server cannot make |
+| Lyrics | One component, three dresses. Panel: the transport's popover. Split: the cover shrinks to 280 px at the top-left, the track and controls beside it, lyrics below; current line 28/36 weight 600, others 20 px at 60%. Immersive: the whole window over the cover at `blur(48px) saturate(1.2)` under `--pp-scrim-lyrics` (84% scrim); current 32/44, others 24/36 at 55%; a 56 px cover and the controls in one row at the bottom; chrome inside reads its roles through `.pp-on-scrim`. Current line held 40% down; a hand scroll pauses that and shows "Back to current line" (returns by itself after 5 s); lines are one tab stop, Up/Down move, Enter seeks. L toggles lyrics anywhere. Pointer changes slide the cover and info for 220 ms (transform only); L and reduced motion do not | `Lyrics.svelte`, `NowPlaying.svelte` (not on the master page yet) | Opacity below 55% on the other lines, or animating a keyboard toggle |
+| Artist and album info popover | Opened by clicking the album or artist name in Now Playing, hung from that name. 400 px, at most 70% of the window's height, scrolls inside, radius l, floats. 72 px picture (round for an artist), name, local facts; actions at once (the one primary is Open artist / Open album); then the server's biography or notes clamped to three lines with Read more, similar artists as chips, and links that open in the system browser marked with an arrow. Skeleton while the text is fetched; "No biography on the server"; a fetch error with Try again that leaves the actions working. Focus goes to the first action and back to the name | `InfoPopover.svelte` (not on the master page yet) | Loading remote images in the webview, or blocking the actions on the biography |
+| Spectrum | A band of 56 bars in Now Playing's info column, above "Next up", up to 27% of the cover's height. One canvas at the device's pixel ratio; bars 2.5 px apart with radius xs on top, `primary` when loud and leaning to `primary-container` when quiet; no gradient, no glow. `aria-hidden`. Frames are asked for only while it is on screen and the window is showing; nothing is drawn once the bars have fallen. Turned off in Now Playing's More menu or Settings > Appearance; off by default under reduced motion. Hidden in Immersive lyrics | `Spectrum.svelte` (not on the master page yet) | Per-bar DOM nodes, or drawing while paused or hidden |
 | Toast, banner, empty | Toast on `inverse-surface` with Undo. Banner on `error-container` with a retry | `#components` | "Something went wrong" |
 
 Appearance always shows the Omarchy theme chip. When the active palette is unavailable, dim the chip
@@ -213,7 +228,7 @@ base palette live. The theme mode and now playing colour settings still apply.
 - No control that exists only on hover. Touchpads and keyboards cannot find it.
 - No animation on Jump or on anything started from the keyboard.
 - No pills for chips or buttons, and no radius outside the scale. `[check]`
-- No bundled fonts, remote fonts, remote images or scripts. Strict CSP. `[check]`
+- No remote fonts, remote images or scripts. Strict CSP. Fonts are bundled locally (see §9). `[check]`
 - No borders between panels. Tone steps do that job.
 - No second accent. `tertiary` is for the info banner only.
 - No uppercase tracked labels, gradient text, glow or glass.
@@ -228,6 +243,7 @@ base palette live. The theme mode and now playing colour settings still apply.
 | S1.5.8 interactive text 14 px | Chips and segmented options are 13 px | Dense desktop tool, pointer and keyboard only |
 | S1.6.5 controls 40 to 44 px | Controls are 32 px | Matches GNOME and KDE control height. Targets stay above the 24 px floor (S5.1.10) |
 | S4.2.1 focus ring 3 px | 2 px ring, 2 px offset, in `primary` | Matches the desktop's own focus ring |
+| Theming contract rule 1 (components read roles as the engine wrote them) | Inside Immersive lyrics, `.pp-on-scrim` (in `app.css`) points `on-surface`, `primary`, `outline` and the container roles at inks that work on the dark lyrics scrim in every mode (`--pp-on-scrim`, `--pp-primary-on-scrim` in the token file, chosen with `light-dark()`) | The scrim is dark in light mode too, so the light scheme's own inks would fail contrast there. Only tokens are used; nothing is a literal |
 | S6.5.1 phone checks | Not run | Linux desktop only. S5.4 used instead |
 | S2.4 URL state | Master page keeps scheme state in the URL. The app has no URL bar | Tauri app; view state persists through Rust settings |
 
@@ -245,6 +261,23 @@ base palette live. The theme mode and now playing colour settings still apply.
   window buttons, takes focus when it opens, returns it to the Queue button, and closes on Esc or a
   click outside. The window buttons sit in the queue's head whenever the queue is showing. The
   master page still shows the old sketch and needs the same change.
+
+- 2026-11-24 Server naming (Trevor). The top-left showed the raw URL. A server is now named after
+  its host unless the user names it, existing names equal to the URL are migrated once, and the name
+  is renamed in place from the sidebar.
+- 2026-11-24 Sidebar sync line (Trevor). "Synced 24 Nov 2026, 7:55 pm" under Settings wasted space.
+  That information now lives in the server block's tooltip; the footer speaks only while syncing or
+  after a failed sync. Do not bring back a permanent status line.
+- 2026-11-24 The About tab is labelled "About", not "About & diagnostics": seven tabs must fit on
+  one line with the queue docked at 1280 px. Flagged for Trevor.
+
+- **2026-11-24 — Bundled fonts allowed.** Trevor asked for popular Google Fonts. 20 OFL/Apache
+  fonts ship in the app and load only when chosen; system font stays the default. Remote fonts
+  remain banned.
+- **2026-11-24 — Immersive lyrics over a blurred cover.** A background treatment of the cover in
+  Now Playing, with a token scrim for 4.5:1. Glass on chrome stays banned.
+- **2026-11-24 — Quality chip names the stream** ("FLAC 16/44.1", "Opus 192"), not the setting
+  ("Original"). Plan: `design/plans/2026-11-24-quality-and-lyrics.md`.
 
 ## 10. Where it lives in code
 

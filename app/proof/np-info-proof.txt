@@ -1,0 +1,15 @@
+Artist and album info popovers (plan section 7). Debug build.
+
+1. Real window, private headless session, real backend, local Navidrome 0.64.2 (Last.fm off there, so this is the empty state)
+Command: PP_HEADLESS_AUDIO=1 app/proof/tools/headless.sh uv run --with selenium --with pillow --with numpy python app/proof/tools/ui_now_playing.py info
+Proof profile: /tmp/pp-np-proof-vs6fz01f
+PASS artist popover from the name in Now Playing: Patina Test Ensemble, 1 album · 3 tracks, 'No biography on the server.', focus on Open artist, 400 px; Play all queued 3 tracks by the artist; album popover from the keyboard (no animation): The Sine Suite, 3 tracks · 0 min · FLAC, 'No notes for this album on the server.'; Escape closed only the popover and returned focus to the name; Open album went to the album page and closed Now Playing
+
+2. Filled, loading and error states: mock data in Chromium (just ui, ?mock), driven by a script
+loading skeleton shown first, focus on "Open artist"; Read more expanded in place (400x517, inside the 70% limit of 630);
+a similar-artist chip swapped the popover to that artist; Escape closed only the popover with focus back on the name;
+keyboard open had no animation; a failed notes fetch showed "Couldn't fetch the notes ... Everything above still works." with Try again; no page errors.
+
+Not built: the menu of credited artists for multi-artist tracks (the track row carries one artist id), the same popovers from the
+transport bar's title line, and Shift+I in Jump. A real biography from a server with Last.fm on has not been seen.
+Screenshots (git-ignored): app/proof/ui/info-real-*.png, mock-info-*.png
