@@ -345,3 +345,46 @@ async fn typed_media_lyrics_queue_and_allowed_writes() {
     client.scrobble("x", false, Some(123)).await.unwrap();
     peer.join().unwrap();
 }
+
+#[tokio::test]
+async fn info_endpoints_decode_optional_metadata_and_parameters() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.server_addr());
+    let worker = std::thread::spawn(move || {
+        for request in server.incoming_requests().take(4) {
+            let url = request.url().to_owned();
+            let body = if url.starts_with("/rest/getArtistInfo2.view?") {
+                assert!(url.contains("id=artist"));
+                r#"{"artistInfo2":{"biography":"Hello &amp; goodbye","similarArtist":[{"id":"b","name":"B"}]}}"#
+            } else if url.starts_with("/rest/getAlbumInfo2.view?") {
+                assert!(url.contains("id=album"));
+                r#"{"albumInfo":{}}"#
+            } else if url.starts_with("/rest/getTopSongs.view?") {
+                assert!(url.contains("artist=A+B") && url.contains("count=3"));
+                r#"{"topSongs":{"song":[{"id":"t","title":"Track"}]}}"#
+            } else {
+                assert!(
+                    url.starts_with("/rest/getSimilarSongs2.view?")
+                        && url.contains("id=t")
+                        && url.contains("count=2")
+                );
+                r#"{"similarSongs2":{}}"#
+            };
+            let body = format!(
+                "{{\"subsonic-response\":{{\"status\":\"ok\",{}}}}}",
+                &body[1..body.len() - 1]
+            );
+            request
+                .respond(tiny_http::Response::from_string(body))
+                .unwrap();
+        }
+    });
+    let client = local(&address, "test", AuthMode::SaltedToken, None);
+    let artist = client.get_artist_info2("artist").await.unwrap();
+    assert_eq!(artist.biography, "Hello &amp; goodbye");
+    assert_eq!(artist.similar_artist[0].id, "b");
+    assert_eq!(client.get_album_info2("album").await.unwrap().notes, "");
+    assert_eq!(client.get_top_songs("A B", 3).await.unwrap()[0].id, "t");
+    assert!(client.get_similar_songs2("t", 2).await.unwrap().is_empty());
+    worker.join().unwrap();
+}
