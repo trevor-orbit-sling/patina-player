@@ -74,17 +74,19 @@ def launch(config_dir, size):
     timing = PROOF / "scratch-timing.log"
     env = dict(os.environ, PATINA_CONFIG_DIR=str(config_dir), PATINA_LOG_THEME=str(timing))
     out = open(PROOF / "scratch-ui-driver.log", "w")
-    server = subprocess.Popen(["tauri-driver"], env=env, stdout=out, stderr=subprocess.STDOUT)
+    # Several agents run proofs on this machine at once and the default port is shared: PP_DRIVER_PORT gives a run its own.
+    port = int(os.environ.get("PP_DRIVER_PORT", "4444"))
+    server = subprocess.Popen(["tauri-driver", "--port", str(port), "--native-port", str(port + 1)], env=env, stdout=out, stderr=subprocess.STDOUT)
     try:
         for _ in range(50):
             try:
-                urllib.request.urlopen("http://127.0.0.1:4444/status", timeout=0.5); break
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=0.5); break
             except Exception:
                 time.sleep(0.1)
         options = ArgOptions()
         options.set_capability("browserName", "wry")
         options.set_capability("tauri:options", {"application": str(BINARY)})
-        driver = webdriver.Remote(command_executor="http://127.0.0.1:4444", options=options)
+        driver = webdriver.Remote(command_executor=f"http://127.0.0.1:{port}", options=options)
         try:
             wait(driver, "return innerWidth > 0 && !!document.querySelector('.pp-transport, .pp-welcome')", 20)
             if size: resize(driver, *size)
