@@ -51,5 +51,5 @@ PASS  no uncaught errors: []
 1.3 View settings survive a restart (same profile folder, app closed and started again)
 PASS  Albums came back as ['list', 'year', 'Ascending']; Tracks columns came back as [['index', 60], ['title', 340], ['album', 140], ['favourite', 28], ['durationSecs', 64]] (before the restart: [['index', 60], ['title', 340], ['album', 140], ['favourite', 28], ['durationSecs', 64]]), sorted by Time ascending
 PASS  Reset columns restores the default layout: ['index', 'title', 'artist', 'album', 'favourite', 'durationSecs'] (Year, Plays and Quality fold away at this table width)
-INFO  profile left in place: /tmp/pp-ui-proof-5fmpmz1a
+INFO  profile left in place: /tmp/pp-ui-proof-kjwd8pv_
 INFO  0 failures

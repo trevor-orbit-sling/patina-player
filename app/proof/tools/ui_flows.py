@@ -47,10 +47,14 @@ if want("signin"):
     URL, USER, PASS = "input[type=url]", "input[autocomplete=username]", "input[autocomplete=current-password]"
     SECRET = "correct-horse-battery-7781"
     with app(scenario="firstrun") as d:
-        wait(d, "return location.pathname === '/welcome' && !!document.querySelector('.pp-card form')")
-        time.sleep(0.3)
+        wait(d, "return location.pathname === '/welcome' && !!document.querySelector('.pp-steps')")
+        first = js(d, "return [document.querySelector('.pp-card__title').textContent, document.activeElement.textContent.trim(), !!document.querySelector('.pp-sidebar')]")
+        log.note(first == ["Welcome to Patina Player", "Connect a server", False], f"no server saved: the app opens on the set-up card alone, step 1 (heading, focused button, sidebar present) = {first}")
+        shot(d, "signin-welcome-step.png")
+        js(d, "document.activeElement.click()")
+        wait(d, "return !!document.querySelector('.pp-card form')"); time.sleep(0.3)
         state = js(d, "return [location.pathname, document.querySelector('.pp-card__title').textContent, document.activeElement.type, !!document.querySelector('.pp-sidebar'), document.title]")
-        log.note(state[:4] == ["/welcome", "Connect to your music server", "url", False], f"no server saved: the app opens on the welcome card alone (path, heading, focused field type, sidebar present, title) = {state}")
+        log.note(state[:2] == ["/welcome", "Connect to your music server"] and state[3] is False, f"step 2, Connect (path, heading, focused field type, sidebar present, title) = {state}")
         shot(d, "signin-welcome.png")
         give_keyboard_focus(d)
 
@@ -114,9 +118,11 @@ if want("signin"):
         banner = js(d, BANNER)
         log.note(bool(banner) and "keyring" in banner and "/welcome" in d.current_url, f"keyring refuses on save: “{banner}”")
         fill(d, PASS, SECRET); test(save=True)
+        wait(d, "return document.querySelector('.pp-steps__step.is-current')?.textContent.includes('Library')", 10)
+        js(d, "[...document.querySelectorAll('.pp-form__actions button')].find((b) => b.textContent.trim() === 'Skip the rest').click()")
         wait(d, "return location.pathname === '/' && !!document.querySelector('.pp-sidebar')", 10); time.sleep(0.6)
         landed = js(d, "return [location.pathname, document.querySelector('.pp-server__name').textContent, document.querySelectorAll('.pp-shelf').length]")
-        log.note(landed[0] == "/" and landed[1] == "music.example.net" and landed[2] >= 3, f"Save and connect: straight into the library (path, server name in the sidebar, Home shelves) = {landed}")
+        log.note(landed[0] == "/" and landed[1] == "music.example.net" and landed[2] >= 3, f"Save and connect goes to the sync step; “Skip the rest” lands in the library (path, server name in the sidebar, Home shelves) = {landed}")
         leaked = js(d, "const all = JSON.stringify(Object.entries(localStorage)) + JSON.stringify(Object.entries(sessionStorage)) + document.documentElement.outerHTML; return [arguments[0], 'keyring', 'wrong'].filter((p) => all.includes('\"' + p) || all.includes(p + '\"') || all.includes(arguments[0]))", SECRET)
         log.note(SECRET not in leaked, f"the test password is nowhere in localStorage, sessionStorage or the page after saving (mock boundary; the Rust keyring proof is pp-subsonic’s): found {[p for p in leaked if p == SECRET]}")
 
@@ -136,7 +142,7 @@ if want("signin"):
         fill(d, URL, "https://flat.example.net"); click(d, ".pp-form__actions .pp-btn--primary", 1.0)
         names = js(d, "return [...document.querySelectorAll('.pp-server-row__name:not(.pp-set-row__help)')].map((e) => e.textContent.trim().replace(/\\s+/g, ' '))")
         log.note(len(names) == 2 and names[0].endswith("In use") and names[1] == "Flat", f"a second server is saved and listed; the first stays in use: {names}")
-        js(d, "[...document.querySelectorAll('.pp-server-row')][1].querySelectorAll('.pp-server-row__tools button')[2].click()"); time.sleep(0.2)
+        js(d, "[...[...document.querySelectorAll('.pp-server-row')][1].querySelectorAll('.pp-server-row__tools button')].find((b) => b.textContent.trim().startsWith('Remove')).click()"); time.sleep(0.2)
         ask = js(d, "return [...document.querySelectorAll('.pp-server-row')][1].querySelector('.pp-server-row__tools').textContent.replace(/\\s+/g, ' ').trim()")
         js(d, "[...document.querySelectorAll('.pp-server-row')][1].querySelector('.pp-btn--danger').click()"); time.sleep(0.4)
         log.note("Remove Flat?" in ask and len(js(d, "return [...document.querySelectorAll('.pp-server-row')]")) == 1, f"Remove asks first, in place (“{ask}”), then removes")

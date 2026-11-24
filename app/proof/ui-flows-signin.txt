@@ -2,7 +2,8 @@ Sign-in, browse, Jump and Now Playing in the release window: /home/trevor/Develo
 
 
 1.1 Sign-in: first-run welcome card (mock scenario 'firstrun': no server saved)
-PASS  no server saved: the app opens on the welcome card alone (path, heading, focused field type, sidebar present, title) = ['/welcome', 'Connect to your music server', 'url', False, 'Welcome · Patina Player']
+PASS  no server saved: the app opens on the set-up card alone, step 1 (heading, focused button, sidebar present) = ['Welcome to Patina Player', 'Connect a server', False]
+PASS  step 2, Connect (path, heading, focused field type, sidebar present, title) = ['/welcome', 'Connect to your music server', None, False, 'Set up · Patina Player']
 PASS  empty form, Save: each field is marked invalid with its own message and focus goes to the first: ['Enter the server address, like https://music.example.net.', 'Enter the username you use on this server.', 'Enter your password.']; focus on address = True
 PASS  unreachable host: button busy while testing = True; message on its field, field focused = True, typed values kept = True: “Can’t reach a server at this address. Check the address and that the server is running, then test again.”
 PASS  plain HTTP without the toggle: button busy while testing = True; message on its field, field focused = True, typed values kept = True: “This address uses plain HTTP, which sends your password unencrypted. Use https://, or turn on “Allow plain HTTP” if the server is on your own network.”
@@ -15,11 +16,11 @@ PASS  after “Trust this certificate and test again” the same address connect
 PASS  server-side error: ours first, then the server’s own words: “The server answered with an error. Try again in a moment. The server said: “Error 0: database is locked””
 PASS  good details, Test connection: inline result with version and extensions, nothing saved, still on the card: ['Server: Navidrome 0.58.0 (mock)', 'Subsonic API: 1.16.1 · OpenSubsonic', 'Sign-in: Salted token (the password itself is never sent)', 'Extensions: transcodeOffsetformPostsongLyricsindexBasedQueue']
 PASS  keyring refuses on save: “Couldn’t save the password in your keyring. Unlock the keyring and try again. Nothing was saved.”
-PASS  Save and connect: straight into the library (path, server name in the sidebar, Home shelves) = ['/', 'music.example.net', 4]
+PASS  Save and connect goes to the sync step; “Skip the rest” lands in the library (path, server name in the sidebar, Home shelves) = ['/', 'music.example.net', 4]
 PASS  the test password is nowhere in localStorage, sessionStorage or the page after saving (mock boundary; the Rust keyring proof is pp-subsonic’s): found []
 
 1.1 Sign-in: Settings > Server
-PASS  the saved server with its version, API, extensions and sync time: ['Server: Navidrome 0.58.0 (mock)', 'Subsonic API: 1.16.1 · OpenSubsonic', 'Extensions: transcodeOffsetformPostsongLyricsindexBasedQueue', 'Last synced: Not synced yet']
+PASS  the saved server with its version, API, extensions and sync time: ['Server: Navidrome 0.58.0 (mock)', 'Subsonic API: 1.16.1 · OpenSubsonic', 'Extensions: transcodeOffsetformPostsongLyricsindexBasedQueue', 'Last synced: Not synced yet Sync now']
 PASS  inline Test connection on a saved server: “Reachable just now. Navidrome 0.58.0 (mock)”
 PASS  Add server with a bad address: same classified message on the field, nothing added: “Can’t reach a server at this address. Check the address and that the server is running, then test again.”
 PASS  a second server is saved and listed; the first stays in use: ['music.example.netIn use', 'Flat']

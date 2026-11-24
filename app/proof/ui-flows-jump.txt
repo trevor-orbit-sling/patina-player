@@ -26,6 +26,6 @@ PASS  “settings ser”: “Open settings: Server” -> ['/settings?section=ser
 PASS  initials: “os” offers ['  Open settings: Server | Action', '  Open settings: Appearance | Action']
 
 1.4 Jump: first results within 30 ms of a keystroke (100,000 tracks)
-PASS  51 keystrokes, from the input event to the rows being in the DOM: median 5.0 ms, p95 12.0 ms, max 15.0 ms. Budget 30 ms. (The mock scans 100,000 normalised titles per keystroke; the real figure is pp-library's own benchmark.)
+PASS  51 keystrokes, from the input event to the rows being in the DOM: median 4.0 ms, p95 7.0 ms, max 9.0 ms. Budget 30 ms. (The mock scans 100,000 normalised titles per keystroke; the real figure is pp-library's own benchmark.)
 PASS  no uncaught errors: []
 INFO  0 failures

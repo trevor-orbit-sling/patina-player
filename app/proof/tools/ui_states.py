@@ -14,7 +14,8 @@ want = lambda name: not only or name in only
 
 PAGES = [("home", "/"), ("albums", "/albums"), ("artists", "/artists"), ("album-artists", "/album-artists"), ("genres", "/genres"), ("playlists", "/playlists"),
          ("tracks", "/tracks"), ("album", "/album?id=a40"), ("artist", "/artist?id=ar30"), ("playlist", "/playlist?id=p3"),
-         ("settings-server", "/settings?section=server"), ("settings-appearance", "/settings?section=appearance")]
+         ("settings-general", "/settings?section=general"), ("settings-server", "/settings?section=server"), ("settings-playback", "/settings?section=playback"),
+         ("settings-appearance", "/settings?section=appearance")]
 PREFS = "window.__ppProof.prefs(arguments[0])"
 
 # What counts as a visible focus indicator, and which kind this stop has.
@@ -99,11 +100,21 @@ if want("keyboard"):
         log.note(not bad and len(seen) == 4, f"mini-player route: {len(seen)} stops {[s['name'] for s in seen]}, {len(bad)} without visible focus")
         log.note(not errors(d), f"no uncaught errors: {errors(d)}")
     with app(scenario="firstrun") as d:
-        wait(d, "return location.pathname === '/welcome'"); give_keyboard_focus(d)
+        wait(d, "return location.pathname === '/welcome' && !!document.querySelector('.pp-steps')"); give_keyboard_focus(d)
+        seen, bad = walk(d)
+        log.note(not bad and len(seen) >= 2, f"set-up, welcome step: {len(seen)} stops {[s['name'] for s in seen]}, {len(bad)} without visible focus")
+        js(d, "[...document.querySelectorAll('.pp-onboard button')].find((b) => b.textContent.trim() === 'Connect a server').click()"); time.sleep(0.4)
         seen, bad = walk(d)
         log.note(not bad and len(seen) >= 6, f"welcome card: {len(seen)} stops {[s['name'] for s in seen]}, {len(bad)} without visible focus{' BAD: ' + '; '.join(bad) if bad else ''}")
         keys(d, Keys.TAB); shot(d, "focus-welcome.png")
         js(d, "const b = document.querySelector('.pp-form__actions .pp-btn--primary'); document.querySelector('input[type=url]').value = 'https://music.example.net'; document.querySelector('input[type=url]').dispatchEvent(new Event('input', { bubbles: true })); const u = document.querySelector('input[autocomplete=username]'); u.value = 't'; u.dispatchEvent(new Event('input', { bubbles: true })); const p = document.querySelector('input[autocomplete=current-password]'); p.value = 'pw-12345'; p.dispatchEvent(new Event('input', { bubbles: true })); b.click(); b.click(); b.click();")
+        wait(d, "return document.querySelector('.pp-steps__step.is-current')?.textContent.includes('Library')", 10); time.sleep(0.3)
+        seen, bad = walk(d)
+        log.note(not bad and len(seen) >= 3, f"set-up, sync step: {len(seen)} stops {[s['name'] for s in seen]}, {len(bad)} without visible focus")
+        js(d, "[...document.querySelectorAll('.pp-form__actions button')].find((b) => b.textContent.trim().startsWith('Continue')).click()"); time.sleep(0.4)
+        seen, bad = walk(d); shot(d, "focus-onboarding-appearance.png")
+        log.note(not bad and len(seen) >= 5, f"set-up, appearance step: {len(seen)} stops {[s['name'] for s in seen]}, {len(bad)} without visible focus")
+        js(d, "[...document.querySelectorAll('.pp-form__actions button')].find((b) => b.textContent.trim() === 'Open my library').click()")
         wait(d, "return location.pathname === '/'", 10); time.sleep(0.5); go(d, "/settings?section=server", 0.6)
         log.note(js(d, "return document.querySelectorAll('.pp-server-row').length") == 1, "pressing Save three times in a row saves one server (the button is busy and ignores the rest)")
 

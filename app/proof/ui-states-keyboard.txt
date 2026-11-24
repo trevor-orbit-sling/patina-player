@@ -13,14 +13,16 @@ PASS  tracks                      35 stops, 0 without visible focus  [ring, ring
 PASS  album                       38 stops, 0 without visible focus  [ring, ring on the active item]  list stop: Tracks on Everything You Wanted to S
 PASS  artist                      49 stops, 0 without visible focus  [ring, ring on the active item]  list stop: Tracks by Dmitri Castellano
 PASS  playlist                    35 stops, 0 without visible focus  [ring, ring on the active item]  list stop: Tracks in Ambient for deep work
-PASS  settings-server             35 stops, 0 without visible focus  [ring]
+PASS  settings-general            36 stops, 0 without visible focus  [ring]
+PASS  settings-server             40 stops, 0 without visible focus  [ring]
+PASS  settings-playback           37 stops, 0 without visible focus  [ring]
 PASS  settings-appearance         46 stops, 0 without visible focus  [ring]
 PASS  albums (list)               37 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Albums
 PASS  artists (list)              35 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Artists
 PASS  album-artists (list)        35 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Album artists
 PASS  genres (list)               35 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Genres
 PASS  playlists (list)            35 stops, 0 without visible focus  [ring, ring on the active item, ring on the field]  list stop: Playlists
-INFO  689 Tab stops checked on the pages
+INFO  767 Tab stops checked on the pages
 
 Keyboard walk: overlays
 PASS  Jump: Tab stays in the input and moves between groups (6 stop: ['ring', 'caret in the only field', 'caret in the only field', 'caret in the only field', 'caret in the only field', 'caret in the only field'])
@@ -30,6 +32,9 @@ PASS  row menu from the keyboard: arrows move a filled highlight over ['Play now
 PASS  table headings are one stop; arrows walk them with a ring: now on “Album, not sorted. Menu key for colu”
 PASS  mini-player route: 4 stops ['Seek', 'Previous', 'Play', 'Next'], 0 without visible focus
 PASS  no uncaught errors: []
-PASS  welcome card: 7 stops ['Close', 'https://music.example.net', 'INPUT', 'INPUT', 'Show password', 'Test connection', 'Save and connect'], 0 without visible focus
+PASS  set-up, welcome step: 2 stops ['Close', 'Connect a server'], 0 without visible focus
+PASS  welcome card: 8 stops ['Close', 'https://music.example.net', 'INPUT', 'INPUT', 'Show password', 'Back', 'Test connection', 'Save and connect'], 0 without visible focus
+PASS  set-up, sync step: 3 stops ['Close', 'Skip the rest', 'Continue while it syncs'], 0 without visible focus
+PASS  set-up, appearance step: 5 stops ['Close', 'Match the desktop', 'BUTTON', 'Back', 'Open my library'], 0 without visible focus
 PASS  pressing Save three times in a row saves one server (the button is busy and ignores the rest)
 INFO  0 failures

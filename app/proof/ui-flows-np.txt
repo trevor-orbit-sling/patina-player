@@ -5,7 +5,7 @@ Sign-in, browse, Jump and Now Playing in the release window: /home/trevor/Develo
 PASS  click the track in the transport bar: Now Playing covers the window, focus on “Back to library”, the page under it is inert, it rises in (animation pp-np-in): ['Journey in Satchidananda', 'Journey in Satchidananda', 'Alice Coltrane']
 PASS  landscape layout: square cover 691 px on the left, track and controls from x = 771 in a 1280x800 window
 PASS  by mouse: play (True), Next (“A Case of You”), Previous (“Journey in Satchidananda”), Shuffle on (true), Repeat cycles ['Repeat: this track', 'Repeat: off', 'Repeat: whole queue'], Favourite toggles (true -> false)
-PASS  waveform progress is a slider drawn from the contract's placeholder peaks: “0:02 of 6:39”; a click seeks (“4:46 of 6:39”); arrows and Home seek from the keyboard (“0:01 of 6:39”)
+PASS  waveform progress is a slider drawn from the contract's placeholder peaks: “0:02 of 6:39”; a click seeks (“4:47 of 6:39”); arrows and Home seek from the keyboard (“0:00 of 6:39”)
 PASS  volume: one scroll-wheel notch up over it 70 -> 75, Left arrow on the slider -> 74, Mute -> 0 and the button reads Unmute
 PASS  NOT BUILT: lyrics. The button is there, disabled, and says why: “Lyrics arrive in a later version (roadmap 2.6)”
 PASS  Queue button: the queue slides over the right edge with 10 rows, focus on “Hide queue”; dragging row 5 to the top reorders it (“The Black Hawk War, or, How to Demolish an Entire Civilization and Still Feel Good About Yourself in the Morning, or, We Apologize for the Inconvenience but You're Going to Have to Leave Now” is next)
