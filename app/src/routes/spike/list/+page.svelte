@@ -174,12 +174,14 @@
     onwheel={(e) => { if (running) e.preventDefault(); }}>
     <div class="extent" style:height={rows * rowHeight + 'px'}>
       <div class="window" class:tiles={grid} bind:this={windowEl}
-        style:transform={'translate3d(0,' + firstRow * rowHeight + 'px,0)'}
+        style:transform={grid ? undefined : 'translate3d(0,' + firstRow * rowHeight + 'px,0)'}
         style:--columns={columns} style:--row={rowHeight + 'px'} style:--cover={cover + 'px'}>
         {#each indexes as index (index)}
           {@const item = library.at(index)}
           <!-- svelte-ignore a11y_click_events_have_key_events (keyboard focus stays on the composite viewport) -->
           <div class:tile={grid} class:palette1={grid && index % 3 === 1} class:palette2={grid && index % 3 === 2}
+            style:top={grid ? Math.floor(index / columns) * rowHeight + 'px' : undefined}
+            style:left={grid ? (index % columns) * 100 / columns + '%' : undefined}
             style:--angle={grid ? (27 + (index % 9) * 19) + 'deg' : undefined}
             class:track={!grid} class:table-columns={!grid}
             class:selected={selected === index} role={grid ? 'option' : 'row'}
@@ -250,8 +252,10 @@
   .track .title, .tile strong { color: var(--ink); font-weight: 540; }
   .track > :first-child, .track > :last-child, .readout { font-variant-numeric: tabular-nums; }
   .selected { background: var(--selected); box-shadow: inset 3px 0 var(--accent); }
-  .tiles { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
-  .tile { box-sizing: border-box; height: var(--row); padding: 10px; }
+  /* Retained albums stay at the same content coordinates as the viewport moves.
+     Moving a common tile layer invalidated several screens of gradient covers. */
+  .tiles { will-change: auto; }
+  .tile { position: absolute; width: calc(100% / var(--columns)); box-sizing: border-box; height: var(--row); padding: 10px; }
   .tile > * { display: block; }
   .tile small { color: var(--quiet); margin-top: 2px; }
   .tile::before { content: ""; display: block; height: var(--cover); margin-bottom: 7px; border-radius: 3px;
