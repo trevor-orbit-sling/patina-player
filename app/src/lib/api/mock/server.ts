@@ -14,7 +14,7 @@
  *
  * Saved servers live in sessionStorage. The password is dropped on the floor.
  */
-import type { ConnectionError, ConnectionResult, ServerAccount, ServerApi, ServerDraft, ServerProbe } from '../types';
+import type { ConnectionError, ConnectionResult, ServerAccount, ServerApi, ServerDraft, ServerProbe, ServerWrites, SyncStatus } from '../types';
 import { scenario } from './scenario';
 
 const KEY = 'pp-mock-servers';
@@ -58,6 +58,11 @@ function check(draft: ServerDraft, saving: boolean): ConnectionResult {
   return { ok: true, probe: PROBE };
 }
 
+let syncStatus: SyncStatus = { status: 'idle' };
+const syncListeners = new Set<(status: SyncStatus) => void>();
+const publish = (status: SyncStatus) => { syncStatus = status; for (const listener of syncListeners) listener(status); };
+const writes = new Map<string, ServerWrites>();
+
 export const server: ServerApi = {
   list: async () => servers,
   async test(draft) {
@@ -87,4 +92,25 @@ export const server: ServerApi = {
     servers = servers.map((entry) => ({ ...entry, active: entry.id === serverId }));
     store();
   },
+  /* A pretend sync: counts climb for about three seconds, then it is complete. */
+  async sync() {
+    if (syncStatus.status === 'running') return;
+    let step = 0;
+    const tick = () => {
+      step++;
+      const progress = { albumsSeen: 8_000, albumsFetched: Math.min(8_000, step * 800), tracksFetched: Math.min(100_000, step * 10_000), tracksCompared: 0 };
+      if (step < 10) { publish({ status: 'running', progress }); setTimeout(tick, 300); return; }
+      servers = servers.map((entry) => (entry.active ? { ...entry, lastSyncedAt: new Date().toISOString() } : entry));
+      store();
+      publish({ status: 'complete', progress, finishedAt: Math.floor(Date.now() / 1000) });
+    };
+    tick();
+  },
+  syncStatus: async () => syncStatus,
+  subscribeSync(listener) {
+    syncListeners.add(listener);
+    return () => syncListeners.delete(listener);
+  },
+  writes: async (serverId) => writes.get(serverId) ?? { scrobble: false, favourites: false, playlists: false, playQueue: false },
+  async setWrites(serverId, next) { writes.set(serverId, { ...next }); },
 };

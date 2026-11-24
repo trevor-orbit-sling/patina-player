@@ -19,7 +19,9 @@
   import { player } from '$lib/player/player.svelte';
   import { prefs } from '$lib/prefs.svelte';
   import { installProofHook } from '$lib/proof/hook';
+  import { onboarding } from '$lib/signin/onboarding.svelte';
   import { servers } from '$lib/signin/servers.svelte';
+  import { sync } from '$lib/signin/sync.svelte';
   import { theme } from '$lib/theme/theme.svelte';
   import { shell } from '$lib/window/shell.svelte';
 
@@ -36,8 +38,13 @@
     await theme.start();
     await getCurrentWindow().show().catch(() => {});
     await Promise.all([shell.start(), prefs.start(), servers.refresh()]);
-    // First run: no server saved yet, so the welcome card is the only thing to show (roadmap 1.1).
-    if (servers.loaded && !servers.error && servers.list.length === 0 && !bare) await goto('/welcome', { replaceState: true });
+    // First run, or a set-up that was closed half-way: the onboarding card is the only thing to show (roadmap 1.1).
+    if (servers.loaded && !servers.error && !path.startsWith('/spike') && path !== '/mini') {
+      const wanted = await onboarding.load(servers.list.length > 0);
+      if (wanted && path !== '/welcome') await goto('/welcome', { replaceState: true });
+      else if (!wanted && path === '/welcome') await goto('/', { replaceState: true });
+    }
+    sync.start();
     ready = true;
     await player.start();
     installProofHook();

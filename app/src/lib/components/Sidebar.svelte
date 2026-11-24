@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { api } from '$lib/api';
+  import { api, isTauriBackend } from '$lib/api';
+  import { sync } from '$lib/signin/sync.svelte';
   import { count } from '$lib/format';
   import { playlistHref } from '$lib/nav';
   import { query } from '$lib/query.svelte';
@@ -62,7 +63,19 @@
   </div>
   <div class="pp-sidebar__foot">
     <ul role="list">{@render item('/settings', 'Settings', 'settings')}</ul>
-    <p class="pp-sync"><Icon name="info" /><span>Sample data. Nothing is streamed yet.</span></p>
+    <p class="pp-sync" role="status">
+      {#if !isTauriBackend}
+        <Icon name="info" /><span>Sample data. Nothing is streamed.</span>
+      {:else if sync.status.status === 'running'}
+        <Icon name="refresh-cw" /><span>Syncing: {count(sync.status.progress.albumsFetched)} albums so far</span>
+      {:else if sync.status.status === 'error'}
+        <Icon name="triangle-alert" /><span>The last sync stopped. <a class="pp-link" href="/settings?section=server">See why</a></span>
+      {:else if servers.active?.lastSyncedAt}
+        <Icon name="check" /><span>Synced {new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(servers.active.lastSyncedAt))}</span>
+      {:else}
+        <Icon name="info" /><span>Not synced yet</span>
+      {/if}
+    </p>
   </div>
 </nav>
 

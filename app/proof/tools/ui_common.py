@@ -44,23 +44,57 @@ def scratch(prefix="pp-ui-proof-"):
 
 
 @contextlib.contextmanager
-def app(profile=None, size=(1280, 800), scenario=None, proof=True):
+def app(profile=None, size=(1280, 800), scenario=None, proof=True, mock=True):
     """The release window with its own profile folder. `scenario` is a mock scenario name."""
     profile = Path(profile or scratch())
     for name in ("data", "cache", "config", "settings"):
         (profile / name).mkdir(exist_ok=True)
     os.environ.update(XDG_DATA_HOME=str(profile / "data"), XDG_CACHE_HOME=str(profile / "cache"), XDG_CONFIG_HOME=str(profile / "config"))
     # config_dir is always given, so drive.app never takes its own clean-up branch.
-    with drive.app(config_dir=profile / "settings", size=size, log=PROOF / "scratch-ui-driver.log") as d:
+    with launch(profile / "settings", size) as d:
         d.set_script_timeout(90)
         d.profile = profile
-        if proof or scenario:
-            js(d, "if (arguments[0]) sessionStorage.setItem('pp-proof', '1'); if (arguments[1]) sessionStorage.setItem('pp-mock-scenario', arguments[1]); location.href = '/'", proof, scenario)
+        if mock:
+            # Since the wiring round the app talks to the real backend unless the address says ?mock.
+            js(d, "if (arguments[0]) sessionStorage.setItem('pp-proof', '1'); location.href = '/?mock=' + (arguments[1] || 'demo')", proof, scenario)
             if scenario != "firstrun":
                 wait(d, "return !!document.querySelector('.pp-transport') && document.readyState === 'complete' && !!document.querySelector('.pp-main:not([aria-busy])')", 15)
             time.sleep(0.5 if scenario != "slow" else 0.1)
         js(d, HOOK)
         yield d
+
+
+@contextlib.contextmanager
+def launch(config_dir, size):
+    """drive.app, except that it also accepts the first-run card as "the window is up": with the
+    real backend and an empty profile there is no transport bar to wait for."""
+    import urllib.request
+    from selenium import webdriver
+    from selenium.webdriver.common.options import ArgOptions
+    timing = PROOF / "scratch-timing.log"
+    env = dict(os.environ, PATINA_CONFIG_DIR=str(config_dir), PATINA_LOG_THEME=str(timing))
+    out = open(PROOF / "scratch-ui-driver.log", "w")
+    server = subprocess.Popen(["tauri-driver"], env=env, stdout=out, stderr=subprocess.STDOUT)
+    try:
+        for _ in range(50):
+            try:
+                urllib.request.urlopen("http://127.0.0.1:4444/status", timeout=0.5); break
+            except Exception:
+                time.sleep(0.1)
+        options = ArgOptions()
+        options.set_capability("browserName", "wry")
+        options.set_capability("tauri:options", {"application": str(BINARY)})
+        driver = webdriver.Remote(command_executor="http://127.0.0.1:4444", options=options)
+        try:
+            wait(driver, "return innerWidth > 0 && !!document.querySelector('.pp-transport, .pp-welcome')", 20)
+            if size: resize(driver, *size)
+            time.sleep(0.4)
+            yield driver
+        finally:
+            with contextlib.suppress(Exception):
+                driver.quit()
+    finally:
+        server.terminate(); server.wait(timeout=5); out.close()
 
 
 def go(d, path, pause=0.35):

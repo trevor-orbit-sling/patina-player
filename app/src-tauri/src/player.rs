@@ -962,8 +962,20 @@ pub async fn player_set_favourite(
     })
     .await?;
     app.state::<Control>()
-        .request(Intent::Favourite(track_id, favourite))
-        .await
+        .request(Intent::Favourite(track_id.clone(), favourite))
+        .await?;
+    // The favourite is kept here either way. It reaches the server only when this server's
+    // "stars" permission is on (Settings > Server), and a failure there is reported, not hidden.
+    if accounts.writes().await?.favourites {
+        let client = accounts.write_client().await?;
+        let target = pp_subsonic::StarTarget::Track(&track_id);
+        if favourite {
+            client.star(target).await?;
+        } else {
+            client.unstar(target).await?;
+        }
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { api } from '$lib/api';
-  import type { ConnectionResult, ServerAccount } from '$lib/api';
+  import type { ConnectionResult, ServerAccount, ServerWrites } from '$lib/api';
+  import { count } from '$lib/format';
+  import { sync } from './sync.svelte';
   import { serverName } from './words';
   import { announcer } from '$lib/announce.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -15,6 +17,45 @@
   let tested = $state.raw<Record<string, ConnectionResult>>({});
 
   $effect(() => { if (!servers.loaded) void servers.refresh(); });
+  sync.start();
+  /* A finished sync changes "Last synced": read the list again. */
+  $effect(() => { if (sync.status.status === 'complete') void servers.refresh(); });
+
+  /* What Patina may change on each server. Off until the user turns it on; saved the moment it is flipped. */
+  const WRITES: { key: keyof ServerWrites; label: string; help: string; live: boolean }[] = [
+    { key: 'favourites', label: 'Stars', help: 'When you favourite or unfavourite a track here, star or unstar it on the server too.', live: true },
+    { key: 'scrobble', label: 'Plays', help: 'Report what you play, so the server’s play counts and scrobbling stay current.', live: false },
+    { key: 'playlists', label: 'Playlists', help: 'Let playlists you create or change here be saved on the server.', live: false },
+    { key: 'playQueue', label: 'Play queue', help: 'Save your queue and position on the server, so another player can pick up where you stopped.', live: false },
+  ];
+  let writes = $state.raw<Record<string, ServerWrites>>({});
+  let writeError = $state('');
+  $effect(() => {
+    for (const server of servers.list) {
+      if (writes[server.id]) continue;
+      void api.server.writes(server.id).then((value) => (writes = { ...writes, [server.id]: value })).catch(() => {});
+    }
+  });
+  async function setWrite(server: ServerAccount, key: keyof ServerWrites) {
+    const before = writes[server.id];
+    if (!before) return;
+    const next = { ...before, [key]: !before[key] };
+    writes = { ...writes, [server.id]: next };
+    writeError = '';
+    try {
+      await api.server.setWrites(server.id, next);
+      announcer.say(`${WRITES.find((entry) => entry.key === key)!.label} ${next[key] ? 'on' : 'off'} for ${server.name}`);
+    } catch {
+      writes = { ...writes, [server.id]: before }; // put the switch back: it was not saved
+      writeError = `Couldn’t save that change for ${server.name}. The switch is back where it was. Try again.`;
+    }
+  }
+  async function use(server: ServerAccount) {
+    await api.server.setActive(server.id);
+    await servers.refresh();
+    announcer.say(`Now using ${server.name}. Its library is syncing.`);
+  }
+  const status = $derived(sync.status);
 
   async function test(server: ServerAccount) {
     testing = server.id;
@@ -68,6 +109,7 @@
               <button class="pp-btn pp-btn--quiet" onclick={() => (removing = null)}>Keep</button>
             {:else}
               <button class={['pp-btn', testing === server.id && 'is-busy']} aria-disabled={testing ? 'true' : undefined} onclick={() => !testing && test(server)}>Test connection</button>
+              {#if !server.active}<button class="pp-btn" onclick={() => use(server)}>Use this server</button>{/if}
               <button class="pp-btn pp-btn--quiet" onclick={() => (editing = editing === server.id ? null : server.id)} aria-expanded={editing === server.id}>Edit</button>
               <button class="pp-btn pp-btn--quiet" onclick={() => (removing = server.id)}>Remove…</button>
             {/if}
@@ -77,12 +119,37 @@
             <dt>Subsonic API</dt><dd>{server.probe.apiVersion}{server.probe.openSubsonic ? ' · OpenSubsonic' : ''}</dd>
             <dt>Extensions</dt>
             <dd>{#if server.probe.extensions.length}<span class="pp-tags">{#each server.probe.extensions as extension (extension.name)}<span class="pp-tag">{extension.name}</span>{/each}</span>{:else}None reported{/if}</dd>
-            <dt>Last synced</dt><dd>{synced(server.lastSyncedAt)}</dd>
+            <dt>Last synced</dt>
+            <dd>
+              {#if server.active && status.status === 'running'}
+                <span role="status">Syncing now: {count(status.progress.albumsFetched)} albums and {count(status.progress.tracksFetched)} tracks fetched so far</span>
+              {:else if server.active && status.status === 'error'}
+                <span role="alert">The last sync stopped: {status.error.message} What was fetched is kept.</span>
+              {:else}
+                {synced(server.lastSyncedAt)}
+              {/if}
+              {#if server.active}
+                <button class={['pp-btn', 'pp-sync-now', sync.running && 'is-busy']} aria-disabled={sync.running ? 'true' : undefined} onclick={() => !sync.running && sync.now()}>Sync now</button>
+              {/if}
+            </dd>
             {#if result}
               <dt>Test</dt>
               <dd role="status">{result.ok ? `Reachable just now. ${serverName(result.probe)}` : 'Can’t reach this server right now. Your library is still here; streaming needs the server.'}</dd>
             {/if}
           </dl>
+          <div class="pp-server-row__section" role="group" aria-labelledby="writes-{server.id}">
+            <p class="pp-label" id="writes-{server.id}">Changes Patina may make on this server</p>
+            <p class="pp-help">All off to start with: Patina only reads your library unless you allow more.</p>
+            {#each WRITES as entry (entry.key)}
+              <div class="pp-write-row">
+                <button type="button" class="pp-switch" role="switch" aria-checked={writes[server.id]?.[entry.key] ?? false} aria-disabled={writes[server.id] ? undefined : 'true'}
+                  aria-labelledby="w-{server.id}-{entry.key}" aria-describedby="wh-{server.id}-{entry.key}" onclick={() => setWrite(server, entry.key)}></button>
+                <span class="pp-help"><strong class="pp-label" id="w-{server.id}-{entry.key}">{entry.label}</strong>{#if !entry.live}<span class="pp-tag" style:margin-inline-start="var(--pp-space-2)">Not sent yet</span>{/if}<br />
+                  <span id="wh-{server.id}-{entry.key}">{entry.help}{entry.live ? '' : ' This build does not send these yet; your choice is saved for the one that does.'}</span></span>
+              </div>
+            {/each}
+            {#if writeError}<p class="pp-field-msg" role="alert"><Icon name="triangle-alert" /><span>{writeError}</span></p>{/if}
+          </div>
           {#if editing === server.id}
             <div style:grid-column="2 / -1" style:margin-block-start="var(--pp-space-3)">
               <ServerForm {server} showName saveLabel="Save changes" onsaved={saved} oncancel={() => (editing = null)} />

@@ -355,6 +355,26 @@ export interface ServerApi {
   save(draft: ServerDraft): Promise<SaveResult>;
   remove(serverId: Id): Promise<void>;
   setActive(serverId: Id): Promise<void>;
+
+  /* Added for onboarding and Settings > Server. */
+  /** Start syncing the active server's library. Returns at once; progress arrives through `subscribeSync`. */
+  sync(): Promise<void>;
+  syncStatus(): Promise<SyncStatus>;
+  subscribeSync(listener: (status: SyncStatus) => void): () => void;
+  /** What Patina may change on that server. All `false` until the user says otherwise. */
+  writes(serverId: Id): Promise<ServerWrites>;
+  setWrites(serverId: Id, writes: ServerWrites): Promise<void>;
+}
+
+export interface ServerWrites {
+  /** Report plays to the server (scrobbles, play counts). */
+  scrobble: boolean;
+  /** Star and unstar on the server when a favourite changes here. */
+  favourites: boolean;
+  /** Create and change playlists on the server. */
+  playlists: boolean;
+  /** Save the play queue on the server so other players can pick it up. */
+  playQueue: boolean;
 }
 
 /* ---------- UI settings that outlive a restart (roadmap 1.3: per-page view settings) ---------- */

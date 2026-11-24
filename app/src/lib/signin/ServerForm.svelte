@@ -12,13 +12,14 @@
    * aria-invalid) and focus moves to that field. The password leaves this form only inside the
    * request to the backend.
    */
-  let { server, showName = false, saveLabel = 'Save and connect', onsaved, oncancel }: {
+  let { server, showName = false, saveLabel = 'Save and connect', onsaved, oncancel, cancelLabel = 'Cancel' }: {
     /** Editing a saved server. Its password stays in the keyring unless a new one is typed. */
     server?: ServerAccount;
     showName?: boolean;
     saveLabel?: string;
     onsaved: (server: ServerAccount) => void;
     oncancel?: () => void;
+    cancelLabel?: string;
   } = $props();
 
   const uid = $props.id();
@@ -177,7 +178,7 @@
   {/if}
 
   <div class="pp-form__actions">
-    {#if oncancel}<button type="button" class="pp-btn pp-btn--quiet" onclick={oncancel}>Cancel</button>{/if}
+    {#if oncancel}<button type="button" class="pp-btn pp-btn--quiet" onclick={oncancel}>{cancelLabel}</button>{/if}
     <button type="button" class={['pp-btn', busy === 'test' && 'is-busy']} aria-disabled={busy ? 'true' : undefined} onclick={() => submit('test')}>Test connection</button>
     <button type="submit" class={['pp-btn', 'pp-btn--primary', busy === 'save' && 'is-busy']} aria-disabled={busy ? 'true' : undefined}>{saveLabel}</button>
   </div>
