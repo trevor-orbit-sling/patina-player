@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { createSubscriber } from 'svelte/reactivity';
 import type {
   Album, Api, Artist, BackendFailure, DesktopApi, Genre, Id, LibraryApi, PageRequest, PlaybackPosition,
   PlayerApi, PlayerState, Playlist, SearchResults, SyncStatus, Track, TrackSort,
@@ -149,23 +150,34 @@ async function save(draft: ServerDraft): Promise<SaveResult> {
 }
 
 export function createTauriApi(): TauriApi {
+  // A sync commits batches while pages can already read the mirror. Re-run active Svelte
+  // queries on completion so the first signed-in Home and sidebar pick up the finished library.
+  const trackLibrary = createSubscriber((update) =>
+    subscribe<SyncStatus>('library:sync', (status) => {
+      if (status.status === 'complete') update();
+    }),
+  );
+  function read<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+    trackLibrary();
+    return invoke<T>(command, args);
+  }
   return {
     library: {
-      counts: () => invoke('library_counts'),
-      home: () => invoke('library_home'),
-      albums: (request) => invoke('library_albums', { request }),
-      artists: (request) => invoke('library_artists', { request }),
-      albumArtists: (request) => invoke('library_album_artists', { request }),
-      genres: (request) => invoke('library_genres', { request }),
-      tracks: (request) => invoke('library_tracks', { request }),
-      playlists: (request) => invoke('library_playlists', { request }),
-      search: (query: string, options?: { limit?: number }) => invoke('library_search', { query, limit: options?.limit }),
+      counts: () => read('library_counts'),
+      home: () => read('library_home'),
+      albums: (request) => read('library_albums', { request }),
+      artists: (request) => read('library_artists', { request }),
+      albumArtists: (request) => read('library_album_artists', { request }),
+      genres: (request) => read('library_genres', { request }),
+      tracks: (request) => read('library_tracks', { request }),
+      playlists: (request) => read('library_playlists', { request }),
+      search: (query: string, options?: { limit?: number }) => read('library_search', { query, limit: options?.limit }),
       recordJump: (kind, id) => invoke('library_record_jump', { kind, id }),
-      album: (id) => invoke('library_album', { id }),
-      artist: (id) => invoke('library_artist', { id }),
-      playlist: (id) => invoke('library_playlist', { id }),
-      genre: (id) => invoke('library_genre', { id }),
-      trackIds: (request) => invoke('library_track_ids', { request }),
+      album: (id) => read('library_album', { id }),
+      artist: (id) => read('library_artist', { id }),
+      playlist: (id) => read('library_playlist', { id }),
+      genre: (id) => read('library_genre', { id }),
+      trackIds: (request) => read('library_track_ids', { request }),
     },
     player: {
       state: () => invoke('player_state'),
