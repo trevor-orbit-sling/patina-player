@@ -1,0 +1,1060 @@
+//! One owner pumps pp-audio and serializes playback intents from IPC and MPRIS.
+use crate::{
+    library::{self, Browse, Mirror, Track, tracks_for_queue},
+    server::{Accounts, Failure, blocking},
+};
+use pp_audio::{
+    DeviceOutput, DeviceSelection, Player as Audio, PlayerEvent, StreamCache, StreamRequest,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, path::PathBuf, sync::mpsc, time::Duration};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::sync::{oneshot, watch};
+
+const BUFFER_FRAMES: usize = 8192;
+const AUDIO_CACHE_BYTES: u64 = 1024 * 1024 * 1024;
+
+#[derive(Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueItem {
+    pub queue_id: String,
+    pub track: Track,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    #[default]
+    Stopped,
+    Playing,
+    Paused,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+impl From<Repeat> for pp_audio::Repeat {
+    fn from(repeat: Repeat) -> Self {
+        match repeat {
+            Repeat::Off => Self::Off,
+            Repeat::All => Self::All,
+            Repeat::One => Self::One,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerState {
+    pub status: Status,
+    pub current: Option<QueueItem>,
+    pub index: i64,
+    pub position_secs: f64,
+    pub volume: f32,
+    pub muted: bool,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+    pub queue_revision: u64,
+}
+
+impl Default for PlayerState {
+    fn default() -> Self {
+        Self {
+            status: Status::Stopped,
+            current: None,
+            index: -1,
+            position_secs: 0.0,
+            volume: 1.0,
+            muted: false,
+            shuffle: false,
+            repeat: Repeat::Off,
+            queue_revision: 0,
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlaybackPosition {
+    queue_id: Option<String>,
+    position_secs: f64,
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct Snapshot {
+    pub state: PlayerState,
+    pub queue_len: usize,
+    pub next_cover: Option<String>,
+    pub seek_revision: u64,
+}
+
+#[derive(Clone)]
+pub struct Prepared {
+    audio: pp_audio::QueueItem,
+    track: Track,
+}
+
+#[derive(Clone)]
+struct Entry {
+    public: QueueItem,
+    audio: pp_audio::QueueItem,
+}
+
+pub enum Intent {
+    Play,
+    Pause,
+    Toggle,
+    Stop,
+    Next,
+    Previous,
+    Seek(f64),
+    SetPosition(String, f64),
+    Volume(f32),
+    Mute(bool),
+    Shuffle(bool),
+    Repeat(Repeat),
+    Replace(Vec<Prepared>, usize),
+    InsertNext(Vec<Prepared>),
+    Append(Vec<Prepared>, Option<String>),
+    GoTo(String),
+    Move(String, Option<String>),
+    Remove(String),
+    Clear,
+    Output(DeviceSelection),
+    Favourite(String, bool),
+}
+
+enum Request {
+    WarmOutput,
+    Command(Intent, Option<oneshot::Sender<Result<(), Failure>>>),
+    Queue(oneshot::Sender<Vec<QueueItem>>),
+}
+
+#[derive(Clone)]
+pub struct Control {
+    tx: mpsc::Sender<Request>,
+    view: watch::Receiver<Snapshot>,
+}
+
+impl Control {
+    pub fn start(app: AppHandle) -> std::io::Result<Self> {
+        let (tx, rx) = mpsc::channel();
+        let (view, snapshot) = watch::channel(Snapshot::default());
+        std::thread::Builder::new()
+            .name("patina-playback".into())
+            .spawn(move || {
+                let mut player = Playback::default();
+                loop {
+                    match rx.recv_timeout(Duration::from_millis(5)) {
+                        Ok(Request::WarmOutput) => {
+                            let _ = player.engine();
+                        }
+                        Ok(Request::Command(intent, reply)) => {
+                            let result = player.apply(intent);
+                            player.publish(&app, &view, true);
+                            if let Some(reply) = reply {
+                                let _ = reply.send(result);
+                            } else if let Err(error) = result {
+                                let _ = app.emit("player:error", error);
+                            }
+                        }
+                        Ok(Request::Queue(reply)) => {
+                            let _ = reply.send(player.queue());
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                    if let Some(error) = player.pump() {
+                        let _ = app.emit("player:error", error);
+                    }
+                    if player.dirty {
+                        player.publish(&app, &view, false);
+                    }
+                }
+            })?;
+        Ok(Self { tx, view: snapshot })
+    }
+
+    pub fn view(&self) -> watch::Receiver<Snapshot> {
+        self.view.clone()
+    }
+
+    pub async fn clear(&self) -> Result<(), Failure> {
+        self.request(Intent::Clear).await
+    }
+
+    pub fn post(&self, intent: Intent) {
+        let _ = self.tx.send(Request::Command(intent, None));
+    }
+
+    async fn request(&self, intent: Intent) -> Result<(), Failure> {
+        let (reply, receiver) = oneshot::channel();
+        self.tx
+            .send(Request::Command(intent, Some(reply)))
+            .map_err(|_| stopped())?;
+        receiver.await.map_err(|_| stopped())?
+    }
+
+    async fn queue(&self) -> Result<Vec<QueueItem>, Failure> {
+        let (reply, receiver) = oneshot::channel();
+        self.tx.send(Request::Queue(reply)).map_err(|_| stopped())?;
+        receiver.await.map_err(|_| stopped())
+    }
+}
+
+/// Open the audio backend and range cache off the UI thread while the user browses.
+pub fn warm(app: &AppHandle) {
+    let _ = app.state::<Control>().tx.send(Request::WarmOutput);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = app.state::<AudioCache>().get().await;
+    });
+}
+
+fn stopped() -> Failure {
+    Failure::new("player", "The playback worker stopped.")
+}
+
+pub struct AudioCache {
+    directory: PathBuf,
+    cache: tokio::sync::OnceCell<StreamCache>,
+}
+
+impl AudioCache {
+    pub fn new(directory: PathBuf) -> Self {
+        Self {
+            directory: directory.join("audio"),
+            cache: tokio::sync::OnceCell::new(),
+        }
+    }
+
+    async fn get(&self) -> Result<&StreamCache, Failure> {
+        self.cache
+            .get_or_try_init(|| {
+                let dir = self.directory.clone();
+                blocking(move || {
+                    StreamCache::new(dir, AUDIO_CACHE_BYTES)
+                        .map_err(|_| Failure::new("audio-cache", "Could not open the audio cache."))
+                })
+            })
+            .await
+    }
+}
+
+struct Engine {
+    audio: Audio,
+    output: DeviceOutput,
+    events: mpsc::Receiver<PlayerEvent>,
+    state: pp_audio::PlayerState,
+    entries: HashMap<pp_audio::TrackId, Entry>,
+}
+
+impl Engine {
+    fn open(selection: DeviceSelection) -> Result<Self, Failure> {
+        let (mut audio, output) =
+            DeviceOutput::open(BUFFER_FRAMES, selection).map_err(output_error)?;
+        output.play().map_err(output_error)?;
+        let events = audio.events();
+        Ok(Self {
+            audio,
+            output,
+            events,
+            state: pp_audio::PlayerState::Idle,
+            entries: HashMap::new(),
+        })
+    }
+
+    fn id_for(&self, queue_id: &str) -> Option<pp_audio::TrackId> {
+        self.entries
+            .iter()
+            .find_map(|(&id, entry)| (entry.public.queue_id == queue_id).then_some(id))
+    }
+
+    fn map_entries(&mut self, ids: Vec<pp_audio::TrackId>, entries: Vec<Entry>) {
+        self.entries.extend(ids.into_iter().zip(entries));
+    }
+
+    // pp-audio starts replacements at the first item. Rebind its IDs and move the selected row
+    // back into place while the decoder's restart is still pending. Queue IDs exposed to the UI
+    // stay stable, including duplicate songs and rows before the playhead.
+    fn restart(&mut self, mut entries: Vec<Entry>, index: usize, paused: bool) {
+        if index > 0 {
+            let selected = entries.remove(index);
+            entries.insert(0, selected);
+        }
+        let ids = self
+            .audio
+            .play_now(entries.iter().map(|entry| entry.audio.clone()));
+        self.entries.clear();
+        self.map_entries(ids, entries);
+        if index > 0 {
+            self.audio.move_track(0, index);
+        }
+        self.audio.set_paused(paused);
+    }
+
+    fn ordered(&self) -> Vec<Entry> {
+        self.audio
+            .queue()
+            .tracks
+            .into_iter()
+            .filter_map(|id| self.entries.get(&id).cloned())
+            .collect()
+    }
+
+    fn drain(&mut self) -> (bool, Option<Failure>) {
+        let mut changed = false;
+        let mut error = None;
+        for event in self.events.try_iter() {
+            match event {
+                PlayerEvent::State(state) => {
+                    self.state = state;
+                    changed = true;
+                }
+                PlayerEvent::Position(_)
+                | PlayerEvent::QueueChanged(_)
+                | PlayerEvent::TrackChanged(_) => changed = true,
+                PlayerEvent::Error(_) => {
+                    error = Some(Failure::new(
+                        "audio",
+                        "Playback encountered an audio error.",
+                    ))
+                }
+                // Server writes are never dispatched.
+                _ => {}
+            }
+        }
+        (changed, error)
+    }
+}
+
+#[derive(Default)]
+struct Playback {
+    engine: Option<Engine>,
+    view: PlayerState,
+    order: Vec<String>,
+    // Kept only during shuffle so the original order survives a manual track jump.
+    unshuffled: Option<Vec<String>>,
+    serial: u64,
+    seek_revision: u64,
+    dirty: bool,
+    stopped: bool,
+}
+
+impl Playback {
+    fn engine(&mut self) -> Result<&mut Engine, Failure> {
+        if self.engine.is_none() {
+            let mut engine = Engine::open(DeviceSelection::SystemDefault)?;
+            engine.audio.set_paused(true);
+            engine.audio.set_volume(self.view.volume);
+            engine.audio.set_muted(self.view.muted);
+            engine.audio.set_repeat(self.view.repeat.into());
+            self.engine = Some(engine);
+        }
+        Ok(self.engine.as_mut().expect("opened engine"))
+    }
+
+    fn entries(&mut self, tracks: Vec<Prepared>) -> Vec<Entry> {
+        tracks
+            .into_iter()
+            .map(|prepared| {
+                self.serial += 1;
+                Entry {
+                    public: QueueItem {
+                        queue_id: self.serial.to_string(),
+                        track: prepared.track,
+                    },
+                    audio: prepared.audio,
+                }
+            })
+            .collect()
+    }
+
+    fn queue(&self) -> Vec<QueueItem> {
+        self.engine.as_ref().map_or_else(Vec::new, |engine| {
+            engine
+                .audio
+                .queue()
+                .tracks
+                .iter()
+                .map(|id| engine.entries[id].public.clone())
+                .collect()
+        })
+    }
+
+    fn apply(&mut self, intent: Intent) -> Result<(), Failure> {
+        use Intent::*;
+        match intent {
+            Play => self.resume()?,
+            Pause => {
+                if let Some(engine) = &mut self.engine {
+                    engine.audio.set_paused(true);
+                }
+            }
+            Toggle => {
+                if self.view.status == Status::Playing {
+                    self.apply(Pause)?;
+                } else {
+                    self.resume()?;
+                }
+            }
+            Stop => {
+                self.stopped = true;
+                if let Some(engine) = &mut self.engine {
+                    let entries = engine.ordered();
+                    if !entries.is_empty() {
+                        let index = self.view.index.max(0) as usize;
+                        engine.restart(entries, index, true);
+                    }
+                }
+            }
+            Next => self.step(1),
+            Previous if self.view.position_secs > 3.0 => self.seek(0.0)?,
+            Previous => self.step(-1),
+            Seek(secs) => self.seek(secs)?,
+            SetPosition(queue_id, secs) => {
+                if self
+                    .view
+                    .current
+                    .as_ref()
+                    .is_some_and(|row| row.queue_id == queue_id)
+                {
+                    self.seek(secs)?;
+                }
+            }
+            Volume(volume) => {
+                if !volume.is_finite() {
+                    return Err(Failure::new("volume", "Volume must be a finite number."));
+                }
+                self.view.volume = volume.clamp(0.0, 1.0);
+                if let Some(engine) = &self.engine {
+                    engine.audio.set_volume(self.view.volume);
+                }
+            }
+            Mute(muted) => {
+                self.view.muted = muted;
+                if let Some(engine) = &self.engine {
+                    engine.audio.set_muted(muted);
+                }
+            }
+            Shuffle(shuffle) => self.shuffle(shuffle),
+            Repeat(repeat) => {
+                self.view.repeat = repeat;
+                if let Some(engine) = &mut self.engine {
+                    engine.audio.set_repeat(repeat.into());
+                }
+            }
+            Replace(tracks, index) => {
+                if tracks.is_empty() {
+                    return self.apply(Clear);
+                }
+                if index >= tracks.len() {
+                    return Err(Failure::new(
+                        "queue",
+                        "Select a track within the new queue.",
+                    ));
+                }
+                let entries = self.entries(tracks);
+                let original = self.view.shuffle.then(|| queue_ids(&entries));
+                let shuffle = self.view.shuffle;
+                let engine = self.engine()?;
+                engine.audio.set_shuffle(pp_audio::Shuffle::Off);
+                engine.restart(entries, index, false);
+                if shuffle {
+                    engine.audio.set_shuffle(pp_audio::Shuffle::AvoidSameArtist);
+                }
+                self.unshuffled = original;
+                self.stopped = false;
+            }
+            InsertNext(tracks) => self.insert(tracks, true, None)?,
+            Append(tracks, before) => self.insert(tracks, false, before.as_deref())?,
+            GoTo(queue_id) => {
+                if let Some(index) = self.order.iter().position(|id| id == &queue_id) {
+                    self.restart_at(index, false);
+                    self.stopped = false;
+                } else {
+                    return Err(missing());
+                }
+            }
+            Move(queue_id, before) => {
+                let Some(from) = self.order.iter().position(|id| id == &queue_id) else {
+                    return Err(missing());
+                };
+                let Some(engine) = &mut self.engine else {
+                    return Err(missing());
+                };
+                let target = before
+                    .as_ref()
+                    .and_then(|before| self.order.iter().position(|id| id == before))
+                    .unwrap_or(self.order.len());
+                let to = target - usize::from(target > from);
+                if engine.audio.move_track(from, to)
+                    && let Some(original) = &mut self.unshuffled
+                {
+                    let order = engine.ordered();
+                    original.retain(|id| id != &queue_id);
+                    let before = order.get(to + 1).map(|entry| &entry.public.queue_id);
+                    insert_before(original, [queue_id], before);
+                }
+            }
+            Remove(queue_id) => {
+                let Some(engine) = &mut self.engine else {
+                    return Err(missing());
+                };
+                let id = engine.id_for(&queue_id).ok_or_else(missing)?;
+                engine.audio.remove(id);
+                engine.entries.remove(&id);
+                if let Some(original) = &mut self.unshuffled {
+                    original.retain(|id| id != &queue_id);
+                }
+            }
+            Clear => {
+                if let Some(engine) = &mut self.engine {
+                    engine.audio.clear();
+                    engine.audio.set_paused(true);
+                    engine.entries.clear();
+                }
+                self.unshuffled = None;
+                self.stopped = false;
+            }
+            Output(selection) => {
+                if let Some(engine) = &mut self.engine {
+                    engine
+                        .output
+                        .select(&mut engine.audio, selection)
+                        .map_err(output_error)?;
+                } else {
+                    let mut engine = Engine::open(selection)?;
+                    engine.audio.set_paused(true);
+                    engine.audio.set_volume(self.view.volume);
+                    engine.audio.set_muted(self.view.muted);
+                    engine.audio.set_repeat(self.view.repeat.into());
+                    self.engine = Some(engine);
+                }
+            }
+            Favourite(track_id, favourite) => {
+                if let Some(engine) = &mut self.engine {
+                    let mut changed = false;
+                    for entry in engine
+                        .entries
+                        .values_mut()
+                        .filter(|entry| entry.public.track.id == track_id)
+                    {
+                        changed |= entry.public.track.favourite != favourite;
+                        entry.public.track.favourite = favourite;
+                    }
+                    self.view.queue_revision += u64::from(changed);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn insert(
+        &mut self,
+        tracks: Vec<Prepared>,
+        next: bool,
+        before: Option<&str>,
+    ) -> Result<(), Failure> {
+        if tracks.is_empty() {
+            return Ok(());
+        }
+        let entries = self.entries(tracks);
+        let new_keys = queue_ids(&entries);
+        let shuffle = self.view.shuffle;
+        let empty = self.order.is_empty();
+        let index = before
+            .and_then(|row| self.order.iter().position(|id| id == row))
+            .unwrap_or(self.order.len());
+        let engine = self.engine()?;
+        if empty {
+            engine.audio.set_paused(true);
+        }
+        let ids = if next {
+            engine
+                .audio
+                .play_next(entries.iter().map(|entry| entry.audio.clone()))
+        } else {
+            entries
+                .iter()
+                .enumerate()
+                .map(|(offset, entry)| engine.audio.insert(index + offset, entry.audio.clone()))
+                .collect()
+        };
+        engine.map_entries(ids, entries);
+        let order = engine.ordered();
+        if let Some(original) = &mut self.unshuffled {
+            let before = order
+                .iter()
+                .skip_while(|entry| entry.public.queue_id != new_keys[0])
+                .nth(new_keys.len())
+                .map(|entry| &entry.public.queue_id);
+            insert_before(original, new_keys, before);
+        } else if shuffle {
+            self.unshuffled = Some(queue_ids(&order));
+        }
+        Ok(())
+    }
+
+    fn shuffle(&mut self, shuffle: bool) {
+        if self.view.shuffle == shuffle {
+            return;
+        }
+        self.view.shuffle = shuffle;
+        let Some(engine) = &mut self.engine else {
+            return;
+        };
+        if shuffle {
+            self.unshuffled = Some(queue_ids(&engine.ordered()));
+            engine.audio.set_shuffle(pp_audio::Shuffle::AvoidSameArtist);
+        } else {
+            engine.audio.set_shuffle(pp_audio::Shuffle::Off);
+            if let Some(original) = self.unshuffled.take() {
+                let mut current = queue_ids(&engine.ordered());
+                for (index, id) in original.iter().enumerate() {
+                    if current.get(index) != Some(id)
+                        && let Some(from) = current.iter().position(|key| key == id)
+                    {
+                        engine.audio.move_track(from, index);
+                        current.remove(from);
+                        current.insert(index, id.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    fn resume(&mut self) -> Result<(), Failure> {
+        self.stopped = false;
+        let Some(engine) = &mut self.engine else {
+            return Ok(());
+        };
+        if matches!(
+            engine.state,
+            pp_audio::PlayerState::Ended | pp_audio::PlayerState::Failed
+        ) {
+            self.restart_at(self.view.index.max(0) as usize, false);
+        } else {
+            engine.audio.set_paused(false);
+        }
+        Ok(())
+    }
+
+    fn seek(&mut self, seconds: f64) -> Result<(), Failure> {
+        if let Some(engine) = &mut self.engine {
+            let duration = self
+                .view
+                .current
+                .as_ref()
+                .map_or(0.0, |entry| entry.track.duration_secs as f64);
+            if !seconds.is_finite() {
+                return Err(Failure::new("seek", "Choose a finite playback position."));
+            }
+            let seconds = seconds.max(0.0);
+            let target = if duration > 0.0 {
+                seconds.min(duration)
+            } else {
+                seconds
+            };
+            let time = Duration::try_from_secs_f64(target)
+                .map_err(|_| Failure::new("seek", "The playback position is out of range."))?;
+            engine
+                .audio
+                .seek(time)
+                .map_err(|_| Failure::new("seek", "That position is not available yet."))?;
+            self.view.position_secs = target;
+            self.seek_revision += 1;
+        }
+        Ok(())
+    }
+
+    fn step(&mut self, delta: i64) {
+        let count = self.order.len() as i64;
+        if count == 0 {
+            return;
+        }
+        let to = self.view.index.max(0) + delta;
+        let paused = self.view.status != Status::Playing;
+        if (0..count).contains(&to) {
+            self.restart_at(to as usize, paused);
+        } else if self.view.repeat == Repeat::All {
+            self.restart_at(to.rem_euclid(count) as usize, paused);
+        }
+    }
+
+    fn restart_at(&mut self, index: usize, paused: bool) {
+        if let Some(engine) = &mut self.engine {
+            let entries = engine.ordered();
+            if index < entries.len() {
+                engine.restart(entries, index, paused);
+            }
+        }
+    }
+
+    fn pump(&mut self) -> Option<Failure> {
+        let engine = self.engine.as_mut()?;
+        // The decoder reports a failure once through its event stream.
+        let _ = engine.output.pump(&mut engine.audio);
+        let (changed, error) = engine.drain();
+        self.dirty |= changed;
+        error
+    }
+
+    fn publish(&mut self, app: &AppHandle, sender: &watch::Sender<Snapshot>, command: bool) {
+        self.dirty = false;
+        let mut next_cover = None;
+        if let Some(engine) = &mut self.engine {
+            let (_, error) = engine.drain();
+            if let Some(error) = error {
+                let _ = app.emit("player:error", error);
+            }
+            let queue = engine.audio.queue();
+            let order: Vec<_> = queue
+                .tracks
+                .iter()
+                .map(|id| engine.entries[id].public.queue_id.clone())
+                .collect();
+            if order != self.order {
+                self.view.queue_revision += 1;
+                self.order = order;
+            }
+            self.view.index = queue
+                .current
+                .and_then(|id| queue.tracks.iter().position(|track| *track == id))
+                .map_or(-1, |i| i as i64);
+            let current = queue
+                .current
+                .and_then(|id| engine.entries.get(&id).map(|entry| entry.public.clone()));
+            if let Some(position) = engine
+                .audio
+                .position()
+                .filter(|pos| Some(pos.track) == queue.current)
+            {
+                self.view.position_secs = position.time().as_secs_f64();
+            } else if sender.borrow().seek_revision == self.seek_revision
+                && (command
+                    || current.as_ref().map(|row| &row.queue_id)
+                        != self.view.current.as_ref().map(|row| &row.queue_id))
+            {
+                self.view.position_secs = 0.0;
+            }
+            self.view.current = current;
+            self.view.status = match engine.state {
+                _ if self.stopped => Status::Stopped,
+                pp_audio::PlayerState::Playing | pp_audio::PlayerState::Buffering => {
+                    Status::Playing
+                }
+                pp_audio::PlayerState::Paused => Status::Paused,
+                _ => Status::Stopped,
+            };
+            let next_index = self.view.index + 1;
+            let next_id = match self.view.repeat {
+                Repeat::One => queue.current,
+                Repeat::All if next_index as usize == queue.tracks.len() => {
+                    queue.tracks.first().copied()
+                }
+                _ => queue.tracks.get(next_index as usize).copied(),
+            };
+            next_cover = next_id.and_then(|id| engine.entries[&id].public.track.cover_id.clone());
+        }
+        let snapshot = Snapshot {
+            state: self.view.clone(),
+            queue_len: self.order.len(),
+            next_cover,
+            seek_revision: self.seek_revision,
+        };
+        let old = sender.borrow();
+        if *old == snapshot {
+            return;
+        }
+        let queue_changed = old.state.queue_revision != self.view.queue_revision;
+        let queue_id = self.view.current.as_ref().map(|row| &row.queue_id);
+        let position_changed = old.state.position_secs != self.view.position_secs
+            || old.state.current.as_ref().map(|row| &row.queue_id) != queue_id;
+        drop(old);
+        sender.send_replace(snapshot);
+        if queue_changed {
+            let _ = app.emit("player:queue", self.view.queue_revision);
+        }
+        if position_changed {
+            let _ = app.emit(
+                "player:position",
+                PlaybackPosition {
+                    queue_id: queue_id.cloned(),
+                    position_secs: self.view.position_secs,
+                },
+            );
+        }
+        let _ = app.emit("player:state", &self.view);
+    }
+}
+
+fn queue_ids(entries: &[Entry]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|entry| entry.public.queue_id.clone())
+        .collect()
+}
+
+fn insert_before(
+    ids: &mut Vec<String>,
+    inserted: impl IntoIterator<Item = String>,
+    before: Option<&String>,
+) {
+    let index = before
+        .and_then(|key| ids.iter().position(|id| id == key))
+        .unwrap_or(ids.len());
+    ids.splice(index..index, inserted);
+}
+
+fn missing() -> Failure {
+    Failure::new("queue", "That row is no longer in the queue.")
+}
+
+fn output_error(_: pp_audio::Error) -> Failure {
+    Failure::new("output", "Could not open the selected audio output.")
+}
+
+async fn prepare(app: &AppHandle, track_ids: Vec<String>) -> Result<Vec<Prepared>, Failure> {
+    if track_ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let (id, client) = app.state::<Accounts>().client().await?;
+    let search = app.clone();
+    let account = id.clone();
+    let tracks = blocking(move || {
+        let db = search.state::<Mirror>().open()?;
+        let tx = db.unchecked_transaction()?;
+        tracks_for_queue(&tx, &account, track_ids)
+    })
+    .await?;
+    let state = app.state::<AudioCache>();
+    let cache = state.get().await?;
+    Ok(tracks
+        .into_iter()
+        .map(|(track, raw)| {
+            let mut audio = pp_audio::QueueItem::new(
+                cache.source(StreamRequest {
+                    url: client
+                        .stream_url(&track.id, None, Some("raw"))
+                        .as_url()
+                        .clone(),
+                    headers: Default::default(),
+                    cache_key: format!("{id}/{}:{:?}:{:?}:raw", track.id, raw.size, raw.created),
+                    extension: raw.suffix,
+                }),
+            );
+            audio.artist = Some(track.artist_id.clone());
+            audio.album = Some(track.album_id.clone());
+            audio.duration =
+                (track.duration_secs > 0).then(|| Duration::from_secs(track.duration_secs as u64));
+            if let Some(gain) = raw.replay_gain {
+                audio.replay_gain = pp_audio::ReplayGain {
+                    track_gain_db: gain.track_gain,
+                    track_peak: gain.track_peak,
+                    album_gain_db: gain.album_gain,
+                    album_peak: gain.album_peak,
+                };
+            }
+            Prepared { audio, track }
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub fn player_state(control: State<'_, Control>) -> PlayerState {
+    control.view.borrow().state.clone()
+}
+
+#[tauri::command]
+pub async fn player_queue(control: State<'_, Control>) -> Result<Vec<QueueItem>, Failure> {
+    control.queue().await
+}
+
+macro_rules! action {
+    ($name:ident($($param:ident: $ty:ty),*) => $intent:expr) => {
+        #[tauri::command]
+        pub async fn $name(control: State<'_, Control>, $($param: $ty),*) -> Result<(), Failure> {
+            control.request($intent).await
+        }
+    };
+}
+
+action!(player_play() => Intent::Play);
+action!(player_pause() => Intent::Pause);
+action!(player_next() => Intent::Next);
+action!(player_previous() => Intent::Previous);
+action!(player_seek(position_secs: f64) => Intent::Seek(position_secs));
+action!(player_set_volume(volume: f32) => Intent::Volume(volume));
+action!(player_set_muted(muted: bool) => Intent::Mute(muted));
+action!(player_set_shuffle(shuffle: bool) => Intent::Shuffle(shuffle));
+action!(player_set_repeat(repeat: Repeat) => Intent::Repeat(repeat));
+action!(player_play_queue_item(queue_id: String) => Intent::GoTo(queue_id));
+action!(player_move_queue_item(queue_id: String, before_queue_id: Option<String>) => Intent::Move(queue_id, before_queue_id));
+action!(player_remove_queue_item(queue_id: String) => Intent::Remove(queue_id));
+action!(player_clear_queue() => Intent::Clear);
+
+#[tauri::command]
+pub async fn player_play_now(
+    app: AppHandle,
+    track_ids: Vec<String>,
+    start_index: Option<usize>,
+) -> Result<(), Failure> {
+    let accounts = app.state::<Accounts>();
+    let _ops = accounts.operations.lock().await;
+    replace(&app, track_ids, start_index.unwrap_or(0)).await
+}
+
+async fn replace(app: &AppHandle, track_ids: Vec<String>, index: usize) -> Result<(), Failure> {
+    let entries = prepare(app, track_ids).await?;
+    app.state::<Control>()
+        .request(Intent::Replace(entries, index))
+        .await
+}
+
+#[tauri::command]
+pub async fn player_play_next(app: AppHandle, track_ids: Vec<String>) -> Result<(), Failure> {
+    let accounts = app.state::<Accounts>();
+    let _ops = accounts.operations.lock().await;
+    let entries = prepare(&app, track_ids).await?;
+    app.state::<Control>()
+        .request(Intent::InsertNext(entries))
+        .await
+}
+
+#[tauri::command]
+pub async fn player_add_to_queue(
+    app: AppHandle,
+    track_ids: Vec<String>,
+    before_queue_id: Option<String>,
+) -> Result<(), Failure> {
+    let accounts = app.state::<Accounts>();
+    let _ops = accounts.operations.lock().await;
+    let entries = prepare(&app, track_ids).await?;
+    app.state::<Control>()
+        .request(Intent::Append(entries, before_queue_id))
+        .await
+}
+
+#[tauri::command]
+pub async fn player_set_favourite(
+    app: AppHandle,
+    track_id: String,
+    favourite: bool,
+) -> Result<(), Failure> {
+    let accounts = app.state::<Accounts>();
+    let _ops = accounts.operations.lock().await;
+    let id = accounts
+        .id()
+        .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
+    let changed_id = track_id.clone();
+    let handle = app.clone();
+    blocking(move || {
+        handle
+            .state::<Mirror>()
+            .favourite(&id, &changed_id, favourite)
+    })
+    .await?;
+    app.state::<Control>()
+        .request(Intent::Favourite(track_id, favourite))
+        .await
+}
+
+#[derive(Serialize)]
+pub struct Device {
+    id: Option<String>,
+    name: String,
+}
+
+#[tauri::command]
+pub async fn player_output_devices() -> Result<Vec<Device>, Failure> {
+    blocking(|| {
+        let mut devices = vec![Device {
+            id: None,
+            name: "System default".into(),
+        }];
+        devices.extend(
+            DeviceOutput::list_devices()
+                .map_err(output_error)?
+                .into_iter()
+                .map(|device| Device {
+                    id: Some(device.id.to_string()),
+                    name: device.name,
+                }),
+        );
+        Ok(devices)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn player_set_output_device(
+    control: State<'_, Control>,
+    device_id: Option<String>,
+) -> Result<(), Failure> {
+    let selection = match device_id {
+        Some(id) => id
+            .parse()
+            .map(DeviceSelection::Device)
+            .map_err(|_| Failure::new("output", "Choose an available audio output."))?,
+        None => DeviceSelection::SystemDefault,
+    };
+    control.request(Intent::Output(selection)).await
+}
+
+const PLAY_LIST_LIMIT: u32 = 500;
+
+#[tauri::command]
+pub async fn player_play_list(
+    app: AppHandle,
+    mut request: Browse,
+    start_index: u32,
+) -> Result<(), Failure> {
+    let absolute = request.offset.saturating_add(start_index);
+    request.offset = absolute.saturating_sub(20);
+    request.limit = Some(PLAY_LIST_LIMIT);
+    let index = (absolute - request.offset) as usize;
+    let accounts = app.state::<Accounts>();
+    let _ops = accounts.operations.lock().await;
+    let ids = library::library_track_ids(app.clone(), Some(request)).await?;
+    replace(&app, ids, index).await
+}
+
+#[tauri::command]
+pub async fn player_shuffle_all(app: AppHandle) -> Result<(), Failure> {
+    let accounts = app.state::<Accounts>();
+    let _ops = accounts.operations.lock().await;
+    let ids = library::random_tracks(app.clone(), PLAY_LIST_LIMIT).await?;
+    replace(&app, ids, 0).await
+}
+
+#[derive(Serialize)]
+pub struct Waveform {
+    peaks: Vec<f32>,
+    placeholder: bool,
+}
+
+#[tauri::command]
+pub fn player_waveform(track_id: String) -> Waveform {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(track_id.as_bytes());
+    let peaks = (0..480)
+        .map(|index| {
+            let x = index as f32 / 479.0;
+            let envelope = (x * 15.0).min((1.0 - x) * 10.0).min(1.0);
+            let period = 8.0 + f32::from(hash[0]) / 20.0;
+            let crest = ((x * period).sin().abs() + f32::from(hash[index % 32]) / 255.0) * 0.4;
+            (envelope * crest).clamp(0.06, 1.0)
+        })
+        .collect();
+    Waveform {
+        peaks,
+        placeholder: true,
+    }
+}

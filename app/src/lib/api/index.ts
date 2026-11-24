@@ -1,10 +1,23 @@
-/**
- * The one place the UI gets its backend from. Today that is the mock (the design page's sample
- * library). To switch to Rust, build an `Api` from Tauri commands and return it here; nothing else
- * in the UI imports `mock/`.
- */
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { Api } from './types';
 import { createMockApi } from './mock';
+import { createTauriApi, mockCoverUrl } from './tauri';
 
-export const api: Api = createMockApi();
+const native = isTauri();
+const mockRequested = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('mock');
+export const isTauriBackend = native && !mockRequested;
+
+function mockApi(): Api {
+  const mock = createMockApi();
+  if (native) {
+    const { url } = mock.covers;
+    mock.covers = { ...mock.covers, url: (id) => url(id) ? mockCoverUrl(id) : '' };
+  }
+  return mock;
+}
+
+if (native) void invoke('frontend_ready', { mock: mockRequested });
+
+export const nativeApi = isTauriBackend ? createTauriApi() : null;
+export const api: Api = nativeApi ?? mockApi();
 export type * from './types';

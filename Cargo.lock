@@ -3243,11 +3243,21 @@ dependencies = [
 name = "patina-player"
 version = "0.0.1"
 dependencies = [
+ "pp-audio",
+ "pp-desktop",
+ "pp-library",
+ "pp-subsonic",
  "pp-theme",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
+ "tempfile",
+ "time",
+ "tokio",
+ "unicode-normalization",
 ]
 
 [[package]]

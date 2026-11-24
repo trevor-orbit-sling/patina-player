@@ -1,26 +1,90 @@
+mod covers;
 mod desktop;
+mod library;
+mod player;
+mod server;
+mod settings;
 mod spike_list;
 mod theme;
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 use tauri::Manager;
+
+#[derive(Default)]
+struct MockMode(AtomicBool);
+
+impl MockMode {
+    fn enabled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+#[tauri::command]
+fn frontend_ready(app: tauri::AppHandle, mode: tauri::State<'_, MockMode>, mock: bool) {
+    mode.0.store(mock, Ordering::Relaxed);
+    if !mock && app.state::<server::Accounts>().id().is_some() {
+        player::warm(&app);
+        let _ = server::start_sync(&app);
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .setup(|app| {
-            // `PATINA_CONFIG_DIR` points the app at a scratch settings folder (tests, proof runs).
-            let dir = std::env::var_os("PATINA_CONFIG_DIR")
-                .map(PathBuf::from)
-                .or_else(|| app.path().app_config_dir().ok());
-            app.manage(theme::ThemeState::load(
-                dir.as_deref(),
-                &desktop::GsettingsHints,
-            ));
+    let intent = desktop::startup_command();
+    if pp_desktop::forward(intent.0).is_ok() {
+        return;
+    }
 
-            // The window starts hidden and the UI shows it once the first theme is on screen, so
-            // a light-mode user never sees a dark flash. If the UI never gets that far, show the
-            // window anyway: a broken app must not be an invisible one.
+    let mut context = tauri::generate_context!();
+    // Images in both the real and mock Tauri sessions use the narrow, raster-only handler.
+    // Leave the config file shared with the shell and replace its image source at runtime.
+    let security = &mut context.config_mut().app.security;
+    security.csp = Some(tauri::utils::config::Csp::Policy(format!(
+        "default-src 'self'; img-src {}:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; font-src 'self'; script-src 'self'",
+        covers::SCHEME,
+    )));
+    security.dev_csp.clone_from(&security.csp);
+
+    tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol(covers::SCHEME, covers::protocol)
+        .on_window_event(desktop::window_event)
+        .setup(move |app| {
+            // A scratch profile keeps desktop proofs away from the operator's application files.
+            let override_dir = std::env::var_os("PATINA_CONFIG_DIR").map(PathBuf::from);
+            let dir = override_dir
+                .clone()
+                .map_or_else(|| app.path().app_config_dir(), Ok)?;
+            let cache = override_dir
+                .map_or_else(|| app.path().app_cache_dir(), |dir| Ok(dir.join("cache")))?;
+            let accounts = server::Accounts::open(&dir)?;
+            let mirror =
+                library::Mirror::new(&dir).map_err(|err| std::io::Error::other(err.message))?;
+            app.manage(accounts);
+            app.manage(mirror);
+            app.manage(covers::Cache::new(&cache));
+            app.manage(player::AudioCache::new(cache));
+            app.manage(MockMode::default());
+            app.manage(theme::ThemeState::load(
+                Some(&dir),
+                desktop::DesktopHints::default(),
+            ));
+            app.manage(desktop::Settings::load(&dir));
+            app.manage(settings::Settings::load(&dir));
+            if !desktop::start(app.handle(), intent.clone())? {
+                app.handle().exit(0);
+                return Ok(());
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                app.state::<desktop::Settings>().restore(&window);
+            }
+
+            desktop::watch_portal(app.handle().clone());
+
+            // Give the UI time to paint the first theme, with a fallback for webview failures.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(3));
@@ -33,15 +97,70 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            frontend_ready,
             desktop::window_button_layout,
+            desktop::desktop_panel_widths,
+            desktop::desktop_set_panel_widths,
+            desktop::desktop_preferences,
+            desktop::desktop_set_notifications,
             theme::theme_get,
             theme::theme_set,
             theme::theme_system,
             theme::theme_cover,
             theme::theme_applied,
+            server::server_list,
+            server::server_remove,
+            server::server_set_active,
+            server::library_sync_status,
+            settings::settings_get,
+            settings::settings_set,
+            server::server_test,
+            server::server_save,
+            server::library_sync,
+            library::library_counts,
+            library::library_home,
+            library::library_albums,
+            library::library_artists,
+            library::library_album_artists,
+            library::library_genres,
+            library::library_tracks,
+            library::library_playlists,
+            library::library_search,
+            library::library_record_jump,
+            library::library_album,
+            library::library_artist,
+            library::library_playlist,
+            library::library_genre,
+            library::library_track_ids,
+            library::player_album_track_ids,
+            player::player_state,
+            player::player_queue,
+            player::player_play,
+            player::player_pause,
+            player::player_next,
+            player::player_previous,
+            player::player_seek,
+            player::player_set_volume,
+            player::player_set_muted,
+            player::player_set_shuffle,
+            player::player_set_repeat,
+            player::player_play_queue_item,
+            player::player_move_queue_item,
+            player::player_remove_queue_item,
+            player::player_play_now,
+            player::player_play_next,
+            player::player_add_to_queue,
+            player::player_clear_queue,
+            player::player_play_list,
+            player::player_shuffle_all,
+            player::player_waveform,
+            player::player_set_favourite,
+            player::player_output_devices,
+            player::player_set_output_device,
+            covers::cover_bytes,
             spike_list::spike_list_page,
             spike_list::spike_list_save
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
