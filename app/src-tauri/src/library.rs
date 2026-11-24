@@ -193,12 +193,23 @@ const SONG_COUNT: &str = "COALESCE(json_extract(i.data,'$.songCount'),0)";
 const FIRST_TRACK: &str = "SELECT t.data FROM items t WHERE t.server=i.server AND t.kind='track'
     AND t.parent=i.id ORDER BY t.disc,t.number,t.id LIMIT 1";
 
+// Some servers only attach embedded artwork to songs. Use the first covered song
+// for the album and as a fallback for songs that have no image of their own.
+fn cover_column(album_id: &str) -> String {
+    format!(
+        "COALESCE(i.cover,(SELECT t.cover FROM items t
+        WHERE t.server=i.server AND t.kind='track' AND t.parent={album_id} AND t.cover IS NOT NULL
+        ORDER BY t.disc,t.number,t.id LIMIT 1))"
+    )
+}
+
 const IS_TRACK_FAVOURITE: &str = "COALESCE((SELECT f.favourite FROM patina_track_favourites f
     WHERE f.server=i.server AND f.track=i.id),i.starred IS NOT NULL)";
 
 fn track_cols() -> String {
     format!(
-        "i.id,i.title,i.artist,i.album,i.parent,i.cover,i.duration,i.plays,{IS_TRACK_FAVOURITE},i.data"
+        "i.id,i.title,i.artist,i.album,i.parent,{},i.duration,i.plays,{IS_TRACK_FAVOURITE},i.data",
+        cover_column("i.parent"),
     )
 }
 
@@ -272,7 +283,8 @@ impl Projection for Album {
     const KIND: &'static str = "album";
 
     fn columns() -> String {
-        format!("i.id,i.title,i.artist,{ARTIST_ID},{YEAR},i.cover,
+        let cover = cover_column("i.id");
+        format!("i.id,i.title,i.artist,{ARTIST_ID},{YEAR},{cover},
             COALESCE(json_extract(i.data,'$.songCount'),({TRACK_COUNTS} AND t.parent=i.id)),
             COALESCE(i.duration,(SELECT sum(t.duration) FROM items t WHERE t.server=i.server AND t.kind='track' AND t.parent=i.id),0),
             i.starred IS NOT NULL,COALESCE(json_extract(i.data,'$.genre'),json_extract(i.data,'$.genres[0].name')),({FIRST_TRACK})")
@@ -888,7 +900,7 @@ mod tests {
         mirror.writer().unwrap().execute_batch(r#"
             INSERT INTO items (rowid,server,kind,id,title,folded,artist,cover,duration,number,parent,data)
             VALUES
-                (1,'one','album','a','Café','cafe','Émilie','cover-a',5,NULL,NULL,
+                (1,'one','album','a','Café','cafe','Émilie',NULL,5,NULL,NULL,
                     '{"id":"a","name":"Café","year":2021}'),
                 (2,'one','track','t1','Blue','blue','Émilie','cover-a',5,1,'a',
                     '{"id":"t1","title":"Blue","year":2021,"suffix":"flac","track":1}'),
@@ -910,6 +922,9 @@ mod tests {
         assert_eq!(filtered.items[0].track_number, Some(1));
         let album = read_one::<Album>(&conn, "one", "a").unwrap().unwrap();
         assert_eq!(album.track_count, 2);
+        assert_eq!(album.cover_id.as_deref(), Some("cover-a"));
+        let track = read_one::<Track>(&conn, "one", "t2").unwrap().unwrap();
+        assert_eq!(track.cover_id.as_deref(), Some("cover-a"));
         assert_eq!(album.quality.as_deref(), Some("FLAC"));
         let list: Browse = serde_json::from_value(serde_json::json!({
             "offset": 1, "filter": { "playlistId": "p" }
