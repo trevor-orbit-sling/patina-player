@@ -5,7 +5,7 @@ PP_BINARY must be an absolute release binary. Example:
 PP_HEADLESS_AUDIO=1 PP_BINARY=$PWD/target/release/patina-player \
   app/proof/tools/headless.sh uv run --with selenium --with pillow python app/proof/tools/ram_audit.py before
 """
-import contextlib, csv, os, subprocess, sys, threading, time, urllib.request
+import contextlib, csv, os, sqlite3, subprocess, sys, threading, time, urllib.request
 from pathlib import Path
 import ui_common
 from ui_common import app, go, js, wait, chord, keys, Keys, give_keyboard_focus
@@ -77,9 +77,9 @@ def sample():
                 except (OSError, ValueError, IndexError): pass
             roots = []
             for pid, (_, name) in procs.items():
-                if name != 'patina-player': continue
                 try:
-                    if ('PATINA_CONFIG_DIR='+str(profile/'settings')).encode() in (Path('/proc')/str(pid)/'environ').read_bytes().split(b'\0'): roots.append(pid)
+                    proc = Path('/proc')/str(pid)
+                    if os.path.samefile(proc/'exe', ui_common.BINARY) and ('PATINA_CONFIG_DIR='+str(profile/'settings')).encode() in (proc/'environ').read_bytes().split(b'\0'): roots.append(pid)
                 except OSError: pass
             selected = set(roots)
             while True:
@@ -109,6 +109,10 @@ def mark(name, seconds=0):
 try:
     with app(profile=profile, mock=False) as d:
         wait(d, "return location.pathname === '/welcome' && !!document.querySelector('.pp-steps')", 30)
+        for _ in range(15):
+            if (out/'pss.csv').stat().st_size > 90: break
+            time.sleep(1)
+        else: raise RuntimeError('PSS sampler did not find the app process')
         button(d, 'Connect a server')
         field(d,'input[type=url]','http://127.0.0.1:4533')
         field(d,'input[autocomplete=username]','admin')
@@ -159,17 +163,21 @@ try:
             wait(d,"return !document.querySelector('dialog.pp-jump[open]')",10)
             if i%10 == 9: note(f'{i+1} cycles listener calls: ' + repr(js(d, 'return window.__ramListenerCounts')))
         mark('after_cycles', 60)
-        js(d, "document.querySelector('.pp-transport .pp-play').click()")
+        with sqlite3.connect(f"file:{profile/'settings/library.sqlite'}?mode=ro", uri=True) as db:
+            ids = [row[0] for row in db.execute("select id from items where kind='track' and title like 'Continuous Sine Part %' order by title")]
+        if len(ids) != 3: raise RuntimeError(f'expected three local audio fixtures, found {len(ids)}')
+        js(d, "return window.__TAURI_INTERNALS__.invoke('player_set_repeat', {repeat: 'all'})")
+        js(d, "return window.__TAURI_INTERNALS__.invoke('player_play_now', {trackIds: arguments[0], startIndex: 0})", ids)
         wait(d, "return window.__TAURI_INTERNALS__.invoke('player_state').then(s => s.status === 'playing')",30)
         mark('playback')
         end=time.monotonic()+1800
         previous = None
         while time.monotonic()<end:
-            time.sleep(min(30, max(0,end-time.monotonic())))
+            time.sleep(min(11, max(0,end-time.monotonic())))
             state=js(d,"return window.__TAURI_INTERNALS__.invoke('player_state')")
             note('playback '+repr(state))
             if state['status'] != 'playing': raise RuntimeError('playback stopped before 30 minutes')
-            if previous and state['current'] == previous['current'] and state['positionSecs'] <= previous['positionSecs']:
+            if previous and state['current'] == previous['current'] and abs(state['positionSecs'] - previous['positionSecs']) < 0.05:
                 raise RuntimeError('playback position did not advance')
             previous = state
         mark('after_playback', 60)
