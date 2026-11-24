@@ -184,6 +184,16 @@ Fix (S2 layout, DESIGN.md §3):
   at 3440×1440 scale), light/dark/black, square and non-square covers; measure equal outer margins
   left/right of the group (±8 px).
 
+## 6. Waveform optional (added 2026-11-24)
+
+Trevor: "we should have waveforms optional." Settings > Appearance > Progress bar style (Symfonium
+has the same setting): **Waveform** | **Bar**, chosen separately for the transport bar and Now
+Playing (segmented, S3.14), default Waveform for both. Bar = a plain slider track 4 px tall with the
+played part in `primary`, same seek behaviour and keyboard model as the waveform (it is the same
+slider, only the drawing changes). When both are Bar, the backend skips waveform analysis entirely
+(no CPU, no cache files); turning one back on analyses the current track on demand. Live switch,
+no restart.
+
 ## Worst case (S5.2)
 
 Lines of 200+ characters wrap, never truncate; CJK and RTL lines; 400-line lyrics; lyrics with
