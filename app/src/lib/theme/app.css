@@ -518,6 +518,9 @@
   .pp-np__title { font-size: var(--pp-text-2xl); font-weight: 700; line-height: 1.18; letter-spacing: -0.015em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; text-wrap: balance; }
   .pp-np__album { font-size: var(--pp-text-l); color: var(--md-sys-color-on-surface-variant); margin-block-start: var(--pp-space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pp-np__artist { font-size: var(--pp-text-l); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The album and artist names open their info popover: text until hovered or focused, then plainly a control. */
+  .pp-np__name { display: inline-block; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font: inherit; color: inherit; text-align: inherit; border-radius: var(--pp-radius-xs); text-decoration: underline transparent; text-underline-offset: 3px; transition: text-decoration-color var(--pp-dur-press) var(--pp-ease-out); }
+  .pp-np__name:is(:hover, :focus-visible, [aria-expanded="true"]) { text-decoration-color: currentColor; }
   .pp-np__quality { font-size: var(--pp-text-xs); color: var(--md-sys-color-on-surface-variant); margin-block-start: var(--pp-space-3); display: flex; gap: var(--pp-space-2); align-items: center; }
   .pp-np__times { display: flex; justify-content: space-between; margin-block-start: var(--pp-space-1); }
   .pp-np__controls { display: flex; align-items: center; justify-content: center; gap: var(--pp-space-4); }

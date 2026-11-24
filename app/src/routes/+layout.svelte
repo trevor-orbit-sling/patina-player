@@ -8,6 +8,7 @@
   import { announcer } from '$lib/announce.svelte';
   import sprite from '$lib/icons/icons.svg?raw';
   import ContextMenu from '$lib/components/ContextMenu.svelte';
+  import InfoPopover from '$lib/components/InfoPopover.svelte';
   import HeaderBar from '$lib/components/HeaderBar.svelte';
   import Jump from '$lib/components/Jump.svelte';
   import NowPlaying from '$lib/components/NowPlaying.svelte';
@@ -120,6 +121,7 @@
   </div>
   <Jump />
   <ContextMenu />
+  <InfoPopover />
   <DragGhost />
 {/if}
 <DevOverlay />

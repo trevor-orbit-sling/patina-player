@@ -310,6 +310,14 @@ export function createTauriApi(): TauriApi {
         return join(await downloadDir().catch(() => homeDir()), bundleName());
       },
     },
+    info: {
+      artist: (artistId) => invoke('artist_info', { artistId }),
+      album: (albumId) => invoke('album_info', { albumId }),
+      topSongs: (artistId, count) => invoke('artist_top_songs', { artistId, count }),
+      similarSongs: (trackId, count) => invoke('similar_songs', { trackId, count }),
+      openExternal: (url) => invoke('open_external', { url }),
+      subscribe: (listener) => subscribe('info-updated', listener),
+    },
     desktop: {
       preferences: () => invoke('desktop_preferences'),
       setNotifications: (enabled) => invoke('desktop_set_notifications', { enabled }),

@@ -4,6 +4,7 @@
  */
 import type { Api, AppPrefs, Id, LibraryApi, PlayerApi, PlayerState, PrefsApi, QueueItem, RepeatMode, Track, Waveform } from '../types';
 import { covers } from './covers';
+import { createInfo } from './info';
 import { START_QUEUE, lib, queries, search, shelves, trackAt } from './library';
 import { scenario } from './scenario';
 import { diagnostics } from './diagnostics';
@@ -275,5 +276,5 @@ export function createMockApi(): Api {
     setOutputDevice: async () => {},
     restoreQueue: async (trackIds, index) => { await player.playNow(trackIds, index); await player.pause(); },
   };
-  return { library, player, covers, server, settings, prefs: prefsApi, diagnostics };
+  return { library, player, covers, server, settings, prefs: prefsApi, diagnostics, info: createInfo() };
 }

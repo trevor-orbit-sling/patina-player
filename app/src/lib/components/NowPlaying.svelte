@@ -11,6 +11,7 @@
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Lyrics from './Lyrics.svelte';
+  import { info } from './info.svelte';
   import Segmented, { type Segment } from './Segmented.svelte';
   import { prefs } from '$lib/prefs.svelte';
   import QualityControl from './QualityControl.svelte';
@@ -154,8 +155,8 @@
       <div class="pp-np__side" bind:this={side}>
         <div class="pp-np__top">
           <h1 class="pp-np__title pp-selectable" title={track.title}>{track.title}</h1>
-          <p class="pp-np__album pp-selectable" title={track.album}>{track.album}</p>
-          <p class="pp-np__artist pp-selectable" title={track.artist}>{track.artist}</p>
+          <p class="pp-np__album"><button class="pp-np__name" title="About the album {track.album}" aria-haspopup="dialog" onclick={(event) => info.open('album', track.albumId, event)}>{track.album}</button></p>
+          <p class="pp-np__artist"><button class="pp-np__name" title="About {track.artist}" aria-haspopup="dialog" onclick={(event) => info.open('artist', track.artistId, event)}>{track.artist}</button></p>
           <div class="pp-np__quality"><QualityControl /></div>
         </div>
         <div class="pp-np__cluster">

@@ -471,6 +471,60 @@ export interface Api {
   prefs: PrefsApi;
   /** Added for Settings > About & diagnostics and the developer overlay. */
   diagnostics: DiagnosticsApi;
+  /** Added for the artist and album info popovers (plan section 7). */
+  info: InfoApi;
+}
+
+/* ---------- Artist and album info (plan section 7) ---------- */
+
+export interface InfoLink { label: string; url: string }
+export interface SimilarArtist {
+  /** `null` when the artist is not in this library. */
+  id: Id | null;
+  name: string;
+}
+
+/** What is known about an artist or an album: local facts at once, the server's text when it arrives. */
+export interface EntityInfo {
+  id: Id;
+  name: string;
+  albumCount: number;
+  trackCount: number;
+  year: number | null;
+  firstYear: number | null;
+  lastYear: number | null;
+  durationSecs: number;
+  formats: string[];
+  coverId: Id | null;
+  /** Biography or album notes, as plain paragraphs. Empty when the server has none. */
+  paragraphs: string[];
+  links: InfoLink[];
+  musicBrainzId: string | null;
+  /** An image URL under the app's own cover scheme, or `null`. */
+  imageUrl: string | null;
+  similarArtists: SimilarArtist[];
+  /** The server's text is still being fetched: an `info-updated` event follows. */
+  loading: boolean;
+  stale: boolean;
+}
+
+export interface InfoEvent {
+  kind: 'artist' | 'album';
+  id: Id;
+  serverId: Id;
+  error: { code: string; message: string; fingerprint: string | null } | null;
+}
+
+export interface InfoApi {
+  artist(artistId: Id): Promise<EntityInfo>;
+  album(albumId: Id): Promise<EntityInfo>;
+  /** Tracks from this library, most played on the server's source first. Empty when the server has none. */
+  topSongs(artistId: Id, count: number): Promise<Track[]>;
+  similarSongs(trackId: Id, count: number): Promise<Track[]>;
+  /** Opens a link in the system browser. The backend only allows last.fm, musicbrainz.org, wikipedia.org and discogs.com. */
+  openExternal(url: string): Promise<void>;
+  /** Fires when the server's text for an artist or album has arrived, or failed. */
+  subscribe(listener: (event: InfoEvent) => void): () => void;
 }
 
 /* ---------- Diagnostics (Settings > About & diagnostics, the developer overlay) ---------- */

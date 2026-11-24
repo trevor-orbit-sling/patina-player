@@ -610,6 +610,47 @@ def progress_style(driver):
           f"Now Playing switched to Waveform live: {len(wave['peaks'])} buckets for the same queue row in {took:.2f} s, transport still a bar", flush=True)
 
 
+def info_popovers(driver):
+    """Plan section 7 against the real backend. The local Navidrome has Last.fm off, so this is the
+    'no biography on the server' state with real local facts and working actions."""
+    track = tracks(driver, "Continuous Sine Part 1")[0]
+    other = tracks(driver, "Café au lait")[0]
+    call(driver, "player_set_repeat", repeat="off")
+    call(driver, "player_restore", trackIds=[other["id"], track["id"]], index=1, positionSecs=0)
+    open_now_playing(driver)
+    name = find(driver, ".pp-np__artist .pp-np__name")
+    name.click()
+    wait(driver, "return !!document.querySelector('.info:popover-open .info__actions')", 5)
+    wait(driver, "return !document.querySelector('.info [role=status]') && !!document.querySelector('.info .info__none, .info .info__text, .info .info__state')", 15)
+    artist = js(driver, "const i = document.querySelector('.info'); return { name: i.querySelector('h2').textContent, facts: i.querySelector('.info__facts').textContent, text: i.querySelector('.info__none, .info__text, .info__state')?.textContent.trim(), actions: [...i.querySelectorAll('.info__actions .pp-btn')].map((b) => b.textContent.trim()), focus: document.activeElement.textContent.trim(), w: Math.round(i.getBoundingClientRect().width), fits: i.getBoundingClientRect().bottom <= innerHeight - 5 && i.getBoundingClientRect().height <= innerHeight * 0.7 + 1 }")
+    assert artist["name"] == track["artist"] and "album" in artist["facts"] and "track" in artist["facts"], artist
+    assert artist["text"] == "No biography on the server." and artist["actions"] == ["Open artist", "Play all", "Shuffle"], artist
+    assert artist["focus"] == "Open artist" and artist["w"] == 400 and artist["fits"], artist
+    shot(driver, "info-real-artist.png")
+    driver.find_element("xpath", "//div[contains(@class,'info')]//button[normalize-space()='Play all']").click()
+    wait(driver, "return !document.querySelector('.info:popover-open')", 3)
+    played = eventually(lambda: (s if (s := call(driver, "player_state"))["status"] == "playing" and s["current"]["track"]["artistId"] == track["artistId"] else None), 10)
+    queue = call(driver, "player_queue")
+    assert all(row["track"]["artistId"] == track["artistId"] for row in queue) and len(queue) >= 3, [row["track"]["title"] for row in queue]
+    call(driver, "player_pause")
+    album = find(driver, ".pp-np__album .pp-np__name")
+    album.send_keys(Keys.ENTER)
+    wait(driver, "return !!document.querySelector('.info:popover-open .info__actions') && document.querySelector('.info').classList.contains('is-instant')", 5)
+    wait(driver, "return !document.querySelector('.info [role=status]')", 15)
+    facts = js(driver, "return [document.querySelector('.info h2').textContent, document.querySelector('.info .info__facts').textContent, document.querySelector('.info .info__none')?.textContent]")
+    assert facts[0] == played["current"]["track"]["album"] and "tracks" in facts[1] and "FLAC" in facts[1].upper() and facts[2] == "No notes for this album on the server.", facts
+    shot(driver, "info-real-album.png")
+    ActionChains(driver).send_keys(Keys.ESCAPE).perform()
+    wait(driver, "return !document.querySelector('.info:popover-open') && !!document.querySelector('.pp-np') && document.activeElement === document.querySelector('.pp-np__album .pp-np__name')", 3)
+    album.click()
+    wait(driver, "return !!document.querySelector('.info:popover-open .info__actions .pp-btn--primary')", 5)
+    find(driver, ".info .info__actions .pp-btn--primary").click()
+    wait(driver, "return location.pathname === '/album' && !document.querySelector('.pp-np') && !document.querySelector('.info:popover-open')", 5)
+    assert not js(driver, "return window.__ppErrors || []"), js(driver, "return window.__ppErrors")
+    print(f"PASS artist popover from the name in Now Playing: {artist['name']}, {artist['facts']}, '{artist['text']}', focus on Open artist, 400 px; Play all queued {len(queue)} tracks by the artist; "
+          f"album popover from the keyboard (no animation): {facts[0]}, {facts[1]}, '{facts[2]}'; Escape closed only the popover and returned focus to the name; Open album went to the album page and closed Now Playing", flush=True)
+
+
 if __name__ == "__main__":
     with fixture() as (driver, account):
         if "wave" in sys.argv:
@@ -630,3 +671,5 @@ if __name__ == "__main__":
             diagnostics(driver)
         if "progress" in sys.argv:
             progress_style(driver)
+        if "info" in sys.argv:
+            info_popovers(driver)
