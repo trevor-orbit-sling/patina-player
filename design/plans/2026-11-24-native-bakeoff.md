@@ -76,17 +76,38 @@ number; numbers only count at load < 8.
 
 | | Tauri/WebKit (today) | Slint | iced | Dioxus Native |
 |---|---|---|---|---|
-| Idle PSS (MiB) | | | | |
-| Fling PSS / CPU | | | | |
-| Now Playing + spectrum PSS / CPU | | | | |
-| 50 cycles growth | | | | |
-| Cold start to first frame | | | | |
-| Frames on time (fling / spectrum) | | | | |
-| Binary size | | | | |
-| Blur, cross-fade, spectrum fidelity | | | | |
-| Look vs master.html (1-5) | | | | |
-| Accessibility tree | | | | |
-| CJK / emoji / IME | | | | |
-| Wayland CSD / scaling | | | | |
-| Dev effort per screen (notes) | | | | |
+| Idle PSS (MiB) | 391 stable / 464 peak; load 3.54 | | | |
+| Fling PSS / CPU | 390 MiB stable / 0.98% mean; load 3.50 | | | |
+| Now Playing + spectrum PSS / CPU | No eligible active-spectrum sample; paused pass 489 MiB / 0.36%, load 5.84 | | | |
+| 50 cycles growth | −39 MiB peak PSS (499 → 460); load 6.71 / 5.28 | | | |
+| Cold start to first frame | 3.29 s to WebDriver visible-state acknowledgement; load 3.27 | | | |
+| Frames on time (fling / spectrum) | Fling rAF: 100% at 62.3 Hz, p95 17 ms; load 3.50. Present timestamps unavailable. | | | |
+| Binary size | 25.2 MiB stripped (`strip --strip-all`); static file size, load N/A | | | |
+| Build time (clean) | Not measured clean with embedded UI; final custom-protocol rebuild was incremental (2m44, start load 6.18) | | | |
+| Blur, cross-fade, spectrum fidelity | Playing spectrum and cover shown; blur / theme cross-fade not timed | | | |
+| Look vs master.html (1-5) | 4/5, light screenshots reviewed; no paired master render | | | |
+| Accessibility tree | Not inspected | | | |
+| CJK / emoji / IME | CJK visible; emoji and IME not tested | | | |
+| Wayland CSD / scaling | Mutter accepted a 1920x1200@180 monitor request; actual mode, CSD and fractional scaling not verified | | | |
+| Dev effort per screen (notes) | Existing Svelte screens; proof adapter reused. Release required `custom-protocol` to embed UI. | | | |
 | Licence | MIT/Apache | GPL-3 / royalty-free | MIT | MIT/Apache |
+
+### Tauri measurement notes
+
+- The valid idle and fling figures above are stable medians of the last five 1-second samples from
+  the stripped release binary. The first eligible 50-cycle pass did not assert each state; a later
+  pass verified Jump and Now Playing open and close, but its cycle samples exceeded the load limit.
+- Active spectrum playback was confirmed visually and produced 49.6 received/drawn frames per
+  second over 121.8 seconds, but that run's maximum system load was 17.36, so the rate and its PSS / CPU
+  are excluded from the scorecard. The eligible paused reference is labeled separately above.
+- The 3.29-second startup figure is the harness's first visible-state acknowledgement through
+  WebDriver, not a compositor presentation timestamp. Mutter received the `@180` mode request;
+  WebKit rAF measured about 62 Hz during fling. Exact compositor presents are unavailable here.
+- Screenshots: `tools/bench/screenshots/tauri-albums.png` and
+  `tools/bench/screenshots/tauri-now-playing.png` (light mode, 1920x1200). The Albums screen uses
+  the mock 8,000-album / 100,000-track fixture. Dark screenshots and paired `master.html` renders
+  were not captured.
+- The initial release compile took 5m48 but had neither the built Svelte assets nor Tauri's
+  `custom-protocol` feature, so it was not a valid baseline artifact. After `pnpm build`, the final
+  feature-enabled rebuild linked with cached dependencies in 2m44. A clean build-time comparison
+  remains outstanding.
