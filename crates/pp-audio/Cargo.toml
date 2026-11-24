@@ -15,6 +15,7 @@ cpal = { version = "0.18.2", features = ["pipewire"] }
 fastrand = "2"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
 rtrb = "0.4.1"
+realfft = "3.5.0"
 rubato = { version = "0.16.2", default-features = false }
 sha2 = "0.11"
 symphonia = { version = "0.6.1", default-features = false, features = [
@@ -25,7 +26,9 @@ thiserror = "2"
 tracing = "0.1"
 
 [dev-dependencies]
+allocation-counter = "0.8"
 md5 = "0.8"
+rustix = { version = "1", features = ["time"] }
 tempfile = "3"
 
 [lints]

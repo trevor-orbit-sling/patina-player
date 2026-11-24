@@ -147,6 +147,15 @@ impl Output {
         output: &mut [T],
         convert: impl Fn(f32) -> T,
     ) -> usize {
+        self.render_with_tap(output, convert, |_, _, _| {})
+    }
+
+    pub(crate) fn render_with_tap<T: Copy>(
+        &mut self,
+        output: &mut [T],
+        convert: impl Fn(f32) -> T,
+        mut tap: impl FnMut(&[f32], f32, u64),
+    ) -> usize {
         let silence = convert(0.0);
         self.envelope.update(
             &self.transport,
@@ -206,7 +215,9 @@ impl Output {
                 batch.end_frame = frame.end_frame;
                 let mut pcm = frame.pcm;
                 self.dsp.process(&mut pcm[..channels]);
-                let level = gain * self.envelope.next();
+                let transport = self.envelope.next();
+                tap(&pcm[..channels], transport, epoch);
+                let level = gain * transport;
                 dest.iter_mut().zip(pcm).for_each(|(sample, pcm)| {
                     *sample = convert(if level == 0.0 { 0.0 } else { pcm * level })
                 });
@@ -215,6 +226,7 @@ impl Output {
             } else {
                 self.envelope.silence();
                 dest.fill(silence);
+                tap(&[], 0.0, epoch);
             }
         }
         chunks.into_remainder().fill(silence);

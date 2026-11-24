@@ -8,7 +8,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 
 use crate::route::{DefaultRoute, pipewire_outputs};
-use crate::{AudioSpec, Error, Output, Player, PlayerEvent, Result};
+use crate::spectrum::{Input, Tap};
+use crate::{AudioSpec, Error, Output, Player, PlayerEvent, Result, Spectrum};
 
 pub use cpal::DeviceId;
 
@@ -46,6 +47,7 @@ pub struct DeviceOutput {
     retry_after: Option<Instant>,
     notifications: Arc<AtomicU8>,
     buffer_nanos: Arc<AtomicU64>,
+    spectrum: Option<Spectrum>,
 }
 
 impl DeviceOutput {
@@ -78,10 +80,27 @@ impl DeviceOutput {
     }
 
     pub fn open(buffer_frames: usize, selection: DeviceSelection) -> Result<(Player, Self)> {
+        Self::open_inner(buffer_frames, selection, None)
+    }
+
+    pub fn open_with_spectrum(
+        buffer_frames: usize,
+        selection: DeviceSelection,
+        spectrum: Spectrum,
+    ) -> Result<(Player, Self)> {
+        Self::open_inner(buffer_frames, selection, Some(spectrum))
+    }
+
+    fn open_inner(
+        buffer_frames: usize,
+        selection: DeviceSelection,
+        spectrum: Option<Spectrum>,
+    ) -> Result<(Player, Self)> {
         let device = find_device(&selection)?;
         let config = device.default_output_config()?;
         let (mut player, output) = Player::new(audio_spec(&config), buffer_frames)?;
-        let device = Self::build(&device, config, output, selection)?;
+        let (device, input) = Self::build(&device, config, output, selection, spectrum)?;
+        device.attach_spectrum(input);
         player.bind_device(device.active_device.clone());
         Ok((player, device))
     }
@@ -118,14 +137,22 @@ impl DeviceOutput {
         let device = find_device(&selection)?;
         let config = device.default_output_config()?;
         let (pipeline, output) = player.replacement_output(audio_spec(&config), &device.id()?)?;
-        let replacement = Self::build(&device, config, output, selection)?;
+        let (replacement, input) =
+            Self::build(&device, config, output, selection, self.spectrum.clone())?;
         if self.started.get() {
             replacement.play()?;
         }
+        replacement.attach_spectrum(input);
         *self = replacement;
         player.attach_output(pipeline, self.active_device.clone());
         player.emit(PlayerEvent::OutputChanged(self.description.clone()));
         Ok(())
+    }
+
+    fn attach_spectrum(&self, input: Option<Input>) {
+        if let (Some(spectrum), Some(input)) = (&self.spectrum, input) {
+            spectrum.attach(input);
+        }
     }
 
     /// Services output notifications and attempts to recover failed streams.
@@ -193,7 +220,8 @@ impl DeviceOutput {
         default: cpal::SupportedStreamConfig,
         output: Output,
         selection: DeviceSelection,
-    ) -> Result<Self> {
+        spectrum: Option<Spectrum>,
+    ) -> Result<(Self, Option<Input>)> {
         let spec = output.spec();
         let backend_id = device.id()?;
         let backend_description = format!(
@@ -207,6 +235,7 @@ impl DeviceOutput {
         let notifications = Arc::new(AtomicU8::new(0));
         let buffer_nanos = Arc::new(AtomicU64::new(0));
         let config = default.config();
+        let (tap, input) = spectrum.as_ref().map(|spectrum| spectrum.tap(spec)).unzip();
 
         macro_rules! stream {
             ($sample:ty) => {
@@ -216,6 +245,7 @@ impl DeviceOutput {
                     output,
                     Arc::clone(&notifications),
                     Arc::clone(&buffer_nanos),
+                    tap,
                 )
             };
         }
@@ -243,19 +273,23 @@ impl DeviceOutput {
             .and_then(DefaultRoute::initial)
             .unwrap_or_else(|| backend_id.clone());
         let description = describe_route(&backend_description, &backend_id, &active_device);
-        Ok(Self {
-            default_route,
-            stream,
-            active_device,
-            backend_id,
-            description,
-            backend_description,
-            selection,
-            started: Cell::new(false),
-            retry_after: None,
-            notifications,
-            buffer_nanos,
-        })
+        Ok((
+            Self {
+                default_route,
+                stream,
+                active_device,
+                backend_id,
+                description,
+                backend_description,
+                selection,
+                started: Cell::new(false),
+                retry_after: None,
+                notifications,
+                buffer_nanos,
+                spectrum,
+            },
+            input,
+        ))
     }
 }
 
@@ -309,6 +343,7 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
     mut output: Output,
     notifications: Arc<AtomicU8>,
     buffer_nanos: Arc<AtomicU64>,
+    mut tap: Option<Tap>,
 ) -> std::result::Result<cpal::Stream, cpal::Error> {
     let spec = output.spec();
     device.build_output_stream::<T, _, _>(
@@ -323,7 +358,7 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
             let nanos =
                 u64::try_from(latency.saturating_add(period).as_nanos()).unwrap_or(u64::MAX);
             buffer_nanos.store(nanos, Relaxed);
-            output.render_as(pcm, |sample| {
+            let convert = |sample: f32| {
                 // Float PCM can represent +1. The integer converters require [-1, 1).
                 let upper = if matches!(T::FORMAT, SampleFormat::F32 | SampleFormat::F64) {
                     1.0
@@ -331,7 +366,14 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
                     1.0 - f32::EPSILON / 2.0
                 };
                 T::from_sample(sample.clamp(-1.0, upper))
-            });
+            };
+            if let Some(mut capture) = tap.as_mut().and_then(|tap| tap.begin(latency)) {
+                output.render_with_tap(pcm, convert, |pcm, level, epoch| {
+                    capture.push(pcm, level, epoch);
+                });
+            } else {
+                output.render_as(pcm, convert);
+            }
         },
         move |error| {
             let flag = match error.kind() {
