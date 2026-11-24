@@ -21,12 +21,12 @@ def processes(root):
         if not entry.name.isdigit():
             continue
         try:
-            stat = (entry / 'stat').read_text().split()
-            pid, ppid = int(entry.name), int(stat[3])
+            stat = (entry / 'stat').read_text().rsplit(')', 1)[1].split()
+            pid, ppid = int(entry.name), int(stat[1])
             if pid == root or ppid == root or ppid in {p[0] for p in found}:
                 roll = (entry / 'smaps_rollup').read_text()
                 pss = int(next(x.split()[1] for x in roll.splitlines() if x.startswith('Pss:')))
-                ticks = int(stat[13]) + int(stat[14])
+                ticks = int(stat[11]) + int(stat[12])
                 found.append((pid, pss, ticks))
         except (OSError, ValueError, StopIteration):
             pass
