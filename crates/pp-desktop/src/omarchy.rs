@@ -42,13 +42,21 @@ pub fn read_omarchy_palette(current: &Path) -> Option<OmarchyPalette> {
 }
 
 pub fn omarchy_current_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config/omarchy/current"))
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(config.join("omarchy/current"))
 }
 
 /// Watch the parent as Omarchy replaces the entire theme directory during a switch.
 pub fn watch_omarchy(current: PathBuf) -> notify::Result<mpsc::Receiver<Option<OmarchyPalette>>> {
-    let (events_tx, events_rx) = mpsc::channel();
-    let mut watcher = notify::recommended_watcher(events_tx)?;
+    let (events_tx, events_rx) = mpsc::sync_channel(1);
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if !event.is_ok_and(|event| event.kind.is_access()) {
+            let _ = events_tx.try_send(());
+        }
+    })?;
     watcher.watch(&current, RecursiveMode::Recursive)?;
     let (tx, rx) = mpsc::channel();
     // Read the starting palette before returning, so a switch that lands before the
@@ -58,7 +66,7 @@ pub fn watch_omarchy(current: PathBuf) -> notify::Result<mpsc::Receiver<Option<O
         let _watcher = watcher;
         while events_rx.recv().is_ok() {
             thread::sleep(Duration::from_millis(150));
-            while events_rx.try_recv().is_ok() {}
+            let _ = events_rx.try_recv();
             let palette = read_omarchy_palette(&current);
             if palette != last {
                 last = palette;

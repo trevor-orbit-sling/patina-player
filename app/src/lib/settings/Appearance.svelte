@@ -16,6 +16,7 @@
      around it) is the preview. */
   const s = $derived(theme.settings);
   const set = (change: Partial<ThemeSettings>) => void theme.set(change);
+  const noOmarchy = 'No active Omarchy theme found.';
 
   const modes: Option<ThemeMode>[] = [
     { value: 'system-light-dark', label: 'System light/dark', icon: 'monitor' },
@@ -26,6 +27,7 @@
   ];
   const sources = $derived<Option<ColourSource>[]>([
     { value: 'system', label: 'System accent', icon: 'monitor', disabledReason: theme.payload?.systemAccent ? undefined : 'Your desktop does not report an accent colour' },
+    { value: 'omarchy', label: 'Omarchy theme', icon: 'palette', disabledReason: theme.payload?.omarchyAvailable ? undefined : noOmarchy },
     { value: 'custom', label: 'Custom colour', icon: 'pipette' },
     { value: 'theme', label: 'Custom theme', icon: 'palette', disabledReason: 'Importing theme files arrives with styles (v0.2)' },
   ]);
@@ -86,7 +88,11 @@
         <div class="pp-set-row">{@render row('moon', 'Theme mode', '')}<span></span>
           <ChipGroup label="Theme mode" options={modes} value={s.mode} onchange={(mode) => set({ mode })} /></div>
         <div class="pp-set-row">{@render row('paint-roller', 'Default colour source', 'Used when nothing is playing, or when now playing colours are off.')}<span></span>
-          <ChipGroup label="Default colour source" options={sources} value={s.source} onchange={(source) => set({ source })} /></div>
+          <ChipGroup label="Default colour source" options={sources} value={s.source} onchange={(source) => set({ source })} />
+          {#if !theme.payload.omarchyAvailable}
+            <p class="pp-set-row__help pp-set-row__opts" role="status">{noOmarchy}{s.source === 'omarchy' ? ' Using the Verdigris seed.' : ''}</p>
+          {/if}
+        </div>
         <div class="pp-set-row">{@render row('pipette', 'Seed colour', 'Choosing one switches the source to Custom colour.')}<span></span>
           <ChipGroup label="Seed colour" options={seeds} value={s.source === 'custom' ? s.seed : null} onchange={(seed) => set({ seed, source: 'custom' })}>
             {#snippet after()}

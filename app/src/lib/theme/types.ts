@@ -1,7 +1,7 @@
 /** Mirrors app/src-tauri/src/theme.rs. Rust owns these values; the UI only shows and sends them. */
 
 export type ThemeMode = 'system-light-dark' | 'light' | 'dark' | 'black' | 'system-light-black';
-export type ColourSource = 'system' | 'custom' | 'theme';
+export type ColourSource = 'system' | 'omarchy' | 'custom' | 'theme';
 export type Palette =
   | 'tonal-spot' | 'neutral' | 'vibrant' | 'expressive' | 'rainbow'
   | 'fruit-salad' | 'monochrome' | 'fidelity' | 'content';
@@ -42,6 +42,7 @@ export interface ThemePayload {
   seed: string;
   fromCover: boolean;
   systemAccent: string | null;
+  omarchyAvailable: boolean;
   checks: ContrastCheck[];
   presets: { id: string; colour: string }[];
   coverError: string | null;
