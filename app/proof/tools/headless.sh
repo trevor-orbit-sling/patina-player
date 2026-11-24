@@ -67,7 +67,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DBUS_SESSION_BUS_ADDRESS 
   "${audio_env[@]}" XDG_RUNTIME_DIR="$run_dir" XDG_DATA_HOME="$run_dir/xdg/data" \
   XDG_CONFIG_HOME="$run_dir/xdg/config" XDG_CACHE_HOME="$run_dir/xdg/cache" XDG_STATE_HOME="$run_dir/xdg/state" \
   XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share PATINA_CONFIG_DIR="$run_dir/xdg/config/patina-player" \
-  PP_DEV_MUSIC_DIR="$dev_music" GDK_BACKEND=wayland PP_HEADLESS=1 \
+  PP_DEV_MUSIC_DIR="$dev_music" GDK_BACKEND=wayland PP_HEADLESS=1 UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}" \
   GTK_USE_PORTAL=0 GIO_USE_VFS=local NO_AT_BRIDGE=1 GSETTINGS_BACKEND=memory OO7_PAM_SOCKET="$run_dir/oo7-pam.sock" \
   dbus-run-session --config-file="$here/headless-dbus.conf" -- bash -c '
     mutter --headless --wayland --no-x11 --virtual-monitor "$PP_HEADLESS_SIZE" --wayland-display pp-proof >"$XDG_RUNTIME_DIR/mutter.log" 2>&1 &
