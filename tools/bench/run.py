@@ -38,6 +38,8 @@ def main():
     ap.add_argument('--name', required=True)
     ap.add_argument('--out', type=Path, default=Path('bench-results'))
     ap.add_argument('--sample-seconds', type=float, default=1)
+    ap.add_argument('--load-wait-seconds', type=float, default=90,
+                    help='wait this long for 1-minute system load to fall below 8 before launch')
     ap.add_argument('command', nargs=argparse.REMAINDER)
     args = ap.parse_args()
     if args.command and args.command[0] == '--':
@@ -45,6 +47,11 @@ def main():
     if not args.command:
         ap.error('provide an application launch command after --')
     args.out.mkdir(parents=True, exist_ok=True)
+    preflight_start = load()
+    wait_started = time.monotonic()
+    while load() >= 8 and time.monotonic() - wait_started < args.load_wait_seconds:
+        time.sleep(3)
+    preflight_end = load()
     sock_path = Path(os.environ.get('PP_BENCH_SOCKET', f'/tmp/pp-bench-{os.getpid()}.sock'))
     metrics_path = args.out / f'{args.name}-metrics.json'
     sock_path.unlink(missing_ok=True)
@@ -95,6 +102,7 @@ def main():
         # Startup is process creation to the app's first presented-state acknowledgement.
         command('open-albums')
         startup = events[-1][1]
+        startup_load = events[-1][2]
         measure('idle-albums', 15)
         command('fling', duration_ms=10000); measure('fling', 10)
         command('open-now-playing'); measure('now-playing-spectrum', 120)
@@ -111,7 +119,6 @@ def main():
     csv_path = args.out / f'{args.name}.csv'
     with csv_path.open('w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=samples[0].keys()); writer.writeheader(); writer.writerows(samples)
-    loads = [s['load'] for s in samples]
     metrics = {}
     for label in sorted({s['scenario'] for s in samples}):
         rows = [s for s in samples if s['scenario'] == label]
@@ -125,10 +132,13 @@ def main():
         toolkit_metrics = json.loads(metrics_path.read_text())
     except (OSError, json.JSONDecodeError):
         toolkit_metrics = None
+    aggregate_load_max = max([s['load'] for s in samples] + [e[2] for e in events])
     summary = {'name': args.name, 'headless_mode_requested': os.environ.get('PP_HEADLESS_SIZE', '1920x1200'),
-               'first_frame_seconds': round(startup, 3), 'first_frame_load': events[-1][2], 'scenarios': metrics,
+               'load_preflight': {'start': round(preflight_start, 2), 'end': round(preflight_end, 2),
+                                  'waited_seconds': round(time.monotonic() - wait_started, 1)},
+               'first_frame_seconds': round(startup, 3), 'first_frame_load': startup_load, 'scenarios': metrics,
                'toolkit_metrics': toolkit_metrics,
-               'load_max': round(max(loads), 2), 'eligible_load_lt_8': max(loads) < 8,
+               'load_max': round(aggregate_load_max, 2), 'eligible_load_lt_8': aggregate_load_max < 8,
                'samples': len(samples), 'csv': str(csv_path)}
     (args.out / f'{args.name}.json').write_text(json.dumps(summary, indent=2) + '\n')
     (args.out / f'{args.name}.md').write_text('# Benchmark summary\n\n```json\n' + json.dumps(summary, indent=2) + '\n```\n')
