@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name={{name}}
+Comment={{comment}}
+Exec={{exec}}
+Icon={{icon}}
+Terminal=false
+Type=Application
+Categories=Audio;AudioVideo;Player;
+StartupNotify=true
+Keywords=music;audio;Subsonic;Navidrome;
