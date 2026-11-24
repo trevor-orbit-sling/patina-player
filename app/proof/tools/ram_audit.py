@@ -147,9 +147,9 @@ try:
         give_keyboard_focus(d)
         # Post-start instrumentation observes additions/removals during the cycles only;
         # it is not an inspector count of all live listeners or garbage-collected nodes.
-        js(d, """window.__ramListenerCounts = {added: 0, removed: 0};
+        js(d, """window.__ramListenerCounts = {added: 0, removed: 0, additions: {}};
             const a = EventTarget.prototype.addEventListener, r = EventTarget.prototype.removeEventListener;
-            EventTarget.prototype.addEventListener = function(...args) { window.__ramListenerCounts.added++; return a.apply(this,args) };
+            EventTarget.prototype.addEventListener = function(...args) { window.__ramListenerCounts.added++; const k = args[0] + ' / ' + (this === window ? 'window' : this === document ? 'document' : this.constructor.name) + ' / once=' + !!(args[2] && args[2].once); window.__ramListenerCounts.additions[k] = (window.__ramListenerCounts.additions[k] || 0) + 1; return a.apply(this,args) };
             EventTarget.prototype.removeEventListener = function(...args) { window.__ramListenerCounts.removed++; return r.apply(this,args) };""")
         mark('cycles')
         for i in range(50):
