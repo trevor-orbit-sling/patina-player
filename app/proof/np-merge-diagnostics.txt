@@ -1,0 +1,33 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless]   TARGET             SOURCE
+[headless]   /run/user/1000/doc portal
+[headless] before: nothing is mounted under /tmp/pp-headless-uKU8HO
+[headless] created proof sink pp_proof_uKU8HO (module 536870916); host default: alsa_output.pci-0000_0e_00.6.analog-stereo
+Downloading pillow (6.8MiB)
+Downloading selenium (11.7MiB)
+ Downloaded pillow
+ Downloaded selenium
+Installed 16 packages in 68ms
+Proof profile: /tmp/pp-np-proof-xlei2ysy
+2026-11-24T12:43:56.318915Z  WARN oo7_daemon::capability: No process capabilities; relying on RLIMIT_MEMLOCK to lock memory
+2026-11-24T12:43:56.318936Z  WARN oo7_daemon::capability: Failed to lock memory pages (secrets may be swapped to disk): Cannot allocate memory (os error 12)
+2026-11-24T12:43:56.318961Z  INFO oo7_daemon: Starting oo7-daemon
+2026-11-24T12:43:56.318975Z  INFO oo7_daemon::service: Starting PAM listener
+2026-11-24T12:43:56.319064Z  INFO oo7_daemon::pam_listener: PAM listener started on /tmp/pp-headless-uKU8HO/oo7-pam.sock
+2026-11-24T12:43:56.333008Z  INFO oo7_daemon::service: Unlocked keyring 'login' from "/tmp/pp-np-proof-xlei2ysy/data/keyrings/v1/login.keyring"
+2026-11-24T12:43:56.333101Z  INFO oo7_daemon::service: Discovered 1 keyring(s), 0 pending migration(s)
+2026-11-24T12:43:56.333114Z  INFO oo7_daemon::service: Setting up collection 'login' (alias: default).
+2026-11-24T12:43:56.969898Z  INFO oo7_daemon::service: Client :1.12 (patina-player[3607686]) connected, session: /org/freedesktop/secrets/session/s0
+2026-11-24T12:43:57.002285Z  INFO oo7_daemon::service: Client :1.12 (patina-player[3607686]) disconnected. Session: /org/freedesktop/secrets/session/s0 marked for cleanup.
+Slider while held: 0:04 of 0:06; events while held: [[8717, 0.085333333, 0, 'playing'], [8768, 0.149333333, 0, 'playing'], [8821, 0.192, 0, 'playing'], [8873, 0.256, 0, 'playing'], [8942, 0.32, 0, 'playing'], [8993, 0.362666666, 0, 'playing'], [9048, 0.426666666, 0, 'playing'], [9100, 0.469333333, 0, 'playing'], [9155, 0.533333333, 0, 'playing']]; all events: [[8717, 0.085333333, 0, 'playing'], [8768, 0.149333333, 0, 'playing'], [8821, 0.192, 0, 'playing'], [8873, 0.256, 0, 'playing'], [8942, 0.32, 0, 'playing'], [8993, 0.362666666, 0, 'playing'], [9048, 0.426666666, 0, 'playing'], [9100, 0.469333333, 0, 'playing'], [9155, 0.533333333, 0, 'playing'], [9227, 0.597333333, 0, 'playing'], [9319, 0.682666666, 0, 'playing'], [9325, 4.476561232765612, 1, 'playing'], [9364, 4.476561232765612, 1, 'playing'], [9403, 4.519229166, 1, 'stopped'], [9457, 4.561895833, 1, 'stopped'], [9510, 4.6258958329999995, 1, 'stopped'], [9564, 4.633270833, 1, 'stopped'], [9826, 1.7982157339821572, 2, 'stopped'], [9919, 1.8622083329999999, 2, 'playing'], [9973, 1.904875, 2, 'playing'], [10045, 1.990208333, 2, 'playing'], [10097, 2.032875, 2, 'playing'], [10151, 2.075541666, 2, 'playing'], [10182, 0, 3, 'playing'], [10198, 5, 4, 'playing'], [10215, 0, 5, 'playing'], [10480, 0, 5, 'playing'], [10519, 0.042666666, 5, 'playing'], [10572, 0.085333333, 5, 'playing'], [10627, 0.149333333, 5, 'playing'], [10680, 0.192, 5, 'playing'], [10734, 0.256, 5, 'playing']]
+PASS one generation on drag release, click and keyboard targets, monotonic per generation
+PASS diagnostics output and decoded stream survived seek generation 6: {'streamFormat': {'bitDepth': 16, 'channels': 1, 'bitrateKbps': 97, 'codec': 'flac', 'sampleRate': 44100}, 'output': 'PipeWire / pp_proof_uKU8HO (48000 Hz, 2 channels, f32)'}
+PASS native notifications default off; decoder trace in isolated state directory: 2026-11-24T12:44:14.134713Z  INFO pp_audio::decoder: audio stream format codec=AudioCodecId(8192) sample_rate=44100 channels=1
+2026-11-24T12:44:14.377779Z  INFO oo7_daemon: Received SIGTERM, shutting down
+[headless] unloaded proof sink pp_proof_uKU8HO (module 536870916)
+[headless] host default after proof: alsa_output.pci-0000_0e_00.6.analog-stereo
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless]   TARGET             SOURCE
+[headless]   /run/user/1000/doc portal
+[headless] after: nothing is mounted under /tmp/pp-headless-uKU8HO
+[headless] runtime dir left in place: /tmp/pp-headless-uKU8HO
