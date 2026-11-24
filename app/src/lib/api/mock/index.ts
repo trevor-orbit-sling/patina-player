@@ -212,7 +212,7 @@ export function createMockApi(): Api {
     restoreQueue: true, closeToBackground: false, audioCacheMb: 1024, gainMode: 'off', gainPreampDb: 0, gainFallbackDb: 0,
     gainPreventClipping: true, transcode: {},
   };
-  let notifications = true;
+  let notifications = false;
   let usage = { coverFiles: 412, coverBytes: 38_400_000, audioBytes: 512_000_000, audioLimitBytes: 1024 * 1024 * 1024 };
   const prefsApi: PrefsApi = {
     get: async () => prefs,
