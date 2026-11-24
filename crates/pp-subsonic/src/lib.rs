@@ -2,7 +2,9 @@
 //! media URLs inside Rust: both a token/salt pair and an API key are credentials.
 #![forbid(unsafe_code)]
 mod credentials;
+mod info;
 mod models;
+pub use info::*;
 mod redaction;
 pub use redaction::redact_text;
 mod tls;

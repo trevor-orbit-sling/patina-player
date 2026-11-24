@@ -3692,6 +3692,8 @@ dependencies = [
 name = "pp-subsonic"
 version = "0.1.0"
 dependencies = [
+ "html5ever 0.39.0",
+ "image",
  "keyring",
  "md-5",
  "rand 0.9.5",
