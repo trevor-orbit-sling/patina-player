@@ -5,10 +5,11 @@ pkgrel=1
 pkgdesc='Desktop Subsonic and Navidrome music player'
 arch=('x86_64')
 # GCC LTO objects are incompatible with Rust's lld when linking bundled SQLite.
-options=('!lto')
+options=('!lto' '!debug')
 url='https://github.com/trevor-orbit-sling/patina-player'
 license=('GPL-3.0-or-later')
-depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'pipewire' 'libsecret' 'dbus')
+depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'libpipewire' 'dbus'
+         'libsoup3' 'hicolor-icon-theme' 'glibc' 'glib2' 'gdk-pixbuf2' 'libgcc' 'cairo')
 makedepends=('rustup' 'nodejs' 'pnpm' 'pkgconf' 'openssl' 'curl' 'clang')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP') # Replace with the release archive checksum before publication.

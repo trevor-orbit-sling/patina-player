@@ -4,9 +4,11 @@ pkgver=0.0.1
 pkgrel=1
 pkgdesc='Desktop Subsonic and Navidrome music player (prebuilt)'
 arch=('x86_64')
+options=('!debug')
 url='https://github.com/trevor-orbit-sling/patina-player'
 license=('GPL-3.0-or-later')
-depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'pipewire' 'libsecret' 'dbus')
+depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'libpipewire' 'dbus'
+         'libsoup3' 'hicolor-icon-theme' 'glibc' 'glib2' 'gdk-pixbuf2' 'libgcc' 'cairo')
 makedepends=('binutils' 'zstd')
 provides=('patina-player')
 conflicts=('patina-player')
