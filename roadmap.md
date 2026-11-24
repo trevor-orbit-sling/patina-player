@@ -1,0 +1,563 @@
+# Patina Player roadmap
+
+A desktop music player for Subsonic servers (Navidrome first). Part of the PATINA family.
+Inspired by Symfonium, and says so in the README. Not affiliated with it.
+
+Status: draft for Trevor's review, 2026-11-24. No code yet.
+
+## Purpose
+
+Bring the things people love about Symfonium on Android to a real desktop app:
+an instant library, deep colour theming that follows the music, shareable styles,
+and audiophile playback. Then add what only a desktop can do well: keyboard-first
+navigation (Ctrl+K Jump), multi-pane layout, drag and drop, and media-key/MPRIS integration.
+
+## Current State
+
+- Repo `~/Development/patina-player` (formerly `deskfonium`).
+- `research/symfonium-findings.md`: Symfonium's theming, now-playing, list and playback options,
+  read from Trevor's Pixel 8a. Screenshots and UI dumps in `research/symfonium/`.
+- `research/symfonium-styles/`: 6 public style files from styles.symfonium.app plus one icon-pack APK.
+  These are third-party works. Keep them out of the public repo; use them as local test fixtures only.
+- Symfonium style format (observed):
+  - Colour theme: plain JSON, `{name, id, imported, schemes: {light: {...}, dark: {...}}}` with the
+    27 Material 3 colour roles as `#RRGGBB` or `#AARRGGBB`.
+  - Now playing / application style: `{name, type: "nowplaying"|"application", id, version, appVersion, style}`
+    where `style` is a JSON string with sections `i`, `a` (appearance), `d` (display). Some values are
+    JSON strings again (e.g. `now.playing.page.configuration` holds compact/portrait/landscape configs,
+    ~1,400 fields). Seed colours are signed ARGB ints.
+  - Icon packs are Android APKs. Not convertible in v1.
+- PATINA components available locally (`~/Personal/patina-repos`, private, GPL-2.0-or-later):
+  - `patina-codecs/pod-codecs`: integer-only MP3, FLAC, AAC-LC. no_std, 16-bit output, 44 `unsafe` sites.
+  - `patina-groove/pod-player`: iPod playback engine, gapless, waveform analyser, lyrics, art. Built for
+    the iPod's codec chip and ring buffer; the analyser and DSP ideas port, the engine mostly does not.
+  - `patina-core` DSP (EQ), `patina-xfade`, `patina-eq`, `patina-headphones`: candidates for reuse.
+  - Trevor will make these public later. Until then, depend on them by local path; public builds must not.
+- Toolchain on this machine: Rust 1.95, Node 22, pnpm 10, WebKitGTK 4.1 2.54.
+
+## Target State
+
+- v0.1: Trevor uses Patina Player as his daily desktop player against his Navidrome server.
+- v0.2: Styles can be built in the app, saved, shared and imported, including converted Symfonium styles.
+- v0.3: A community style gallery and the remaining Symfonium favourites.
+- Every release ships as AppImage, .deb and .rpm, built by one command, GPL-3.0-or-later.
+
+## Principles
+
+1. **Safe by construction.** Every crate we write has `#![forbid(unsafe_code)]`. Dependencies are checked
+   with `cargo deny` (licences, advisories) and reviewed before adding. The webview gets a strict CSP,
+   loads no remote code, and can only call the typed commands we expose (Tauri capabilities allowlist).
+   Passwords live in the system keyring, never in config files or logs.
+2. **Rust owns the truth.** Network, database, audio, colour maths and style conversion are Rust.
+   The Svelte/TypeScript front end only renders state and sends intents.
+3. **Instant beats clever.** Browsing and search read the local database, never the network. Any
+   interaction that takes over 100 ms shows progress; scrolling never drops below 60 fps on 100k tracks.
+4. **Near-native feel.** System font stack by default, native window controls on GNOME/KDE, real
+   keyboard focus, right-click menus, drag and drop, no web-page tells (text selection on chrome,
+   rubber-band scroll, hover-only controls).
+5. **Theming is data.** Every colour, radius, font and layout choice comes from a versioned style
+   document. The UI never hard-codes a colour. That is what makes import, export and conversion possible.
+6. **Never write to the real server by accident.** Development and tests run against a local Navidrome
+   container. Writes to Trevor's server (scrobbles, stars, playlists, saved queues) need an explicit setting.
+
+## Architecture (default choices)
+
+```text
+patina-player/
+  crates/
+    pp-subsonic   Subsonic + OpenSubsonic client (reqwest, rustls). Token auth or apiKey.
+    pp-library    SQLite mirror of the server library (rusqlite), FTS5 search, incremental sync.
+    pp-audio      Stream cache, decode, resample, gapless queue, ReplayGain, DSP, output (cpal/PipeWire).
+    pp-theme      Material 3 colour engine (material-colors crate) + style documents + CSS token export.
+    pp-styles     Style format, validation, Symfonium converter, conversion report.
+    pp-desktop    MPRIS (mpris-server/zbus), notifications, tray, single instance.
+  app/            Tauri 2 shell (Rust) + Svelte 5 + TypeScript front end, plain CSS custom properties.
+  packaging/      AppImage, deb, rpm via Tauri bundler; desktop file, icons, AppStream metadata.
+```
+
+Decoder: Symphonia (safe Rust, many formats, 24-bit) behind a `Decoder` trait.
+
+## Execution model
+
+- Each phase item becomes a task with its own worktree, branch, done condition and proof method.
+- Backend and plumbing go to Codex/Pi workers (Astra, Sol, Terra, Luna). Hard, stateful work
+  (audio engine, sync) goes to Sol at high effort. UI direction, theming visuals and the now-playing
+  screens go to Fable 5.2 using ui-craft.
+- Workers commit each slice. A task is done only when its proof is attached: test output, screenshots
+  from the running app, or a readback. Benchy (this workspace) reviews and merges.
+- Workers never share a checkout. Two workers never own the same crate at the same time.
+
+---
+
+## Phase 0: Foundations and risk spikes
+
+Goal: prove the three riskiest bets before building features on them.
+
+User stories:
+- As Trevor, I want to know early whether a Tauri app can feel native on Linux, so that we do not
+  discover a dead end after building the UI.
+
+Behavior:
+- Workspace, licence (GPL-3.0-or-later), `cargo deny`, `forbid(unsafe_code)` lint, CI-equivalent `just check`.
+- Local Navidrome container seeded from PATINA's `test-corpus` plus a generated 100k-track library.
+- Packaging works from day one: an empty window ships as AppImage, deb and rpm.
+- Spike A, list speed: virtualised track list of 100k rows in WebKitGTK.
+- Spike B, colour: extract a palette from cover art in Rust, push CSS tokens, animate the change.
+- Spike C, audio: stream two tracks from Navidrome and play them gaplessly.
+- ui-craft direction: `DESIGN.md` and a live master UI page (Fable 5.2).
+
+Pseudocode:
+```text
+spike A: render list(100_000 rows) with windowing (rows in view + overscan)
+         measure frame times during scripted fling scroll for 10 s
+spike B: on track change -> rust: decode cover -> quantize (Celebi) -> score -> seed
+         -> scheme(variant, contrast, mode) -> token map -> emit("theme", tokens)
+         ui: set CSS custom properties on :root inside one requestAnimationFrame
+spike C: fetch(track1), fetch(track2) into cache -> decode both -> write PCM back to back
+         -> assert no gap and no click at boundary
+```
+
+Definition of done:
+- `just check` passes: build, clippy with no warnings, tests, `cargo deny check`.
+- AppImage, deb and rpm build with one command, and each installs and launches on Fedora (rpm, AppImage)
+  and in an Ubuntu container (deb).
+- Spike A: 95th-percentile frame time under 16.7 ms while scrolling 100k rows.
+- Spike B: theme change from new cover to fully applied in under 150 ms, with no visible flash.
+- Spike C: a gapless test album (sine wave split across tracks) plays with no gap or click.
+- DESIGN.md and master UI page exist and Trevor has approved the direction.
+
+Proof method:
+- `just check` output; install logs for each package format; screenshot of the running window.
+- Frame-time log from a scripted scroll; screen recording of the theme change.
+- Captured PCM around the track boundary compared against the source (sample-exact).
+- Trevor's approval recorded in `DESIGN.md`.
+
+Validation:
+- If spike A fails, stop and bring Trevor the options (canvas list, native list via GTK) before Phase 1.
+
+Design guidance:
+- Layout: left sidebar (library sections, playlists), centre browser, right queue panel (collapsible),
+  bottom transport bar with cover, title, waveform progress, volume.
+- Interaction: everything reachable by keyboard; Ctrl+K opens Jump from anywhere.
+- Responsive: usable from 900x600 up to ultrawide; the queue panel collapses below 1200 px wide.
+- Accessibility: visible focus rings tinted from the theme; contrast checked for every palette variant.
+- Visual tone: calm, dense, album art first. Colour comes from the music, not from chrome.
+
+---
+
+## Phase 1: v0.1 Daily driver
+
+### 1.1 Server connection
+
+Goal: connect to one or more Subsonic servers safely.
+
+User stories:
+- As a Navidrome user, I want to sign in once, so that the app reconnects on every launch without asking.
+
+Behavior:
+- Add server: URL, username, password. Detect OpenSubsonic extensions with `getOpenSubsonicExtensions`.
+- Auth: OpenSubsonic `apiKey` when supported, otherwise salted token (`t`, `s`). Never plain `p=`.
+- Password stored in the Secret Service keyring. HTTPS by default; plain HTTP needs an explicit toggle
+  with a warning. Self-signed certificates need an explicit trust step showing the fingerprint.
+
+Pseudocode:
+```text
+add_server(url, user, pass):
+  ping = GET /rest/ping (token auth)
+  require ping.status == ok else show server error text
+  ext = GET /rest/getOpenSubsonicExtensions (optional)
+  keyring.store(server_id, pass or apiKey)
+  db.save(server{url, user, ext, auth_mode})
+```
+
+Definition of done:
+- Sign-in works against the local Navidrome; wrong password, unreachable host and bad certificate each
+  show a specific message.
+- No password appears in config files, logs or crash reports (grep proof).
+
+Proof method:
+- Integration tests against the container; `grep -r` of the config and log directories for the test password.
+
+Design guidance:
+- Layout: a single centred welcome card on first run, later a Servers page in Settings.
+- Interaction: test the connection inline before saving; show the server version and extensions found.
+- Accessibility: errors announced and tied to the field they concern.
+- Visual tone: plain and reassuring; this is the first thing a new user sees.
+
+### 1.2 Library sync
+
+Goal: a local mirror that makes browsing instant and works offline.
+
+User stories:
+- As a user with 100k tracks, I want search and browsing to be instant, so that the app never feels like a web page.
+
+Behavior:
+- Full sync on first connect, then incremental (Navidrome `getIndexes` `ifModifiedSince`, album list by
+  newest/changed, OpenSubsonic fields where present). Runs in the background with progress.
+- Stores artists, album artists, albums, tracks, genres, playlists, stars, ratings, play counts, ReplayGain,
+  MusicBrainz IDs, multi-artist and multi-genre tags.
+- FTS5 index over title, artist, album, album artist, genre, composer.
+
+Pseudocode:
+```text
+sync(server):
+  since = db.last_sync(server)
+  for page in albumList2(type=newest|alphabetical, size=500):
+    for album in page where album.changed > since:
+      tracks = getAlbum(album.id)
+      db.upsert(album, tracks)
+  reconcile deletions every N syncs (compare id sets)
+  db.set_last_sync(server, now)
+  emit progress after each page
+```
+
+Definition of done:
+- First sync of the 100k container library completes and the app stays responsive during it.
+- An incremental sync after changing 10 albums on the server touches only those albums.
+- Deleted albums disappear after reconciliation.
+
+Proof method:
+- Integration test with a counting proxy that records requests; sync timings logged.
+
+### 1.3 Browse
+
+Goal: albums, artists, genres, playlists and tracks in list or grid, sortable and filterable.
+
+User stories:
+- As a desktop user, I want sortable columns and grids I can resize, so that I can manage a big library.
+
+Behavior:
+- Pages: Home (recently added, recently played, favourites, random; sections editable later),
+  Albums, Artists, Album Artists, Genres, Playlists, Tracks, Album and Artist detail.
+- Each page has list or grid, grid size slider, sort, and a filter bar.
+- Track table: resizable, reorderable columns, multi-select, right-click menu, drag to queue or playlist.
+- Play next / add to queue / play now everywhere.
+
+Definition of done:
+- Each page renders from the local database with no network call (proof: network disabled).
+- Settings per page persist across restarts.
+
+Proof method:
+- Playwright-over-WebDriver or tauri-driver UI tests per page; screenshots in light, dark and black modes.
+
+Design guidance:
+- Layout: header with title, counts, view toggle and sort; content below; filter chips under the header.
+- Interaction: double-click plays, Enter plays, Space toggles play/pause unless a text field has focus.
+- Responsive: grid columns follow window width; tables scroll horizontally only if columns exceed width.
+- Accessibility: table is a real grid with arrow-key navigation and screen reader row labels.
+- Visual tone: art-forward grids, quiet tables.
+
+### 1.4 Jump (Ctrl+K)
+
+Goal: get to anything in the library, or any action, in a few keystrokes.
+
+User stories:
+- As a keyboard user, I want to press Ctrl+K and type a few letters, so that I can play or open anything instantly.
+
+Behavior:
+- Opens from anywhere. Results grouped: Top hit, Artists, Albums, Tracks, Playlists, Genres, Actions
+  (e.g. "Shuffle all", "Toggle dark mode", "Open settings: EQ").
+- Enter opens, Shift+Enter plays now, Ctrl+Enter plays next, Alt+Enter adds to queue.
+- Typo tolerant (FTS5 prefix + trigram fallback), diacritic insensitive, works for CJK titles.
+- Remembers recent jumps; empty query shows them.
+
+Pseudocode:
+```text
+on input(q) debounced 0 ms (local):
+  results = library.search(q, limit per group) + actions.match(q)
+  rank by: exact > prefix > recent use > play count > fuzzy
+  render groups; keep selection on the same item when results refresh
+```
+
+Definition of done:
+- First results appear within 30 ms of a keystroke on the 100k library.
+- All shortcuts work; Esc closes and returns focus where it was.
+
+Proof method:
+- Benchmark test for search latency; UI test driving the keyboard flows; screenshot.
+
+Design guidance:
+- Layout: centred overlay, input on top, grouped results with art thumbnails, key hints on the right.
+- Interaction: arrow keys move, Tab cycles groups, results never jump under the cursor.
+- Accessibility: combobox and listbox roles, active descendant announced.
+- Visual tone: fast and quiet; opens in under one frame with a short fade, no bounce.
+
+### 1.5 Playback engine
+
+Goal: gapless, accurate, audiophile-friendly playback from the server.
+
+User stories:
+- As a listener, I want albums to play without gaps at a consistent volume, so that live and classical albums sound right.
+
+Behavior:
+- Stream to an on-disk cache with range requests; play while downloading; seek anywhere once downloaded.
+- Pre-fetch the next track; gapless switch at sample level.
+- ReplayGain track/album/auto with preamp and clipping prevention; fallback gain for untagged files.
+- Output via PipeWire/ALSA through cpal; choose output device; follow the system default when it changes.
+- Queue: play now, next, add, reorder, remove, shuffle (with smart "don't repeat artists" option), repeat.
+- Scrobble: `scrobble` "now playing" at start, submission at the played threshold (default 50% or 4 min).
+  Writes only when enabled for that server.
+- Transcoding cap per server (maxBitRate, format) for slow links.
+
+Pseudocode:
+```text
+player loop:
+  current = queue.head
+  ensure cache(current) streaming; ensure cache(queue.next) prefetching
+  decoder = open(cache(current)) ; resampler if rate != device rate
+  for block in decoder: apply replaygain -> dsp chain -> output ring
+  at end: if next decoder ready -> switch without draining ring (gapless)
+  position = samples actually played by device, not decoded
+```
+
+Definition of done:
+- Gapless test album plays sample-exact; seek lands within 10 ms of the target.
+- ReplayGain values match a reference calculation for the test set.
+- Unplugging the active output switches to the default device without crashing.
+
+Proof method:
+- Loopback capture tests (PipeWire null sink) comparing output PCM with expected PCM.
+
+### 1.6 Now Playing and queue panel
+
+Goal: a now-playing view that already looks like Symfonium's best defaults on a desktop.
+
+User stories:
+- As a listener, I want a beautiful full-window now-playing view, so that the app is pleasant to leave open.
+
+Behavior:
+- Expanded view (landscape layout): large cover, title/album/artist, waveform progress (Phase 2 adds the
+  editor), controls, lyrics toggle, queue side panel.
+- Compact bar at the bottom in normal view. Mini-player window (always on top, optional).
+
+Definition of done:
+- Matches the approved master UI page; all controls work by mouse and keyboard.
+
+Proof method:
+- Screenshots in three palette variants and three modes; keyboard walkthrough recording.
+
+Design guidance:
+- Layout: cover left two-thirds, info and controls right; queue slides over from the right edge.
+- Interaction: click cover to toggle lyrics; scroll on volume changes volume; drag in queue reorders.
+- Accessibility: progress is a slider with time announced; all icons have labels.
+- Visual tone: cinematic but quiet; background is a soft blur of the cover or a solid surface.
+
+### 1.7 Dynamic theming (Symfonium parity)
+
+Goal: the full colour system Symfonium has, applied app-wide.
+
+User stories:
+- As a Symfonium fan, I want the same theme controls I use on my phone, so that the desktop feels like home.
+
+Behavior:
+- Theme mode: System light/dark, Light, Dark, Black, System light/black.
+- Colour source: system accent (GNOME/KDE accent colour via the XDG portal), custom seed colour, custom theme.
+- Palette style: TonalSpot, Neutral, Vibrant, Expressive, Rainbow, FruitSalad, Monochrome, Fidelity, Content.
+- Colour spec: 2021 and 2025. Contrast: very low, low, default, high, very high.
+- Now playing colour source: disabled, Material (scheme from cover), theme-mode colour, dominant, vibrant.
+- Options: ignore background and surfaces; instant colour updates; corner radius; font.
+- Colours applied as CSS custom properties for every Material 3 role.
+
+Pseudocode:
+```text
+theme_tokens(settings, cover?):
+  seed = match settings.source:
+    system -> portal.accent_color ; custom -> settings.seed ; theme -> settings.custom_scheme
+  if settings.now_playing_source != disabled and cover:
+    seed = extract(cover, settings.now_playing_source)
+  scheme = material.scheme(seed, settings.palette, settings.spec, settings.contrast, mode)
+  if settings.ignore_surfaces: scheme.surfaces = base_scheme.surfaces
+  if mode == black: scheme.background = scheme.surface = #000
+  return css_vars(scheme) + radius + font
+```
+
+Definition of done:
+- Every option changes the UI as expected, and the tokens for a fixed seed match material-color-utilities
+  reference output for every variant, spec and contrast level.
+- Theme follows the playing track within 150 ms.
+
+Proof method:
+- Snapshot tests of token output against reference vectors; screenshot grid (palette x mode) reviewed by Trevor.
+
+Design guidance:
+- Layout: Settings > Appearance mirrors Symfonium's order, with a live preview panel on the right.
+- Interaction: chip rows like Symfonium; changes apply live; "Restore defaults" per section.
+- Accessibility: contrast warnings when a custom theme fails WCAG AA for text roles.
+- Visual tone: the settings page is itself a demo of the theme.
+
+### 1.8 Desktop integration
+
+Goal: behave like a native Linux media app.
+
+Behavior:
+- MPRIS (GNOME/KDE media controls, media keys, lock screen), with art and position.
+- Desktop notifications on track change (optional). Tray icon with controls (optional).
+- Single instance; `patina-player --play-pause` style CLI flags talk to the running instance.
+- Remember window size, position, panel widths.
+
+Definition of done:
+- `playerctl` controls and reads the app; GNOME's media panel shows title, art and position.
+
+Proof method:
+- Script driving `playerctl status/next/metadata`; screenshot of the GNOME panel.
+
+### 1.9 Packaging and release
+
+Goal: one command produces signed, installable packages.
+
+Behavior:
+- `just release` builds AppImage, .deb, .rpm with desktop file, icons, AppStream metainfo, GPL-3.0 licence.
+- Release checksums and signatures (minisign or GPG). GitHub release created only after Trevor approves.
+
+Definition of done:
+- Packages install, launch and uninstall cleanly on Fedora 45, Ubuntu 24.04 and Debian 13 containers/VMs.
+- AppStream metainfo validates.
+
+Proof method:
+- Install logs and `appstreamcli validate` output; screenshot of the app launched from each.
+
+---
+
+## Phase 2: v0.2 Make it yours
+
+### 2.1 Style format
+
+Goal: one versioned JSON format for colour themes, now-playing styles and full app styles.
+
+User stories:
+- As a user, I want to save and share my setup as one file, so that others can use it.
+
+Behavior:
+- `patina-style` JSON with `formatVersion`, `kind` (colors | nowPlaying | app), metadata (name, author,
+  licence, source), and typed sections. JSON Schema published in the repo.
+- Import validates strictly: unknown keys warned, out-of-range values clamped and reported, no code or
+  remote URLs allowed (fonts and images must be embedded or system).
+
+Definition of done:
+- Round trip: export then import produces identical settings.
+- Malformed and hostile files (huge, deeply nested, wrong types) are rejected cleanly with a message.
+
+Proof method:
+- Property tests for round trip; fuzz the importer with cargo-fuzz for 1 hour without panics.
+
+### 2.2 Symfonium style converter
+
+Goal: open a Symfonium style file and get the closest Patina Player style, with a clear report.
+
+User stories:
+- As a Symfonium user, I want to import my favourite community style, so that the desktop app matches my phone.
+
+Behavior:
+- Colour themes: full conversion (all 27 roles, light and dark).
+- Application styles: theme settings (`a.*`) fully; list/grid/page settings (`d.*`) where a desktop
+  equivalent exists.
+- Now playing styles: map the landscape configuration (closest to desktop), falling back to portrait;
+  strings, icon slots, cover options, progress style, background options.
+- Report screen: Converted / Approximated / Skipped, with the Symfonium setting name for each.
+- Icon packs (APK) are rejected with a friendly message.
+
+Pseudocode:
+```text
+convert(file):
+  doc = parse_json(file)
+  if doc.schemes -> colors(doc)
+  else style = parse_json(doc.style); sections i, a, d; parse nested JSON strings
+  for each (key, value): rule = mapping_table[key]
+     rule ? apply(rule, value) -> report.converted/approximated : report.skipped(key)
+  return (patina_style, report)
+```
+
+Definition of done:
+- All six sample files convert without errors; colour themes reproduce exactly; the report lists
+  every skipped key.
+- Side-by-side screenshots (phone vs desktop) for three styles reviewed by Trevor.
+
+Proof method:
+- Golden-file tests using the local samples (fixtures stay out of the public repo); screenshots.
+
+### 2.3 Now Playing editor
+
+Goal: Symfonium's now-playing customisation, with a live desktop editor.
+
+Behavior:
+- Layout regions (cover, info rows, controls, waveform, lyrics, queue) with order, alignment and margins.
+- Text rows bound to fields (title, album, artist, year, format/bitrate, custom text) with size, style,
+  alignment, line count and marquee.
+- Cover options: shape/radius, shadow, transition, rotation (vinyl), no-crop, blur background.
+- Icon slots on cover corners and rows, each with an action.
+- Progress styles: bar, thick bar, waveform (sharp, smooth), with fallback.
+
+Definition of done:
+- Every option in the editor has a visible effect and persists in the style file.
+- Editing is live with no reload.
+
+Proof method:
+- UI tests per option group; screenshot gallery of five contrasting presets.
+
+Design guidance:
+- Layout: live preview centre, grouped inspector on the right, presets strip on the left.
+- Interaction: click an element in the preview to jump to its settings; undo/redo.
+- Accessibility: every inspector control labelled; keyboard-operable sliders.
+- Visual tone: a design tool, calm and precise.
+
+### 2.4 Lists, pages and smart filters
+
+- Per-page list/grid/size/sort/columns, extra info fields, overlays (favourite, offline).
+- Smart filters as chips and saved smart playlists (rules on genre, year, rating, play count, added date, format).
+- Done: filters evaluate locally in under 50 ms on 100k tracks; saved filters persist. Proof: benchmark + UI tests.
+
+### 2.5 Sound per output device
+
+- Profiles per output device (each PipeWire sink): ReplayGain mode, preamp, EQ, crossfade.
+- Parametric EQ (reuse PATINA DSP designs), AutoEQ headphone profile import, preamp auto-clip guard.
+- Fades on play/pause, crossfade, smart fades (skip crossfade on gapless albums).
+- Done: switching headphones switches profile within 200 ms. Proof: loopback capture with two null sinks.
+
+### 2.6 Lyrics and waveform
+
+- Synced lyrics via OpenSubsonic `getLyricsBySongId`, plain lyrics fallback, LRC files in cache.
+- Waveform computed in the background from cached audio, stored per track (PATINA analyser approach).
+- Done: lyrics scroll in sync within 100 ms; waveform appears within 2 s of first play. Proof: tests + recording.
+
+### 2.7 Offline and cache
+
+- Pin albums/playlists for offline; cache size limit with LRU; offline mode shows only playable items.
+- Done: with the network off, pinned items play and everything else is greyed. Proof: test with container stopped.
+
+### 2.8 Continue from phone
+
+- Read and write the play queue with `getPlayQueue`/`savePlayQueue` so the desktop picks up where
+  Symfonium left off, and the reverse. Writes only when enabled.
+- Done: queue saved on the phone appears on desktop start with position within 1 s. Proof: Trevor's manual
+  check with his phone plus an automated container test.
+
+---
+
+## Phase 3: v0.3 Community
+
+- Style gallery backed by a public GitHub repository of `patina-style` files (index JSON, screenshots,
+  moderation by pull request). In-app browse, preview, install. No account system.
+- Mixes (artist, album, decade, similar via `getSimilarSongs2`), Home sections editor.
+- Multiple servers in one library view.
+- Each item gets its own done condition and proof method before work starts.
+
+---
+
+## Test Plan
+
+- Every PR: `just check` (fmt, clippy -D warnings, unit tests, `cargo deny`, `forbid(unsafe_code)` audit,
+  front-end typecheck and tests).
+- Nightly locally: integration tests against the Navidrome container, loopback audio tests, UI tests with
+  screenshots in light/dark/black, 100k-track performance benchmarks with thresholds.
+- Before each release: package install matrix (Fedora, Ubuntu, Debian), Trevor's daily-use check against
+  his real server, and a fuzzing run of the style importer.
+
+## Decisions (2026-11-24)
+
+1. **Decoder:** use an existing safe decoder library (Symphonia) for playback. PATINA codecs are not required.
+2. **Platforms:** Linux only.
+3. **Real server writes:** off until Trevor enables them per server. Development uses the local Navidrome container.
+
+## Open Decisions
+
+- None blocking Phase 0.

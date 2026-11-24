@@ -1,0 +1,11 @@
+/target
+node_modules/
+/app/dist/
+/app/build/
+/app/.svelte-kit/
+# Third-party Symfonium samples and phone captures: local research only, never public
+/research/symfonium-styles/
+/research/symfonium/
+*.AppImage
+*.deb
+*.rpm
