@@ -202,7 +202,26 @@ function createPlayer(): PlayerApi {
     lyrics: async () => null,
     adjustLyrics: async () => 0,
     applyQuality: async () => state,
-    qualityFormats: async () => null,
+    /* The sample server converts to Opus and MP3 and has no AAC converter, so the picker's
+       "unavailable, and why" state is on show in the mock. */
+    streamFormats: async () => ({
+      checkedWith: 'flac',
+      formats: [
+        { format: 'opus', available: true, reason: null },
+        { format: 'mp3', available: true, reason: null },
+        { format: 'aac', available: false, reason: 'The server has no AAC converter set up. It sent Opus instead.' },
+      ],
+    }),
+    async trackSource(trackId) {
+      const found = /^([A-Za-z0-9]+)(?: (\d+)\/([\d.]+))?(?: (\d+)(?: kbps)?)?$/.exec(trackAt(trackId)?.quality ?? '');
+      if (!found) return null;
+      const suffix = found[1].toLowerCase();
+      const lossless = ['flac', 'alac', 'wav'].includes(suffix);
+      return {
+        suffix, lossless, channels: 2, bitDepth: found[2] ? Number(found[2]) : null, sampleRate: found[3] ? Number(found[3]) * 1000 : null,
+        bitRateKbps: found[4] ? Number(found[4]) : found[2] ? Math.round(Number(found[2]) * Number(found[3]) * 2 * 0.58) : null,
+      };
+    },
     async waveform(queueId) {
       const trackId = queue.find((row) => row.queueId === queueId)?.track.id ?? queueId;
       let wave = waveforms.get(trackId);

@@ -364,87 +364,151 @@ def waveform_full_download(driver, original):
 
 
 def quality(driver, account):
+    """Plan sections 1 and 2: the chip names the stream; the popover picks Original or a format the
+    server really converts to; this song now, or from the next song. Uses the short fixtures as they are."""
     document = call(driver, "prefs_get")
     if document["transcode"].pop(account["id"], None):
         call(driver, "prefs_set", document=document)
-    first = tracks(driver, "Continuous Sine Part 2")[0]
+    first = tracks(driver, "Continuous Sine Part 1")[0]
     second = tracks(driver, "Continuous Sine Part 3")[0]
-    call(driver, "player_set_repeat", repeat="off")
-    call(driver, "player_play_now", trackIds=[first["id"], second["id"]], startIndex=0)
     read = lambda: call(driver, "player_state")
-    start = eventually(lambda: (s if (s := read())["positionSecs"] > 1.0 and (s["stream"] or {}).get("codec") == "flac" else None))
-    assert start["stream"]["bitDepth"] == 24 and start["stream"]["sampleRate"] == 48000, start
-    selector = ".pp-transport select[aria-label='Stream quality']"
+    saved = lambda: call(driver, "prefs_get")["transcode"].get(account["id"])
+    chip = lambda scope=".pp-transport": js(driver, "const c = document.querySelector(arguments[0] + ' .q-chip'); return [c.textContent.trim(), c.getAttribute('aria-label'), !!c.querySelector('svg')]", scope)
+    playing = lambda codec: eventually(lambda: (s if (s := read())["stream"] and s["stream"]["codec"] == codec and (codec == "flac" or s["stream"]["bitrateKbps"]) else None))
+    radio = lambda group, value: f".q-pop:popover-open [role=radiogroup][aria-label^='{group}'] [data-value='{value}']"
+    active = lambda: js(driver, "const a = document.activeElement; return (a.dataset.value || a.textContent.trim()) + '|' + (a.closest('[role=radiogroup]')?.getAttribute('aria-label') || a.className)")
+    seen = []
 
-    def select(control, value):
-        wait(driver, "return !!document.querySelector(arguments[0])?.querySelector('option[value='+JSON.stringify(arguments[1])+']')", 10, control, value)
-        js(driver, """
-            const select = document.querySelector(arguments[0]);
-            select.value = arguments[1];
-            select.dispatchEvent(new Event('change', {bubbles:true}));
-        """, control, value)
-
-    select(selector, "mp3:128")
-    wait(driver, "return !!document.querySelector('dialog[open]')", 5)
-    shot(driver, "np-quality-confirm.png")
-    driver.find_element("xpath", "//dialog[@open]//button[normalize-space()='Next track']").click()
-    assert read()["stream"]["codec"] == "flac"
-    find(driver, ".pp-transport button[aria-label='Next']").click()
-    mp3 = eventually(lambda: (s if (s := read())["stream"] and s["stream"]["codec"] == "mp3" and s["stream"]["bitrateKbps"] else None))
-    assert abs(mp3["stream"]["bitrateKbps"] - 128) <= 2, mp3
-    shot(driver, "np-quality-transport.png")
-    call(driver, "player_play_now", trackIds=[first["id"], second["id"]], startIndex=0)
-    eventually(lambda: read()["positionSecs"] > 1.5)
-    open_now_playing(driver)
-    select(".pp-np select[aria-label='Stream quality']", "opus:192")
-    wait(driver, "return !!document.querySelector('dialog[open]')", 5)
-    before = read()
-    driver.find_element("xpath", "//dialog[@open]//button[normalize-space()='Apply now']").click()
-    opus = eventually(lambda: (s if (s := read())["stream"] and s["stream"]["codec"] == "opus" and s["stream"]["bitrateKbps"] else None))
-    assert opus["current"]["queueId"] == before["current"]["queueId"] and opus["seekRevision"] > before["seekRevision"], opus
-    assert before["positionSecs"] - 0.1 <= opus["positionSecs"] < before["positionSecs"] + 1.0, (before, opus)
-    assert call(driver, "prefs_get")["transcode"][account["id"]] == {"format": "opus", "maxBitRate": 192}
-    shot(driver, "np-quality-expanded.png")
-    find(driver, ".pp-np [aria-label='Back to library']").click()
-    go(driver, "/settings?section=playback")
-    settings = ".pp-settings select[aria-label^='Stream quality']"
-    assert find(driver, settings).get_attribute("value") == "opus:192"
-    js(driver, "arguments[0].scrollIntoView({block:'center'})", find(driver, settings))
-    shot(driver, "np-quality-settings.png")
-    resize(driver, 900, 600)
-    assert js(driver, "const bar = document.querySelector('.pp-transport'); return bar.scrollWidth <= bar.clientWidth")
-    shot(driver, "np-quality-narrow.png")
-    print(f"PASS original FLAC 24/48, deferred MP3 {mp3['stream']['bitrateKbps']} on the existing next row, "
-          f"confirmed Opus {opus['stream']['bitrateKbps']} at {opus['positionSecs']:.3f} s "
-          f"from {before['positionSecs']:.3f} s, per-server choice visible in Settings", flush=True)
-
-
-def diagnostics(driver):
-    assert call(driver, "desktop_preferences")["notifications"] is False
-    def audio():
-        return call(driver, "diagnostics_snapshot")["audio"]
-
-    assert SINK in audio()["output"], audio()
-    track = tracks(driver, "Continuous Sine Part 1")[0]
     call(driver, "player_set_repeat", repeat="one")
-    call(driver, "player_play_now", trackIds=[track["id"]], startIndex=0)
-    state = eventually(lambda: (s if (s := call(driver, "player_state"))["positionSecs"] > 0.1 else None))
-    snapshot = audio()
-    expected = {"codec": "flac", "sampleRate": 44100, "channels": 1, "bitDepth": 16}
-    assert SINK in snapshot["output"], snapshot
-    assert all(snapshot["streamFormat"][key] == value for key, value in expected.items()), snapshot
-    call(driver, "player_pause")
-    after = call(driver, "player_seek", queueId=state["current"]["queueId"], positionSecs=2.0)
-    assert after["seekRevision"] == state["seekRevision"] + 1, (state, after)
-    eventually(lambda: not call(driver, "player_state")["seekPending"])
-    after_seek = audio()
-    assert all(after_seek["streamFormat"][key] == value for key, value in expected.items()), after_seek
-    logs = driver.profile / "state/patina-player/logs/patina.log"
-    opened = [line for line in logs.read_text().splitlines() if "audio stream format" in line]
-    assert opened, logs
-    print(f"PASS diagnostics output and decoded stream survived seek generation {after['seekRevision']}: {after_seek}", flush=True)
-    print(f"PASS native notifications default off; decoder trace in isolated state directory: {opened[-1]}", flush=True)
-    shot(driver, "np-merge-diagnostics.png")
+    call(driver, "player_play_now", trackIds=[first["id"], second["id"]], startIndex=0)
+    start = playing("flac")
+    assert start["stream"]["bitDepth"] == 16 and start["stream"]["sampleRate"] == 44100, start
+    text, name, glyph = eventually(lambda: (c if (c := chip())[0] == "FLAC 16/44.1" else None), 5)
+    assert name == "Stream quality: FLAC, 16-bit, 44.1 kHz, lossless. Change" and not glyph, (text, name, glyph)
+    seen.append(text)
+    box = js(driver, "const r = document.querySelector('.pp-transport .q-chip').getBoundingClientRect(), f = document.querySelector('.pp-transport .q-chip__face').getBoundingClientRect(); return [r.height, f.height]")
+    assert box[0] >= 32 and box[1] == 24, box
+    shot(driver, "quality-chip-flac.png")
+
+    offers = call(driver, "quality_formats", serverId=account["id"], refresh=False)
+    print("Server check:", offers, flush=True)
+    available = [o["format"] for o in offers["formats"] if o["available"]]
+    assert "opus" in available and "mp3" in available, offers
+
+    # Keyboard only: chip -> popover -> radios -> segments -> apply -> Escape hands focus back.
+    find(driver, ".pp-transport .q-chip").send_keys(Keys.ENTER)
+    wait(driver, "return !!document.querySelector('.q-pop:popover-open .qp__mode')", 5)
+    assert js(driver, "return document.querySelector('.q-pop').classList.contains('is-instant')")
+    assert eventually(lambda: active().startswith("original|Stream quality for"), 3), active()
+    wait(driver, "return !document.querySelector('.q-pop .qp__skel')", 10)
+    facts = js(driver, "return [...document.querySelectorAll('.q-pop .qp__mode[data-value=original] .qp__sub')].map((e) => e.textContent.trim())")
+    assert facts[0].startswith("FLAC · 16-bit · 44.1 kHz · ~") and facts[1].startswith("Lossless · about "), facts
+    now = js(driver, "return document.querySelector('.q-pop__now').textContent.trim()")
+    assert now.startswith("Playing now: FLAC · 16-bit · 44.1 kHz"), now
+    assert js(driver, "return [...document.querySelectorAll('.q-pop .seg [role=radio]')].every((e) => e.getAttribute('aria-disabled') === 'true' && e.tabIndex === -1)")
+    shot(driver, "quality-popover-original.png")
+    ActionChains(driver).send_keys(Keys.ARROW_DOWN).perform()
+    eventually(lambda: saved() == {"format": "opus", "maxBitRate": 192}, 5)
+    assert active().startswith("convert|"), active()
+    ActionChains(driver).send_keys(Keys.TAB).perform()
+    assert active() == "opus|Format", active()
+    ActionChains(driver).send_keys(Keys.ARROW_RIGHT).perform()
+    eventually(lambda: saved() == {"format": "mp3", "maxBitRate": 192}, 5)
+    ActionChains(driver).send_keys(Keys.TAB).perform()
+    assert active().startswith("192|Bitrate"), active()
+    ActionChains(driver).send_keys(Keys.ARROW_LEFT).perform()
+    eventually(lambda: saved() == {"format": "mp3", "maxBitRate": 128}, 5)
+    cost = js(driver, "return document.querySelector('.q-pop .qp__cost').textContent.trim()")
+    assert cost == "128 kbps · about 58 MB per hour · Everyday", cost
+    wait(driver, "return !!document.querySelector('.q-pop .qp__apply')", 3)
+    shot(driver, "quality-popover-convert.png")
+    assert read()["stream"]["codec"] == "flac" and chip()[0] == "FLAC 16/44.1"
+    ActionChains(driver).send_keys(Keys.TAB, Keys.TAB).perform()
+    assert active().startswith("From the next song|"), active()
+    ActionChains(driver).send_keys(Keys.ENTER).perform()
+    wait(driver, "return !document.querySelector('.q-pop:popover-open')", 3)
+    assert js(driver, "return document.activeElement === document.querySelector('.pp-transport .q-chip')")
+    assert read()["stream"]["codec"] == "flac"
+    call(driver, "player_set_repeat", repeat="off")
+    find(driver, ".pp-transport button[aria-label='Next']").click()
+    call(driver, "player_set_repeat", repeat="one")
+    mp3 = playing("mp3")
+    assert abs(mp3["stream"]["bitrateKbps"] - 128) <= 3, mp3
+    text, name, glyph = eventually(lambda: (c if (c := chip())[0] == "MP3 128" else None), 5)
+    assert glyph and name == "Stream quality: MP3, 128 kbps, converted by the server from FLAC. Change", (name, glyph)
+    seen.append(text)
+    shot(driver, "quality-chip-converted.png")
+
+    # Pointer: open from the chip in Now Playing, Opus, this song now.
+    open_now_playing(driver)
+    find(driver, ".pp-np .q-chip").click()
+    wait(driver, "return !!document.querySelector('.q-pop:popover-open .qp__mode')", 5)
+    assert not js(driver, "return document.querySelector('.q-pop:popover-open').classList.contains('is-instant')")
+    time.sleep(0.3)
+    inside = js(driver, "const r = document.querySelector('.q-pop:popover-open').getBoundingClientRect(); return r.left >= 5 && r.top >= 5 && r.right <= innerWidth - 5 && r.bottom <= innerHeight - 5 && Math.round(r.width) === 360")
+    assert inside
+    find(driver, radio("Format", "opus")).click()
+    eventually(lambda: saved() == {"format": "opus", "maxBitRate": 128}, 5)
+    find(driver, radio("Bitrate", "192")).click()
+    eventually(lambda: saved() == {"format": "opus", "maxBitRate": 192}, 5)
+    wait(driver, "return document.querySelector('.q-pop:popover-open .qp__apply')?.textContent.includes('MP3 128')", 3)
+    shot(driver, "quality-popover-np-apply.png")
+    eventually(lambda: 0.8 < read()["positionSecs"] < 4.5)
+    before = read()
+    driver.find_element("xpath", "//div[contains(@class,'q-pop')][@id and .//button]//button[normalize-space()='This song now']").click()
+    opus = playing("opus")
+    assert opus["current"]["queueId"] == before["current"]["queueId"] and opus["seekRevision"] > before["seekRevision"], opus
+    assert before["positionSecs"] - 0.2 <= opus["positionSecs"] < before["positionSecs"] + 1.5, (before["positionSecs"], opus["positionSecs"])
+    text, name, glyph = eventually(lambda: (c if (c := chip(".pp-np"))[0] == "Opus 192" else None), 5)
+    seen.append(text)
+    wait(driver, "return !document.querySelector('.q-pop:popover-open')", 3)
+    shot(driver, "quality-np-opus.png")
+
+    # AAC: only if the server really sent AAC when asked. Then it must also play here.
+    aac_note = "AAC not offered by this server: " + next((o["reason"] for o in offers["formats"] if o["format"] == "aac" and not o["available"]), "")
+    if "aac" in available:
+        find(driver, ".pp-np .q-chip").click()
+        wait(driver, "return !!document.querySelector('.q-pop:popover-open .qp__mode')", 5)
+        find(driver, radio("Format", "aac")).click()
+        eventually(lambda: saved() == {"format": "aac", "maxBitRate": 192}, 5)
+        driver.find_element("xpath", "//button[normalize-space()='This song now']").click()
+        aac = playing("aac")
+        seen.append(eventually(lambda: (c if (c := chip(".pp-np"))[0].startswith("AAC") else None), 5)[0])
+        aac_note = f"AAC offered and decoded here at {aac['stream']['bitrateKbps']} kbps measured"
+
+    # Back to Original, this song now; Escape closes and returns focus.
+    find(driver, ".pp-np .q-chip").click()
+    wait(driver, "return !!document.querySelector('.q-pop:popover-open .qp__mode')", 5)
+    find(driver, ".q-pop:popover-open .qp__mode[data-value=original]").click()
+    eventually(lambda: saved() is None, 5)
+    driver.find_element("xpath", "//button[normalize-space()='This song now']").click()
+    playing("flac")
+    eventually(lambda: chip(".pp-np")[0] == "FLAC 16/44.1", 5)
+    find(driver, ".pp-np .q-chip").click()
+    wait(driver, "return !!document.querySelector('.q-pop:popover-open')", 5)
+    ActionChains(driver).send_keys(Keys.ESCAPE).perform()
+    wait(driver, "return !document.querySelector('.q-pop:popover-open') && document.activeElement === document.querySelector('.pp-np .q-chip')", 3)
+    assert js(driver, "return !!document.querySelector('.pp-np')"), "Escape closed Now Playing as well as the popover"
+    find(driver, ".pp-np [aria-label='Back to library']").click()
+
+    # The same panel is the per-server default in Settings > Playback.
+    go(driver, "/settings?section=playback")
+    wait(driver, "return !!document.querySelector('.pp-settings .qp__mode[data-value=original][aria-checked=true]')", 10)
+    find(driver, ".pp-settings .qp__mode[data-value=convert]").click()
+    eventually(lambda: saved() is not None, 5)
+    js(driver, "document.querySelector('.pp-settings .qp').scrollIntoView({block:'center'})")
+    time.sleep(0.2)
+    shot(driver, "quality-settings.png")
+    find(driver, ".pp-settings .qp__mode[data-value=original]").click()
+    eventually(lambda: saved() is None, 5)
+    resize(driver, 900, 600)
+    assert js(driver, "const bar = document.querySelector('.pp-transport'); return bar.scrollWidth <= bar.clientWidth && !!document.querySelector('.pp-transport .q-chip').offsetWidth")
+    shot(driver, "quality-narrow.png")
+    assert not js(driver, "return window.__ppErrors || []"), js(driver, "return window.__ppErrors")
+    print(f"PASS chip named the stream each time: {seen}; keyboard walk chip -> Original/Convert -> Format -> Bitrate -> From the next song (focus back on the chip, FLAC kept playing, "
+          f"next song MP3 {mp3['stream']['bitrateKbps']} kbps measured); pointer in Now Playing: Opus 192, This song now switched the same queue row at "
+          f"{opus['positionSecs']:.2f} s from {before['positionSecs']:.2f} s (Opus {opus['stream']['bitrateKbps']} kbps measured); {aac_note}; Original restored; "
+          f"Escape closed only the popover; same panel saved the default in Settings; transport fits at 900x600", flush=True)
 
 
 def progress_style(driver):

@@ -533,6 +533,34 @@ impl Client {
         }
         MediaUrl(self.url("stream", &params))
     }
+    /// The first bytes of a converted stream, enough to tell what the server really sends when
+    /// asked for `format`. The Subsonic API has no list of formats, and a server asked for one it
+    /// cannot make answers with something else, so the bytes are the only honest answer.
+    pub async fn stream_head(&self, id: &str, format: &str, max_bit_rate: u32) -> Result<Vec<u8>> {
+        let url = self.stream_url(id, Some(max_bit_rate), Some(format));
+        let mut response = self
+            .http
+            .get(url.as_url().clone())
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .map_err(transport)?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(Error::Server {
+                code: status.as_u16(),
+                message: "HTTP request failed".into(),
+            });
+        }
+        let mut head = Vec::new();
+        while head.len() < 256
+            && let Some(chunk) = response.chunk().await.map_err(transport)?
+        {
+            head.extend_from_slice(&chunk);
+        }
+        head.truncate(4096);
+        Ok(head)
+    }
     /// Check a format through the optional OpenSubsonic transcoding extension.
     pub async fn supports_transcode(&self, id: &str, format: &str) -> Result<bool> {
         let container = if format == "opus" { "ogg" } else { format };

@@ -1272,32 +1272,6 @@ action!(player_remove_queue_item(queue_id: String) => Intent::Remove(queue_id));
 action!(player_clear_queue() => Intent::Clear);
 
 #[tauri::command]
-pub async fn player_quality_formats(
-    app: AppHandle,
-    queue_id: String,
-) -> Result<Option<Vec<&'static str>>, Failure> {
-    let state = app.state::<Control>().view().borrow().state.clone();
-    let Some(row) = state.current.filter(|row| row.queue_id == queue_id) else {
-        return Ok(None);
-    };
-    let accounts = app.state::<Accounts>();
-    let (id, client) = accounts.client().await?;
-    if !accounts.supports(&id, "transcoding") {
-        return Ok(None);
-    }
-    let (opus, mp3) = tokio::join!(
-        client.supports_transcode(&row.track.id, "opus"),
-        client.supports_transcode(&row.track.id, "mp3"),
-    );
-    Ok(Some(
-        [(opus?, "opus"), (mp3?, "mp3")]
-            .into_iter()
-            .filter_map(|(available, format)| available.then_some(format))
-            .collect(),
-    ))
-}
-
-#[tauri::command]
 pub async fn player_apply_quality(
     queue_id: String,
     control: State<'_, Control>,

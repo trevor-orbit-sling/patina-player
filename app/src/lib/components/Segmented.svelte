@@ -71,7 +71,7 @@
   .seg.is-instant .seg__thumb { transition: none; }
   @media (prefers-reduced-motion: reduce) { .seg__thumb { transition: none; } }
   .seg__opt {
-    position: relative; display: grid; align-content: center; justify-items: center; min-block-size: 28px; min-inline-size: 0; padding-inline: var(--pp-space-1);
+    position: relative; display: grid; align-content: center; justify-items: center; min-block-size: 28px; min-inline-size: 0; padding-inline: 2px;
     border-radius: calc(var(--pp-radius-s) - 2px); color: var(--md-sys-color-on-surface-variant);
     font-size: var(--pp-text-s); font-weight: 550; font-variant-numeric: tabular-nums; text-align: center;
   }

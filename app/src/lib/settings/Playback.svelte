@@ -5,7 +5,7 @@
   import type { Option } from '$lib/components/chips';
   import Icon from '$lib/components/Icon.svelte';
   import { prefs } from '$lib/prefs.svelte';
-  import QualityControl from '$lib/components/QualityControl.svelte';
+  import QualityPanel from '$lib/components/QualityPanel.svelte';
   import { servers } from '$lib/signin/servers.svelte';
   import { appPrefs } from './appPrefs.svelte';
 
@@ -89,12 +89,11 @@
 
       <section class="pp-set-group" aria-labelledby="p-trans">
         <div class="pp-set-group__head"><h2 class="pp-set-group__title" id="p-trans">Stream quality</h2></div>
-        <p class="pp-set-row__help pp-set-group__msg">“Original file” plays exactly what is on the server. Choose a format to have the server convert on the way, which saves data on a slow link. Changes apply when the next track starts.</p>
+        <p class="pp-set-row__help pp-quality-help">Each server has its own default. “Original” plays exactly what is on the server. Converting saves data on a slow or metered link. A change starts with the next song.</p>
         {#each servers.list as server (server.id)}
-          <div class="pp-set-row">
-            <Icon name="server" />
-            <span class="pp-set-row__label pp-server-row__name" title={server.name}>{server.name}</span>
-            <QualityControl account={server} />
+          <div class="pp-quality-server">
+            <h3 class="pp-quality-server__name" title={server.name}><Icon name="server" /><span>{server.name}</span>{#if server.active}<span class="pp-quality-server__tag">In use</span>{/if}</h3>
+            <QualityPanel {server} />
           </div>
         {:else}
           <div class="pp-empty"><Icon name="server" /><p class="pp-empty__title">No server yet</p><a class="pp-btn" href="/settings?section=server">Open server settings</a></div>
@@ -105,3 +104,12 @@
     {/if}
   </div>
 </div>
+
+<style>
+  .pp-quality-help { padding: 0 var(--pp-space-4) var(--pp-space-3); }
+  .pp-quality-server { display: grid; gap: var(--pp-space-3); padding: var(--pp-space-3) var(--pp-space-4) var(--pp-space-4); }
+  .pp-quality-server + .pp-quality-server { box-shadow: inset 0 1px 0 var(--md-sys-color-outline-variant); }
+  .pp-quality-server__name { display: flex; align-items: center; gap: var(--pp-space-2); font-size: var(--pp-text-m); font-weight: 650; min-inline-size: 0; }
+  .pp-quality-server__name span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+  .pp-quality-server__tag { flex: none; font-size: var(--pp-text-xs); font-weight: 550; color: var(--md-sys-color-on-surface-variant); }
+</style>

@@ -289,7 +289,37 @@ export interface PlayerApi {
   lyrics(queueId: Id): Promise<TrackLyrics | null>;
   adjustLyrics(queueId: Id, deltaMs: number): Promise<number>;
   applyQuality(queueId: Id): Promise<PlayerState>;
-  qualityFormats(queueId: Id): Promise<NonNullable<Transcode['format']>[] | null>;
+  /**
+   * Which formats the server really converts to, found by asking it for a few bytes of each.
+   * Checked once per server and remembered; `refresh` asks again. `null` for a server that is not
+   * the one in use.
+   */
+  streamFormats(serverId: Id, refresh?: boolean): Promise<FormatOffers | null>;
+  /** The file on the server as its tags describe it, or `null` when the track has left the library. */
+  trackSource(trackId: Id): Promise<TrackSource | null>;
+}
+
+export interface FormatOffer {
+  format: 'opus' | 'mp3' | 'aac';
+  available: boolean;
+  /** Why not, in plain words. `null` when available. */
+  reason: string | null;
+}
+
+export interface FormatOffers {
+  formats: FormatOffer[];
+  /** The file type the check was made with, for example "flac". */
+  checkedWith: string | null;
+}
+
+export interface TrackSource {
+  suffix: string | null;
+  bitDepth: number | null;
+  /** Hz. */
+  sampleRate: number | null;
+  bitRateKbps: number | null;
+  channels: number | null;
+  lossless: boolean;
 }
 
 export interface TrackLyrics {

@@ -7,6 +7,7 @@ mod logging;
 mod lyrics;
 mod player;
 mod prefs;
+mod quality;
 mod server;
 mod settings;
 mod spike_list;
@@ -77,6 +78,7 @@ pub fn run() {
             app.manage(player::AudioCache::new(cache, prefs.get().audio_cache_mb));
             app.manage(prefs);
             app.manage(MockMode::default());
+            app.manage(quality::Probes::default());
             app.manage(theme::ThemeState::load(
                 Some(&dir),
                 desktop::DesktopHints::default(),
@@ -201,7 +203,8 @@ pub fn run() {
             player::player_shuffle_all,
             player::player_waveform,
             player::player_apply_quality,
-            player::player_quality_formats,
+            quality::quality_formats,
+            quality::quality_source,
             lyrics::player_lyrics,
             lyrics::player_adjust_lyrics,
             player::player_set_favourite,
