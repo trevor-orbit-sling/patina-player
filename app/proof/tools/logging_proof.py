@@ -56,12 +56,12 @@ try:
             state = invoke('library_sync_status', {}).get('ok', {})
             if state.get('status') in ('Complete', 'Error', 'complete', 'error'): break
             time.sleep(1)
-        print('sync_status:', json.dumps(state))
+        print('sync_status:', json.dumps(state), 'load1:', os.getloadavg()[0])
         marker = 'http://127.0.0.1:4533/rest/ping.view?u=admin&t=proof-token-91b&s=proof-salt-82c&p=patina-dev-only&apiKey=proof-api-key&c=patina-player'
         driver.execute_script('console.warn(arguments[0]); Promise.reject(new Error(arguments[0]));', marker)
         time.sleep(1)
         snapshot = invoke('diagnostics_snapshot', {})
-        print('snapshot:', json.dumps(snapshot))
+        print('snapshot:', json.dumps(snapshot), 'load1:', os.getloadavg()[0])
         bundle = root / 'debug-bundle.zip'
         result = invoke('debug_bundle_export', {'path':str(bundle)})
         assert 'ok' in result, result
