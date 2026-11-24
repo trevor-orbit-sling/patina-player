@@ -1,48 +1,194 @@
+use std::cell::Cell;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample};
+use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 
-use crate::{AudioSpec, Error, Output, Player, Result};
+use crate::{AudioSpec, Error, Output, Player, PlayerEvent, Result};
 
-/// Owns a cpal stream. The data callback only converts and consumes queued PCM.
+pub use cpal::DeviceId;
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum DeviceSelection {
+    #[default]
+    SystemDefault,
+    Device(DeviceId),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OutputDevice {
+    pub id: DeviceId,
+    pub name: String,
+}
+
+const REMOVED: u8 = 1;
+const ROUTE_CHANGED: u8 = 2;
+const XRUN: u8 = 4;
+const BACKEND_ERROR: u8 = 8;
+const RETRY_DELAY: Duration = Duration::from_millis(250);
+
+/// Owns the Linux output stream. Use pump on the player worker to handle
+/// device routing and decode PCM. PipeWire handles system-default route changes.
 pub struct DeviceOutput {
     stream: cpal::Stream,
     description: String,
-    errors: Receiver<cpal::Error>,
+    selection: DeviceSelection,
+    started: Cell<bool>,
+    retry_after: Option<Instant>,
+    notifications: Arc<AtomicU8>,
     buffer_nanos: Arc<AtomicU64>,
 }
 
 impl DeviceOutput {
-    /// Opens the default Linux output. cpal prefers PipeWire when available
-    /// and provides ALSA on systems without it. Call play after prebuffering.
-    pub fn open_default(buffer_frames: usize) -> Result<(Player, Self)> {
+    pub fn list_devices() -> Result<Vec<OutputDevice>> {
         let host = cpal::default_host();
-        let device = host.default_output_device().ok_or(Error::NoDevice)?;
-        let default = device.default_output_config()?;
-        let spec = AudioSpec {
-            rate: default.sample_rate(),
-            channels: usize::from(default.channels()),
-        };
-        let (player, output) = Player::new(spec, buffer_frames)?;
+        let default = host
+            .default_output_device()
+            .and_then(|device| device.id().ok());
+        let mut outputs = Vec::new();
+        for device in host.output_devices()? {
+            let id = device.id()?;
+            if default.as_ref() == Some(&id)
+                || (id.host() == cpal::HostId::PipeWire && id.id() == "sink_default")
+            {
+                continue;
+            }
+            outputs.push(OutputDevice {
+                id,
+                name: device.description()?.name().to_owned(),
+            });
+        }
+        Ok(outputs)
+    }
+
+    pub fn open_default(buffer_frames: usize) -> Result<(Player, Self)> {
+        Self::open(buffer_frames, DeviceSelection::SystemDefault)
+    }
+
+    pub fn open(buffer_frames: usize, selection: DeviceSelection) -> Result<(Player, Self)> {
+        let device = find_device(&selection)?;
+        let config = device.default_output_config()?;
+        let (player, output) = Player::new(audio_spec(&config), buffer_frames)?;
+        let device = Self::build(&device, config, output, selection)?;
+        Ok((player, device))
+    }
+
+    pub fn description(&self) -> &str {
+        &self.description
+    }
+
+    pub fn selection(&self) -> &DeviceSelection {
+        &self.selection
+    }
+
+    pub fn play(&self) -> Result<()> {
+        self.stream.play()?;
+        self.started.set(true);
+        Ok(())
+    }
+
+    /// Switch devices at the last rendered position. On failure, keep the
+    /// existing device and queue.
+    pub fn select(&mut self, player: &mut Player, selection: DeviceSelection) -> Result<()> {
+        if selection == self.selection && self.retry_after.is_none() {
+            return Ok(());
+        }
+        self.switch(player, selection)
+    }
+
+    fn switch(&mut self, player: &mut Player, selection: DeviceSelection) -> Result<()> {
+        let device = find_device(&selection)?;
+        let config = device.default_output_config()?;
+        let (pipeline, output) = player.replacement_output(audio_spec(&config))?;
+        let replacement = Self::build(&device, config, output, selection)?;
+        if self.started.get() {
+            replacement.play()?;
+        }
+        *self = replacement;
+        player.attach_output(pipeline);
+        player.emit(PlayerEvent::OutputChanged(self.description.clone()));
+        Ok(())
+    }
+
+    /// Services output notifications and attempts to recover failed streams.
+    /// It is also safe to call while the player is paused.
+    pub fn maintain(&mut self, player: &mut Player) {
+        let notices = self.notifications.swap(0, Relaxed);
+        if notices & REMOVED != 0 {
+            self.retry_after = Some(Instant::now());
+        }
+        if notices & ROUTE_CHANGED != 0 {
+            player.emit(PlayerEvent::OutputChanged(self.description.clone()));
+        }
+        if notices & BACKEND_ERROR != 0 {
+            player.emit(PlayerEvent::Error(ErrorKind::BackendError.to_string()));
+        }
+        if notices & XRUN != 0 {
+            player.emit(PlayerEvent::Error(ErrorKind::Xrun.to_string()));
+        }
+        if self
+            .retry_after
+            .is_some_and(|deadline| Instant::now() >= deadline)
+            && let Err(error) = self.switch(player, DeviceSelection::SystemDefault)
+        {
+            self.retry_after = Some(Instant::now() + RETRY_DELAY);
+            player.emit(PlayerEvent::Error(error.to_string()));
+        }
+    }
+
+    /// Drive hardware recovery, rendering feedback and decoding together.
+    pub fn pump(&mut self, player: &mut Player) -> Result<()> {
+        self.maintain(player);
+        player.pump()
+    }
+
+    /// Poll for device failure when using a custom worker loop.
+    pub fn check_error(&self) -> Result<()> {
+        let notices = self.notifications.load(Relaxed);
+        if notices & REMOVED != 0 {
+            Err(cpal::Error::new(ErrorKind::DeviceNotAvailable).into())
+        } else if notices & BACKEND_ERROR != 0 {
+            Err(cpal::Error::new(ErrorKind::BackendError).into())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Estimated time for the most recent device buffer to finish playing.
+    pub fn buffer_time(&self) -> Duration {
+        Duration::from_nanos(self.buffer_nanos.load(Relaxed))
+    }
+
+    fn build(
+        device: &cpal::Device,
+        default: cpal::SupportedStreamConfig,
+        output: Output,
+        selection: DeviceSelection,
+    ) -> Result<Self> {
+        let spec = output.spec();
         let description = format!(
             "{} / {} ({} Hz, {} channels, {})",
-            host.id().name(),
+            device.id()?.host().name(),
             device.description()?.name(),
             spec.rate,
             spec.channels,
             default.sample_format(),
         );
-        let (sender, errors) = mpsc::channel();
+        let notifications = Arc::new(AtomicU8::new(0));
         let buffer_nanos = Arc::new(AtomicU64::new(0));
         let config = default.config();
 
         macro_rules! stream {
             ($sample:ty) => {
-                build_stream::<$sample>(&device, config, output, sender, Arc::clone(&buffer_nanos))
+                build_stream::<$sample>(
+                    device,
+                    config,
+                    output,
+                    Arc::clone(&notifications),
+                    Arc::clone(&buffer_nanos),
+                )
             };
         }
         let stream = match default.sample_format() {
@@ -60,36 +206,35 @@ impl DeviceOutput {
             SampleFormat::F64 => stream!(f64),
             format => return Err(Error::SampleFormat(format)),
         }?;
-        Ok((
-            player,
-            Self {
-                stream,
-                description,
-                errors,
-                buffer_nanos,
-            },
-        ))
+        Ok(Self {
+            stream,
+            description,
+            selection,
+            started: Cell::new(false),
+            retry_after: None,
+            notifications,
+            buffer_nanos,
+        })
     }
+}
 
-    pub fn description(&self) -> &str {
-        &self.description
+fn find_device(selection: &DeviceSelection) -> Result<cpal::Device> {
+    match selection {
+        DeviceSelection::SystemDefault => cpal::default_host().default_output_device(),
+        DeviceSelection::Device(id) => cpal::host_from_id(id.host())?
+            .device_by_id(id)
+            .filter(DeviceTrait::supports_output),
     }
+    .ok_or_else(|| match selection {
+        DeviceSelection::SystemDefault => Error::NoDevice,
+        DeviceSelection::Device(_) => cpal::Error::new(ErrorKind::DeviceNotAvailable).into(),
+    })
+}
 
-    pub fn play(&self) -> Result<()> {
-        self.stream.play()?;
-        Ok(())
-    }
-
-    pub fn check_error(&self) -> Result<()> {
-        if let Ok(error) = self.errors.try_recv() {
-            return Err(error.into());
-        }
-        Ok(())
-    }
-
-    /// Estimated time for the most recent device buffer to finish playing.
-    pub fn buffer_time(&self) -> Duration {
-        Duration::from_nanos(self.buffer_nanos.load(Relaxed))
+fn audio_spec(config: &cpal::SupportedStreamConfig) -> AudioSpec {
+    AudioSpec {
+        rate: config.sample_rate(),
+        channels: usize::from(config.channels()),
     }
 }
 
@@ -97,7 +242,7 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     mut output: Output,
-    errors: Sender<cpal::Error>,
+    notifications: Arc<AtomicU8>,
     buffer_nanos: Arc<AtomicU64>,
 ) -> std::result::Result<cpal::Stream, cpal::Error> {
     let spec = output.spec();
@@ -113,12 +258,26 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
             let nanos =
                 u64::try_from(latency.saturating_add(period).as_nanos()).unwrap_or(u64::MAX);
             buffer_nanos.store(nanos, Relaxed);
-            // The integer FromSample implementations expect the range [-1, 1).
-            const FULL_SCALE: f32 = 1.0 - f32::EPSILON / 2.0;
-            output.render_as(pcm, |sample| T::from_sample(sample.clamp(-1.0, FULL_SCALE)));
+            output.render_as(pcm, |sample| {
+                // Float PCM can represent +1. The integer converters require [-1, 1).
+                let upper = if matches!(T::FORMAT, SampleFormat::F32 | SampleFormat::F64) {
+                    1.0
+                } else {
+                    1.0 - f32::EPSILON / 2.0
+                };
+                T::from_sample(sample.clamp(-1.0, upper))
+            });
         },
         move |error| {
-            let _ = errors.send(error);
+            let flag = match error.kind() {
+                ErrorKind::DeviceNotAvailable
+                | ErrorKind::HostUnavailable
+                | ErrorKind::StreamInvalidated => REMOVED,
+                ErrorKind::DeviceChanged => ROUTE_CHANGED,
+                ErrorKind::Xrun => XRUN,
+                _ => BACKEND_ERROR,
+            };
+            notifications.fetch_or(flag, Relaxed);
         },
         None,
     )

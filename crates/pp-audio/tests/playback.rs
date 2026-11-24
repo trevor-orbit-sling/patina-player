@@ -13,6 +13,10 @@ use pp_audio::{
 };
 use tempfile::TempDir;
 
+#[path = "playback/engine.rs"]
+mod engine;
+#[path = "playback/pipewire.rs"]
+mod pipewire;
 #[path = "playback/range.rs"]
 mod range;
 
