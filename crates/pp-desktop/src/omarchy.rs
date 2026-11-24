@@ -74,7 +74,10 @@ mod tests {
     use super::*;
     #[test]
     fn follows_atomic_theme_replacement() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::Builder::new()
+            .prefix(".omarchy-test-")
+            .tempdir_in(env!("CARGO_MANIFEST_DIR"))
+            .unwrap();
         let current = dir.path();
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/omarchy");
         std::fs::create_dir(current.join("theme")).unwrap();
