@@ -27,6 +27,6 @@ pkgbase = patina-player
 	options = !lto
 	options = !debug
 	source = $pkgname-0.1.0_rc1.tar.gz::https://github.com/trevor-orbit-sling/patina-player/releases/download/v0.1.0-rc1/patina-player-0.1.0-rc1.tar.gz
-	sha256sums = be89af6808fe8368ad595523bb164ea050cfa59c70d5e49d1db74af791770766
+	sha256sums = 7033398d75031b358f74df2dd3839b37aecee1ed914008ac09838f46dcd64717
 
 pkgname = patina-player
