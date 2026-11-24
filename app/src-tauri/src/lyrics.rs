@@ -165,10 +165,10 @@ pub async fn player_lyrics(
     {
         result = TrackLyrics::server(list);
     }
-    if result.is_none()
+    if result.as_ref().is_none_or(|lyrics| !lyrics.synced)
         && let Ok(Some(text)) = client.get_lyrics(&track.artist, &track.title).await
     {
-        result = TrackLyrics::plain(&text, "legacy");
+        result = TrackLyrics::plain(&text, "legacy").or(result);
     }
     if result.is_none() {
         let original = client.get_song(&track.id).await?;

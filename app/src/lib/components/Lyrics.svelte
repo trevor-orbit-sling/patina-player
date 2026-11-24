@@ -113,7 +113,7 @@
     <div class="status"><p role="status">Can’t load lyrics for this track.</p><button class="pp-btn" onclick={() => reload++}>Try again</button></div>
   {:else if lyrics}
     {#if saveError}<p class="status" role="status">Couldn’t save the timing adjustment.</p>{/if}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions: the scroll region needs keyboard scrolling -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (the scroll region needs keyboard scrolling) -->
     <div class="lines" bind:this={scroll} tabindex="0" role="region" aria-label="Lyric lines"
       onwheel={pauseFollow} ontouchmove={pauseFollow}
       onkeydown={(event) => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) pauseFollow(); }}
