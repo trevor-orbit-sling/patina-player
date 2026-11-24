@@ -107,11 +107,15 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(3));
-                for window in handle.webview_windows().values() {
-                    if !window.is_visible().unwrap_or(true) {
+                let app = handle.clone();
+                let _ = handle.run_on_main_thread(move || {
+                    if !app.state::<desktop::Settings>().close_requested()
+                        && let Some(window) = app.get_webview_window("main")
+                        && !window.is_visible().unwrap_or(true)
+                    {
                         let _ = window.show();
                     }
-                }
+                });
             });
             Ok(())
         })

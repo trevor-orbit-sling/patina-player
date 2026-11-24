@@ -209,7 +209,7 @@ export function createMockApi(): Api {
   const player = createPlayer();
   /* Preferences in the mock live for the session and change nothing: there is no audio to change. */
   let prefs: AppPrefs = {
-    restoreQueue: false, closeToBackground: false, audioCacheMb: 1024, gainMode: 'off', gainPreampDb: 0, gainFallbackDb: 0,
+    restoreQueue: true, closeToBackground: false, audioCacheMb: 1024, gainMode: 'off', gainPreampDb: 0, gainFallbackDb: 0,
     gainPreventClipping: true, transcode: {},
   };
   let notifications = true;

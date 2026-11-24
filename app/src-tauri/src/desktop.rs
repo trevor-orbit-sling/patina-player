@@ -11,7 +11,10 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, State, Window, WindowEvent};
@@ -107,6 +110,7 @@ pub struct Settings {
     dir: PathBuf,
     preferences: Mutex<Preferences>,
     window: Mutex<WindowState>,
+    close_requested: AtomicBool,
 }
 
 impl Settings {
@@ -123,11 +127,16 @@ impl Settings {
             dir: dir.to_owned(),
             preferences: Mutex::new(preferences),
             window: Mutex::new(window),
+            close_requested: AtomicBool::new(false),
         }
     }
 
     fn notifications(&self) -> bool {
         self.preferences.lock().unwrap().notifications
+    }
+
+    pub fn close_requested(&self) -> bool {
+        self.close_requested.load(Ordering::Relaxed)
     }
 
     pub fn restore(&self, window: &tauri::WebviewWindow) {
@@ -175,10 +184,17 @@ pub fn window_event(window: &Window, event: &WindowEvent) {
             state.y = Some(pos.y);
         }
         WindowEvent::CloseRequested { api, .. } => {
+            settings.close_requested.store(true, Ordering::Relaxed);
             let _ = settings.save_window(&state);
+            let control = window.try_state::<Control>();
+            if let (Some(control), Some(views)) =
+                (&control, window.try_state::<crate::settings::Settings>())
+            {
+                control.checkpoint(&views);
+            }
             // Settings > General: with music playing, closing the window only hides it. Launching
             // Patina again, or the desktop's media controls, brings it back.
-            let playing = window.try_state::<Control>().is_some_and(|control| {
+            let playing = control.is_some_and(|control| {
                 control.view().borrow().state.status == crate::player::Status::Playing
             });
             let background = window
