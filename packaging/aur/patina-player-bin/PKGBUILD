@@ -1,0 +1,43 @@
+# Maintainer: Patina Player contributors
+pkgname=patina-player-bin
+pkgver=0.0.1
+pkgrel=1
+pkgdesc='Desktop Subsonic and Navidrome music player (prebuilt)'
+arch=('x86_64')
+url='https://github.com/trevor-orbit-sling/patina-player'
+license=('GPL-3.0-or-later')
+depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'pipewire' 'libsecret' 'dbus')
+makedepends=('binutils' 'zstd')
+provides=('patina-player')
+conflicts=('patina-player')
+# Release placeholders: replace URL, version and checksum together before publication.
+_release_url="$url/releases/download/v$pkgver/Patina.Player_${pkgver}_amd64.deb"
+source=("patina-player-$pkgver.deb::$_release_url"
+        "LICENSE::$url/raw/refs/tags/v$pkgver/LICENSE")
+sha256sums=('SKIP' 'SKIP')
+package() {
+  cd "$srcdir"
+  ar x "patina-player-$pkgver.deb"
+  bsdtar -xf data.tar.* -C "$pkgdir"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  # Normalise the desktop ID and icon name to the GTK application ID.
+  for icon in "$pkgdir"/usr/share/icons/hicolor/*/apps/*.png; do
+    [[ -f "$icon" ]] || continue
+    [[ ${icon##*/} == io.github.trevororbitsling.PatinaPlayer.png ]] || install -m644 "$icon" "${icon%/*}/io.github.trevororbitsling.PatinaPlayer.png"
+  done
+  for entry in "$pkgdir"/usr/share/applications/*.desktop; do
+    [[ -f "$entry" ]] || continue
+    rm -- "$entry"
+  done
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/io.github.trevororbitsling.PatinaPlayer.desktop" <<'DESKTOP'
+[Desktop Entry]
+Name=Patina Player
+Comment=Desktop Subsonic music player
+Exec=patina-player
+Icon=io.github.trevororbitsling.PatinaPlayer
+Terminal=false
+Type=Application
+Categories=Audio;AudioVideo;Player;
+StartupWMClass=io.github.trevororbitsling.PatinaPlayer
+DESKTOP
+}

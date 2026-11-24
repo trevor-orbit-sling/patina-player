@@ -1,0 +1,24 @@
+pkgbase = patina-player
+	pkgdesc = Desktop Subsonic and Navidrome music player
+	pkgver = 0.0.1
+	pkgrel = 1
+	url = https://github.com/trevor-orbit-sling/patina-player
+	arch = x86_64
+	license = GPL-3.0-or-later
+	makedepends = rustup
+	makedepends = nodejs
+	makedepends = pnpm
+	makedepends = pkgconf
+	makedepends = openssl
+	makedepends = curl
+	makedepends = clang
+	depends = webkit2gtk-4.1
+	depends = gtk3
+	depends = alsa-lib
+	depends = pipewire
+	depends = libsecret
+	depends = dbus
+	source = patina-player-0.0.1.tar.gz::https://github.com/trevor-orbit-sling/patina-player/archive/refs/tags/v0.0.1.tar.gz
+	sha256sums = SKIP
+
+pkgname = patina-player

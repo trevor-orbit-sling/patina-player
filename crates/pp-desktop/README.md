@@ -28,3 +28,10 @@ Build and run `cargo run -p pp-desktop --example fake-player`. In a second termi
 `crates/pp-desktop/tests/proof.sh` after stopping the first fake player. The script needs
 `playerctl`, `dbus-monitor`, and an active desktop notification service. It starts its own fake
 player and exercises the real session bus.
+
+`is_tiling_session` recognises Hyprland, sway, niri and river using the session
+variables. Omarchy's active palette is read from `~/.config/omarchy/current/theme/colors.toml`;
+`watch_omarchy` watches the parent recursively because upstream replaces the theme directory
+when switching themes. The fixtures contain only the relevant fields from the upstream
+[Omarchy themes](https://github.com/basecamp/omarchy/tree/master/themes); the switch procedure
+is defined in [omarchy-theme-set](https://github.com/basecamp/omarchy/blob/master/bin/omarchy-theme-set).
