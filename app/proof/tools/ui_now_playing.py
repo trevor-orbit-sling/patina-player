@@ -5,15 +5,16 @@ app/ and cargo build -p patina-player --features custom-protocol at the repo roo
 
 Run through PP_HEADLESS_AUDIO=1 app/proof/tools/headless.sh followed by
 uv run --with selenium --with pillow --with numpy python app/proof/tools/ui_now_playing.py
-and the modes seek, pcm, quality, wave, download, embedded or lyrics. Set PP_NP_REF
+and the modes seek, pcm, quality, wave, download, embedded, lyrics or diagnostics. Set PP_NP_REF
 to target/np-fixtures/sweep-lyrics.flac (absolute path) for pcm or download. Run pcm
 and download in separate fresh profiles to keep both streams cold.
 
 After proof, run python3 app/proof/tools/np_fixtures.py restore.
 """
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import time
@@ -21,13 +22,12 @@ import time
 from selenium.webdriver.common.action_chains import ActionChains
 
 from np_fixtures import add_unindexed_lyrics, restore_first
+from private_profile import profile_environment
 from ui_common import app, go, js, resize, scratch, shot, wait, Keys
 
 HERE = Path(__file__).resolve().parents[1]
 SINK = os.environ["PP_PROOF_SINK"]
 WAVE = ".pp-transport [role=slider]"
-os.environ.setdefault("PP_WEBDRIVER_PORT", "4544")
-os.environ.setdefault("PP_WEBDRIVER_NATIVE_PORT", "4545")
 
 
 def call(driver, command, **params):
@@ -47,11 +47,19 @@ def eventually(check, timeout=30):
 def fixture():
     reuse = os.environ.get("PP_NP_PROFILE")
     profile = Path(reuse) if reuse else scratch("pp-np-proof-")
-    assert profile.resolve().parent == Path("/tmp") and profile.name.startswith("pp-np-proof-"), profile
-    (profile / "data").mkdir(exist_ok=True)
+    if not profile.name.startswith("pp-np-proof-"):
+        raise RuntimeError("Use a Now Playing scratch profile")
+    env = profile_environment(profile)
+    if reuse:
+        mirror = profile / "settings/library.sqlite"
+        if mirror.is_symlink():
+            raise RuntimeError("The proof mirror must be a local file")
+        with closing(sqlite3.connect(mirror.as_uri() + "?mode=ro", uri=True)) as db:
+            addresses = {row[0].rstrip("/") for row in db.execute("SELECT address FROM servers")}
+        if addresses != {"http://127.0.0.1:4533"}:
+            raise RuntimeError("The proof profile must contain only the local Navidrome")
     print(f"Proof profile: {profile}", flush=True)
-    os.environ["XDG_DATA_HOME"] = str(profile / "data")
-    with subprocess.Popen(["/usr/libexec/oo7-daemon", "--login"], stdin=subprocess.PIPE) as keyring:
+    with subprocess.Popen(["/usr/libexec/oo7-daemon", "--login"], env=env, stdin=subprocess.PIPE) as keyring:
         keyring.stdin.write(b"now-playing-proof-keyring\n")
         keyring.stdin.close()
         try:
@@ -83,6 +91,7 @@ def fixture():
                 yield driver, account
         finally:
             keyring.terminate()
+            keyring.wait(timeout=10)
 
 
 def tracks(driver, title):
@@ -410,6 +419,34 @@ def quality(driver, account):
           f"from {before['positionSecs']:.3f} s, per-server choice visible in Settings", flush=True)
 
 
+def diagnostics(driver):
+    assert call(driver, "desktop_preferences")["notifications"] is False
+    def audio():
+        return call(driver, "diagnostics_snapshot")["audio"]
+
+    assert SINK in audio()["output"], audio()
+    track = tracks(driver, "Continuous Sine Part 1")[0]
+    call(driver, "player_set_repeat", repeat="one")
+    call(driver, "player_play_now", trackIds=[track["id"]], startIndex=0)
+    state = eventually(lambda: (s if (s := call(driver, "player_state"))["positionSecs"] > 0.1 else None))
+    snapshot = audio()
+    expected = {"codec": "flac", "sampleRate": 44100, "channels": 1, "bitDepth": 16}
+    assert SINK in snapshot["output"], snapshot
+    assert all(snapshot["streamFormat"][key] == value for key, value in expected.items()), snapshot
+    call(driver, "player_pause")
+    after = call(driver, "player_seek", queueId=state["current"]["queueId"], positionSecs=2.0)
+    assert after["seekRevision"] == state["seekRevision"] + 1, (state, after)
+    eventually(lambda: not call(driver, "player_state")["seekPending"])
+    after_seek = audio()
+    assert all(after_seek["streamFormat"][key] == value for key, value in expected.items()), after_seek
+    logs = driver.profile / "state/patina-player/logs/patina.log"
+    opened = [line for line in logs.read_text().splitlines() if "audio stream format" in line]
+    assert opened, logs
+    print(f"PASS diagnostics output and decoded stream survived seek generation {after['seekRevision']}: {after_seek}", flush=True)
+    print(f"PASS native notifications default off; decoder trace in isolated state directory: {opened[-1]}", flush=True)
+    shot(driver, "np-merge-diagnostics.png")
+
+
 if __name__ == "__main__":
     with fixture() as (driver, account):
         if "wave" in sys.argv:
@@ -426,3 +463,5 @@ if __name__ == "__main__":
             lyrics(driver)
         if "quality" in sys.argv:
             quality(driver, account)
+        if "diagnostics" in sys.argv:
+            diagnostics(driver)

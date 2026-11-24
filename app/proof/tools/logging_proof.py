@@ -1,34 +1,30 @@
 """Run only under headless.sh with isolated XDG dirs and the local Navidrome."""
-import fcntl, json, os, socket, subprocess, time, urllib.request, zipfile
+import fcntl, json, os, subprocess, tempfile, time, urllib.request, zipfile
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.common.options import ArgOptions
 
-assert os.environ.get('PP_HEADLESS') == '1'
+from private_profile import profile_environment, require_headless, webdriver_ports
+
+require_headless()
 root = Path(os.environ['PP_LOG_PROOF']).resolve()
 root.mkdir(parents=True, exist_ok=True)
 lock = open(root.parent / 'driver.lock', 'w')
 fcntl.flock(lock, fcntl.LOCK_EX)
-for name in ('config', 'cache', 'state', 'data'):
-    (root / name).mkdir(exist_ok=True)
-    os.environ['XDG_' + name.upper() + '_HOME'] = str(root / name)
-os.environ['PATINA_CONFIG_DIR'] = str(root / 'config' / 'app')
-os.environ['PATINA_LOG'] = 'debug'
+profile = Path(tempfile.mkdtemp(prefix="pp-logging-proof-", dir="/tmp"))
+env = profile_environment(profile)
+env['PATINA_LOG'] = 'debug'
+print('proof profile:', profile)
 binary = Path(os.environ['PP_BINARY']).resolve()
 keyring_output = open(root / 'keyring.txt', 'w')
-keyring = subprocess.Popen(['/usr/libexec/oo7-daemon', '--login'], env=os.environ, stdin=subprocess.PIPE, stdout=keyring_output, stderr=subprocess.STDOUT)
+keyring = subprocess.Popen(['/usr/libexec/oo7-daemon', '--login'], env=env, stdin=subprocess.PIPE, stdout=keyring_output, stderr=subprocess.STDOUT)
 keyring.stdin.write(b'proof-only-keyring\n')
 keyring.stdin.close()
 time.sleep(1.5)
 assert keyring.poll() is None, 'private keyring failed to start'
 output = open(root / 'driver.txt', 'w')
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1', 0))
-        return sock.getsockname()[1]
-port, native_port = free_port(), free_port()
-while native_port == port: native_port = free_port()
-server = subprocess.Popen(['tauri-driver', '--port', str(port), '--native-port', str(native_port)], env=os.environ, stdout=output, stderr=subprocess.STDOUT)
+port, native_port = webdriver_ports()
+server = subprocess.Popen(['tauri-driver', '--port', str(port), '--native-port', str(native_port)], env=env, stdout=output, stderr=subprocess.STDOUT)
 try:
     for _ in range(100):
         try:

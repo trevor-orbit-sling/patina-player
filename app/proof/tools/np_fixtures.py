@@ -12,7 +12,8 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[3]
 BACKUP = ROOT / "target/np-fixtures"
-MUSIC = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "patina-player-dev/music"
+MUSIC = Path(os.environ.get("PP_DEV_MUSIC_DIR",
+    Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "patina-player-dev/music"))
 SUITE = MUSIC / "real-audio/The Sine Suite"
 
 
