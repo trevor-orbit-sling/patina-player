@@ -33,6 +33,7 @@ pp-library = { path = "../../crates/pp-library" }
 pp-subsonic = { path = "../../crates/pp-subsonic" }
 rusqlite = { version = "0.41", features = ["bundled", "functions"] }
 sha2 = "0.10"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 tempfile = "3"
 time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["macros", "sync", "time"] }
