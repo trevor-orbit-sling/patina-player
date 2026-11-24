@@ -84,6 +84,38 @@ pub(super) fn seed(v: &Value) -> Option<Color> {
     }))
 }
 
+fn bundled_font(name: &str) -> Option<&'static str> {
+    let normalized: String = name
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    Some(match normalized.as_str() {
+        "inter" => "inter",
+        "robotoflex" | "roboto" | "sans" | "sansserif" => "roboto-flex",
+        "opensans" => "open-sans",
+        "lato" => "lato",
+        "montserrat" => "montserrat",
+        "poppins" => "poppins",
+        "sourcesans" | "sourcesans3" => "source-sans-3",
+        "notosans" => "noto-sans",
+        "ibmplexsans" => "ibm-plex-sans",
+        "manrope" => "manrope",
+        "dmsans" => "dm-sans",
+        "worksans" => "work-sans",
+        "nunito" => "nunito",
+        "figtree" => "figtree",
+        "outfit" => "outfit",
+        "plusjakartasans" => "plus-jakarta-sans",
+        "lexend" => "lexend",
+        "lora" | "serif" => "lora",
+        "merriweather" => "merriweather",
+        "jetbrainsmono" | "monospace" | "mono" => "jetbrains-mono",
+        "system" | "default" | "systemdefault" => "system",
+        _ => return None,
+    })
+}
+
 pub(super) fn theme(n: &Node, r: &mut Report) -> Result<Theme> {
     if !n.v.is_null() && !n.v.is_object() {
         return Err(Error::invalid("expected appearance settings object"));
@@ -183,12 +215,28 @@ pub(super) fn theme(n: &Node, r: &mut Report) -> Result<Theme> {
     if typography.v == "Custom" {
         t.font = family.text(r, "local font family");
         if t.font.is_some() {
-            r.mark(&typography, Outcome::Converted, "custom system font family");
+            if let Some(font) = t.font.as_deref().and_then(bundled_font) {
+                t.font = Some(font.into());
+                r.mark(
+                    &typography,
+                    Outcome::Converted,
+                    "custom font matched to a bundled family",
+                );
+                r.mark(
+                    &family,
+                    Outcome::Converted,
+                    "matched the closest bundled local font",
+                );
+            } else {
+                r.mark(&typography, Outcome::Converted, "custom system font family");
+            }
         }
     } else if typography.v.is_string() {
-        t.font = typography.approx(r, "Android font preset uses desktop system font", |_| {
-            Some("system".into())
-        });
+        t.font = typography.approx(
+            r,
+            "Android font preset mapped to the closest bundled font",
+            |v| Some(bundled_font(v.as_str()?).unwrap_or("system").into()),
+        );
         if family.v.is_string() {
             r.mark(&family, Outcome::Skipped, "inactive custom font");
         }
@@ -216,4 +264,17 @@ pub(super) fn theme(n: &Node, r: &mut Report) -> Result<Theme> {
         );
     }
     Ok(t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bundled_font;
+
+    #[test]
+    fn maps_typography_names_to_bundled_families() {
+        assert_eq!(bundled_font("Roboto"), Some("roboto-flex"));
+        assert_eq!(bundled_font("Source Sans 3"), Some("source-sans-3"));
+        assert_eq!(bundled_font("Monospace"), Some("jetbrains-mono"));
+        assert_eq!(bundled_font("Some Local Family"), None);
+    }
 }

@@ -37,6 +37,7 @@ export interface DesktopApi {
 }
 
 export interface PlaybackPosition {
+  seekRevision: number;
   queueId: Id | null;
   positionSecs: number;
 }
@@ -152,6 +153,17 @@ export interface PlayerState {
   repeat: RepeatMode;
   /** Changes whenever the queue's contents or order change, so the UI knows to re-read it. */
   queueRevision: number;
+  revision: number;
+  seekRevision: number;
+  stream: AudioStreamInfo | null;
+  seekPending: boolean;
+}
+
+export interface AudioStreamInfo {
+  codec: string;
+  sampleRate: number;
+  bitDepth: number | null;
+  bitrateKbps: number | null;
 }
 
 export interface SearchResults {
@@ -242,7 +254,7 @@ export interface PlayerApi {
   pause(): Promise<void>;
   next(): Promise<void>;
   previous(): Promise<void>;
-  seek(positionSecs: number): Promise<void>;
+  seek(positionSecs: number, queueId: Id): Promise<PlayerState>;
   setVolume(volume: number): Promise<void>;
   setMuted(muted: boolean): Promise<void>;
   setShuffle(shuffle: boolean): Promise<void>;
@@ -271,17 +283,31 @@ export interface PlayerApi {
   moveQueueItem(queueId: Id, beforeQueueId: Id | null): Promise<void>;
   /** Removing the playing row moves on to the next one. */
   removeQueueItem(queueId: Id): Promise<void>;
-  /**
-   * The shape drawn in the seek bar. Until pp-audio analyses real audio (v0.2) every answer has
-   * `placeholder: true`: a stand-in that is stable per track and not a picture of the sound.
-   */
-  waveform(trackId: Id): Promise<Waveform>;
+  /** Current stream's waveform when its audio has been analysed. */
+  waveform(queueId: Id): Promise<Waveform | null>;
+  subscribeWaveform(listener: (update: WaveformUpdate) => void): () => void;
+  lyrics(queueId: Id): Promise<TrackLyrics | null>;
+  adjustLyrics(queueId: Id, deltaMs: number): Promise<number>;
+  applyQuality(queueId: Id): Promise<PlayerState>;
+  qualityFormats(queueId: Id): Promise<NonNullable<Transcode['format']>[] | null>;
+}
+
+export interface TrackLyrics {
+  lines: { start?: number; value: string }[];
+  synced: boolean;
+  offsetMs: number;
+  adjustmentMs: number;
+  source: 'structured' | 'legacy' | 'embedded';
+}
+
+export interface WaveformUpdate {
+  queueId: Id;
+  waveform: Waveform | null;
 }
 
 export interface Waveform {
   /** Peak per slice, 0 to 1, evenly spaced over the track. The UI resamples to its own width. */
   peaks: number[];
-  placeholder: boolean;
 }
 
 /* ---------- Server connection (roadmap 1.1) ---------- */

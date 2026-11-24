@@ -5,8 +5,7 @@
 //! Subscribe with [Player::events] before playback. Position and scrobble
 //! events follow rendered PCM, including when several tracks share a callback.
 //! [StreamCache] opens, reads and prefetches HTTP sources on background
-//! decoder workers during playback. [Player::seek] opens a replacement decoder
-//! synchronously on the caller's worker. A seek may fade out before replacing
+//! decoder workers during playback and seeking. A seek may fade out before replacing
 //! buffered audio. A device buffer already submitted to cpal can still play out.
 //!
 //! Use [Player::set_device_profile] with [OutputDevice::id] (or
@@ -31,6 +30,7 @@ mod decoder;
 mod dsp;
 mod events;
 mod gain;
+mod lyrics;
 mod output;
 mod player;
 mod profile;
@@ -38,20 +38,23 @@ mod queue;
 mod resample;
 mod route;
 mod source;
+mod stream_info;
 mod track;
 mod transition;
 mod waveform;
 
 pub use cache::{StreamCache, StreamRequest, StreamSource, Url, header};
-pub use decoder::{Decoder, SymphoniaDecoder};
+pub use decoder::{Decoder, SymphoniaDecoder, embedded_lyrics};
 pub use dsp::{DspError, DspSettings, EqBand, FilterKind, MAX_EQ_BANDS};
 pub use events::{PlayerEvent, PlayerState, ScrobbleSettings};
 pub use gain::{ReplayGain, ReplayGainMode, ReplayGainSettings};
+pub use lyrics::EmbeddedLyrics;
 pub use output::{DeviceId, DeviceOutput, DeviceSelection, OutputDevice};
 pub use player::{Output, Player, Position};
 pub use profile::DeviceProfile;
 pub use queue::{QueueItem, QueueSnapshot, Repeat, Shuffle, TrackId};
 pub use source::{LocalFile, Source, SourceReader};
+pub use stream_info::StreamInfo;
 pub use transition::{CrossfadeCurve, CrossfadeSettings, TransportFades};
 pub use waveform::{Waveform, WaveformBucket, WaveformCache};
 

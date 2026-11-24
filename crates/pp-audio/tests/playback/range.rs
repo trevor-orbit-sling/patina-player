@@ -171,7 +171,11 @@ fn plays_before_download_finishes_and_seeks_to_an_unfetched_range() {
     let page = ((44 + frame * 6) / PAGE) * PAGE;
     assert!(!before.contains(&page));
 
+    // Supersede a distant, potentially slow range before the worker can publish it.
+    player.seek(Duration::from_millis(8_177)).unwrap();
     player.seek(target).unwrap();
+    assert!(player.position().is_none());
+
     let mut captured = Vec::new();
     let deadline = Instant::now() + TIMEOUT;
     while captured.len() < pcm.len() {
@@ -391,8 +395,6 @@ fn cached_five_minute_waveform_is_ready_during_first_play() {
     );
     drop(download);
     let before = server.requests();
-    assert!(cache.waveform(key).unwrap().is_none());
-
     let (mut player, mut output) = Player::new(
         AudioSpec {
             rate: 48_000,

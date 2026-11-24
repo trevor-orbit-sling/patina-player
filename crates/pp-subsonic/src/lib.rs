@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 mod credentials;
 mod models;
+mod redaction;
+pub use redaction::redact_text;
 mod tls;
 pub use credentials::*;
 use md5::{Digest, Md5};
@@ -10,7 +12,10 @@ pub use models::*;
 use reqwest::{StatusCode, header::CONTENT_TYPE};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::{error::Error as _, time::Duration};
+use std::{
+    error::Error as _,
+    time::{Duration, Instant},
+};
 use url::Url;
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -254,22 +259,57 @@ impl Client {
         drop(q);
         url
     }
-    async fn response(&self, method: &str, params: &[(&str, &str)]) -> Result<reqwest::Response> {
-        let res = self
-            .http
-            .get(self.url(method, params))
-            .send()
-            .await
-            .map_err(transport)?;
-        match res.status() {
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-                Err(Error::Auth(res.status().as_u16()))
+    async fn response(
+        &self,
+        method: &str,
+        params: &[(&str, &str)],
+    ) -> Result<(reqwest::header::HeaderMap, Vec<u8>)> {
+        let started = Instant::now();
+        let res = match self.http.get(self.url(method, params)).send().await {
+            Ok(res) => res,
+            Err(error) => {
+                tracing::warn!(
+                    http_method = "GET",
+                    endpoint = method,
+                    status = tracing::field::Empty,
+                    duration_ms = started.elapsed().as_millis(),
+                    bytes = 0,
+                    "Subsonic HTTP request failed"
+                );
+                return Err(transport(error));
             }
+        };
+        let status = res.status();
+        let headers = res.headers().clone();
+        let body = match res.bytes().await {
+            Ok(body) => body,
+            Err(error) => {
+                tracing::warn!(
+                    http_method = "GET",
+                    endpoint = method,
+                    status = status.as_u16(),
+                    duration_ms = started.elapsed().as_millis(),
+                    bytes = 0,
+                    "Subsonic HTTP body failed"
+                );
+                return Err(transport(error));
+            }
+        };
+        tracing::info!(
+            http_method = "GET",
+            endpoint = method,
+            status = status.as_u16(),
+            duration_ms = started.elapsed().as_millis(),
+            bytes = body.len(),
+            "Subsonic HTTP request"
+        );
+        match status {
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Error::Auth(status.as_u16())),
             status if !status.is_success() => Err(Error::Server {
                 code: status.as_u16(),
                 message: "HTTP request failed".into(),
             }),
-            _ => Ok(res),
+            _ => Ok((headers, body.to_vec())),
         }
     }
     fn envelope(&self, data: &[u8]) -> Result<Value> {
@@ -310,12 +350,7 @@ impl Client {
         }
     }
     async fn body(&self, method: &str, params: &[(&str, &str)]) -> Result<Value> {
-        let data = self
-            .response(method, params)
-            .await?
-            .bytes()
-            .await
-            .map_err(transport)?;
+        let (_, data) = self.response(method, params).await?;
         self.envelope(&data)
     }
     async fn field<T: DeserializeOwned>(
@@ -433,15 +468,13 @@ impl Client {
         .await
     }
     pub async fn get_cover_art(&self, id: &str, size: u32) -> Result<Vec<u8>> {
-        let res = self
+        let (headers, data) = self
             .response("getCoverArt", &[("id", id), ("size", &size.to_string())])
             .await?;
-        let json = res
-            .headers()
+        let json = headers
             .get(CONTENT_TYPE)
             .and_then(|s| s.to_str().ok())
             .is_some_and(|s| s.contains("json"));
-        let data = res.bytes().await.map_err(transport)?;
         if json || data.first() == Some(&b'{') {
             self.envelope(&data)?;
             return Err(Error::Protocol("expected cover art"));
@@ -464,6 +497,42 @@ impl Client {
         }
         MediaUrl(self.url("stream", &params))
     }
+    /// Check a format through the optional OpenSubsonic transcoding extension.
+    pub async fn supports_transcode(&self, id: &str, format: &str) -> Result<bool> {
+        let container = if format == "opus" { "ogg" } else { format };
+        let profile = serde_json::json!({
+            "name": "Patina Player",
+            "platform": "Linux",
+            "maxAudioBitrate": 192000,
+            "maxTranscodingAudioBitrate": 192000,
+            "directPlayProfiles": [],
+            "transcodingProfiles": [{
+                "container": container, "audioCodec": format,
+                "protocol": "http", "maxAudioChannels": 2
+            }]
+        });
+        let result = self
+            .http
+            .post(self.url(
+                "getTranscodeDecision",
+                &[("mediaId", id), ("mediaType", "song")],
+            ))
+            .timeout(Duration::from_secs(4))
+            .header(CONTENT_TYPE, "application/json")
+            .body(profile.to_string())
+            .send()
+            .await
+            .map_err(transport)?;
+        if !result.status().is_success() {
+            return Err(Error::Protocol("transcoding discovery failed"));
+        }
+        let data = result.bytes().await.map_err(transport)?;
+        let response = self.envelope(&data)?;
+        let decision = &response["transcodeDecision"];
+        Ok(decision["canTranscode"].as_bool() == Some(true)
+            && decision["transcodeStream"]["codec"].as_str() == Some(format))
+    }
+
     pub fn download_url(&self, id: &str) -> MediaUrl {
         MediaUrl(self.url("download", &[("id", id)]))
     }
@@ -476,6 +545,16 @@ impl Client {
         )
         .await
     }
+    pub async fn get_lyrics(&self, artist: &str, title: &str) -> Result<Option<String>> {
+        let response = self
+            .body("getLyrics", &[("artist", artist), ("title", title)])
+            .await?;
+        Ok(response["lyrics"]["value"]
+            .as_str()
+            .filter(|text| !text.trim().is_empty())
+            .map(str::to_owned))
+    }
+
     pub async fn get_play_queue(&self) -> Result<PlayQueue> {
         let mut response = self.body("getPlayQueue", &[]).await?;
         match response.get_mut("playQueue") {

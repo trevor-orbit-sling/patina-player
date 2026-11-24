@@ -83,11 +83,11 @@ function createPlayer(): PlayerApi {
   let queue: QueueItem[] = rows(START_QUEUE);
   let state: PlayerState = {
     status: queue.length ? 'paused' : 'stopped', current: queue[0] ?? null, index: queue.length ? 0 : -1,
-    positionSecs: 0, volume: 0.7, muted: false, shuffle: false, repeat: 'all', queueRevision: 0,
+    positionSecs: 0, volume: 0.7, muted: false, shuffle: false, repeat: 'all', queueRevision: 0, revision: 0, seekRevision: 0, stream: null, seekPending: false,
   };
   const listeners = new Set<(state: PlayerState) => void>();
   const set = (patch: Partial<PlayerState>) => {
-    state = { ...state, ...patch };
+    state = { ...state, ...patch, revision: state.revision + 1 };
     for (const listener of listeners) listener(state);
   };
   const goTo = (index: number, status: PlayerState['status'] = state.status === 'stopped' ? 'playing' : state.status) => {
@@ -131,8 +131,14 @@ function createPlayer(): PlayerApi {
     pause: async () => { if (state.current) set({ status: 'paused' }); },
     next: async () => goTo(state.index + 1),
     previous: async () => (state.positionSecs > 3 ? set({ positionSecs: 0 }) : goTo(state.index - 1)),
-    seek: async (positionSecs) => {
-      if (state.current) set({ positionSecs: Math.min(Math.max(0, positionSecs), state.current.track.durationSecs) });
+    seek: async (positionSecs, queueId) => {
+      if (state.current?.queueId === queueId) {
+        set({
+          positionSecs: Math.min(Math.max(0, positionSecs), state.current.track.durationSecs),
+          seekRevision: state.seekRevision + 1,
+        });
+      }
+      return state;
     },
     setVolume: async (volume) => set({ volume: Math.min(1, Math.max(0, volume)), muted: false }),
     setMuted: async (muted) => set({ muted }),
@@ -192,11 +198,17 @@ function createPlayer(): PlayerApi {
       state = { ...state, queueRevision: state.queueRevision + 1 };
       goTo(Math.min(at, queue.length - 1), queue.length ? state.status : 'stopped');
     },
-    async waveform(trackId) {
+    subscribeWaveform: () => () => {},
+    lyrics: async () => null,
+    adjustLyrics: async () => 0,
+    applyQuality: async () => state,
+    qualityFormats: async () => null,
+    async waveform(queueId) {
+      const trackId = queue.find((row) => row.queueId === queueId)?.track.id ?? queueId;
       let wave = waveforms.get(trackId);
       if (!wave) {
         if (waveforms.size > 64) waveforms.clear();
-        waveforms.set(trackId, (wave = { peaks: placeholderPeaks(trackId), placeholder: true }));
+        waveforms.set(trackId, (wave = { peaks: placeholderPeaks(trackId) }));
       }
       return wave;
     },
@@ -213,7 +225,7 @@ export function createMockApi(): Api {
     restoreQueue: true, closeToBackground: false, audioCacheMb: 1024, gainMode: 'off', gainPreampDb: 0, gainFallbackDb: 0,
     gainPreventClipping: true, transcode: {},
   };
-  let notifications = true;
+  let notifications = false;
   let usage = { coverFiles: 412, coverBytes: 38_400_000, audioBytes: 512_000_000, audioLimitBytes: 1024 * 1024 * 1024 };
   const prefsApi: PrefsApi = {
     get: async () => prefs,

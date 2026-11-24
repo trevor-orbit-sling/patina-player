@@ -73,7 +73,6 @@ export interface TauriApi extends Api {
     removeQueueItem(queueId: Id): Promise<void>;
     playList(request: PageRequest<TrackSort>, startIndex: number): Promise<void>;
     shuffleAll(): Promise<void>;
-    waveform(trackId: Id): Promise<{ peaks: number[]; placeholder: boolean }>;
     outputDevices(): Promise<{ id: Id | null; name: string }[]>;
     setOutputDevice(deviceId: Id | null): Promise<void>;
     subscribePosition(listener: (position: PlaybackPosition) => void): () => void;
@@ -199,7 +198,7 @@ export function createTauriApi(): TauriApi {
       pause: () => invoke('player_pause'),
       next: () => invoke('player_next'),
       previous: () => invoke('player_previous'),
-      seek: (positionSecs) => invoke('player_seek', { positionSecs }),
+      seek: (positionSecs, queueId) => invoke('player_seek', { positionSecs, queueId }),
       setVolume: (volume) => invoke('player_set_volume', { volume }),
       setMuted: (muted) => invoke('player_set_muted', { muted }),
       setShuffle: (shuffle) => invoke('player_set_shuffle', { shuffle }),
@@ -215,7 +214,12 @@ export function createTauriApi(): TauriApi {
       albumTrackIds: (albumId) => invoke('player_album_track_ids', { albumId }),
       playList: (request: PageRequest<TrackSort>, startIndex: number) => invoke('player_play_list', { request, startIndex }),
       shuffleAll: () => invoke('player_shuffle_all'),
-      waveform: (trackId) => invoke('player_waveform', { trackId }),
+      waveform: (queueId) => invoke('player_waveform', { queueId }),
+      subscribeWaveform: (listener) => subscribe('player:waveform', listener),
+      lyrics: (queueId) => invoke('player_lyrics', { queueId }),
+      adjustLyrics: (queueId, deltaMs) => invoke('player_adjust_lyrics', { queueId, deltaMs }),
+      applyQuality: (queueId) => invoke('player_apply_quality', { queueId }),
+      qualityFormats: (queueId) => invoke('player_quality_formats', { queueId }),
       outputDevices: () => invoke('player_output_devices'),
       setOutputDevice: (deviceId) => invoke('player_set_output_device', { deviceId }),
     },

@@ -9,6 +9,8 @@
   import { trackActions } from './actions';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
+  import Lyrics from './Lyrics.svelte';
+  import QualityControl from './QualityControl.svelte';
   import { menu } from './menu.svelte';
   import QueueList from './QueueList.svelte';
   import Wave from './Wave.svelte';
@@ -20,6 +22,7 @@
    * Opened with the pointer it rises in 220 ms; from the keyboard it is simply there.
    */
   const ps = $derived(player.state);
+  const queueId = $derived(player.current?.queueId);
   const item = $derived(player.current);
   const track = $derived(item?.track ?? null);
   const queue = $derived(player.queue);
@@ -27,6 +30,13 @@
   const volume = $derived(Math.round((ps?.muted ? 0 : (ps?.volume ?? 0)) * 100));
   const nextRepeat: Record<RepeatMode, RepeatMode> = { off: 'all', all: 'one', one: 'off' };
   const repeatLabel: Record<RepeatMode, string> = { off: 'Repeat: off', all: 'Repeat: whole queue', one: 'Repeat: this track' };
+
+  let lyricsOpen = $state(false);
+  let lyricsButton = $state<HTMLButtonElement>();
+  function openLyrics() {
+    lyricsOpen = true;
+    void tick().then(() => lyricsButton?.focus({ preventScroll: true }));
+  }
 
   let back = $state<HTMLButtonElement>();
   let queueButton = $state<HTMLButtonElement>();
@@ -52,7 +62,8 @@
     queueWasOpen = open;
   });
   function volumeWheel(event: WheelEvent) {
-    if (!ps || !event.deltaY) return;
+    if (!ps || !event.deltaY || !(event.target instanceof Element)
+      || !event.target.closest('.pp-slider, [aria-label="Mute"], [aria-label="Unmute"]')) return;
     event.preventDefault();
     void api.player.setVolume(Math.min(1, Math.max(0, (ps.muted ? 0 : ps.volume) + (event.deltaY < 0 ? 0.05 : -0.05))));
   }
@@ -77,17 +88,25 @@
   </header>
   {#if track && ps}
     <div class="pp-np__body" inert={shell.nowPlayingQueue}>
-      <div class="pp-np__art"><Cover coverId={track.coverId} label="Cover of {track.album}" /></div>
+      <div class="pp-np__art">
+        {#if lyricsOpen && queueId}
+          <Lyrics {queueId} />
+        {:else}
+          <button class="pp-btn pp-btn--quiet" aria-label="Show lyrics for {track.title}" onclick={openLyrics}>
+            <Cover coverId={track.coverId} label="Cover of {track.album}" />
+          </button>
+        {/if}
+      </div>
       <div class="pp-np__side">
         <div>
           <h1 class="pp-np__title pp-selectable" title={track.title}>{track.title}</h1>
           <p class="pp-np__album pp-selectable" title={track.album}>{track.album}</p>
           <p class="pp-np__artist pp-selectable" title={track.artist}>{track.artist}</p>
-          {#if track.quality}<p class="pp-np__quality"><Icon name="audio-lines" /><span>{track.quality}</span></p>{/if}
+          <div class="pp-np__quality"><QualityControl /></div>
         </div>
         <div>
-          <Wave class="pp-wave--xl" trackId={track.id} positionSecs={ps.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
-          <div class="pp-np__times"><span class="pp-time">{clock(ps.positionSecs)}</span><span class="pp-time pp-time--end">{clock(track.durationSecs)}</span></div>
+          <Wave class="pp-wave--xl" trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
+          <div class="pp-np__times"><span class="pp-time">{clock(player.positionSecs)}</span><span class="pp-time pp-time--end">{clock(track.durationSecs)}</span></div>
         </div>
         <div class="pp-np__controls">
           <button class="pp-icon-btn pp-icon-btn--l" aria-label="Shuffle" title="Shuffle" aria-pressed={ps.shuffle} onclick={() => api.player.setShuffle(!ps.shuffle)}><Icon name="shuffle" size="l" /></button>
@@ -102,7 +121,8 @@
         <div class="pp-np__tools" onwheel={volumeWheel}>
           <button class="pp-icon-btn" aria-label="Favourite" title={track.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={track.favourite}
             onclick={() => api.player.setFavourite(track.id, !track.favourite)}><Icon name="heart" solid={track.favourite} /></button>
-          <button class="pp-icon-btn is-disabled" aria-label="Lyrics" aria-disabled="true" title="Lyrics arrive in a later version (roadmap 2.6)"><Icon name="mic-vocal" /></button>
+          <button class="pp-icon-btn" bind:this={lyricsButton} aria-label="Lyrics" aria-pressed={lyricsOpen}
+            title={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'} onclick={() => lyricsOpen = !lyricsOpen}><Icon name="mic-vocal" /></button>
           <button class="pp-icon-btn" aria-label={ps.muted ? 'Unmute' : 'Mute'} title={ps.muted ? 'Unmute' : 'Mute'} aria-pressed={ps.muted} onclick={() => api.player.setMuted(!ps.muted)}>
             <Icon name={ps.muted || ps.volume === 0 ? 'volume-x' : 'volume-2'} />
           </button>

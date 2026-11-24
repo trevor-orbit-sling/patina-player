@@ -1,0 +1,22 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] before: nothing is mounted under /tmp/pp-headless-yhMdfM
+[headless] created proof sink pp_proof_yhMdfM (module 536870916); host default: alsa_output.pci-0000_0e_00.6.analog-stereo
+Proof profile: /tmp/pp-np-proof-xlei2ysy
+2026-11-24T11:55:39.587195Z  WARN oo7_daemon::capability: No process capabilities; relying on RLIMIT_MEMLOCK to lock memory
+2026-11-24T11:55:39.588134Z  WARN oo7_daemon::capability: Failed to lock memory pages (secrets may be swapped to disk): Cannot allocate memory (os error 12)
+2026-11-24T11:55:39.588546Z  INFO oo7_daemon: Starting oo7-daemon
+2026-11-24T11:55:39.588570Z  INFO oo7_daemon::service: Starting PAM listener
+2026-11-24T11:55:39.588687Z  INFO oo7_daemon::pam_listener: PAM listener started on /tmp/pp-headless-yhMdfM/oo7-pam.sock
+2026-11-24T11:55:39.608959Z  INFO oo7_daemon::service: Unlocked keyring 'login' from "/tmp/pp-np-proof-xlei2ysy/data/keyrings/v1/login.keyring"
+2026-11-24T11:55:39.609062Z  INFO oo7_daemon::service: Discovered 1 keyring(s), 0 pending migration(s)
+2026-11-24T11:55:39.609075Z  INFO oo7_daemon::service: Setting up collection 'login' (alias: default).
+2026-11-24T11:55:40.998349Z  INFO oo7_daemon::service: Client :1.12 (patina-player[3048293]) connected, session: /org/freedesktop/secrets/session/s0
+2026-11-24T11:55:41.057186Z  INFO oo7_daemon::service: Client :1.12 (patina-player[3048293]) disconnected. Session: /org/freedesktop/secrets/session/s0 marked for cleanup.
+Slider while held: 0:04 of 0:06; events while held: [[1289, 0.213333333, None, 'playing'], [1319, 1.4949097325912857, None, 'playing'], [1332, 4.4920591828424055, None, 'playing'], [1365, 4.513375, None, 'playing'], [1568, 4.705375, None, 'playing']]; all events: [[1289, 0.213333333, None, 'playing'], [1319, 1.4949097325912857, None, 'playing'], [1332, 4.4920591828424055, None, 'playing'], [1365, 4.513375, None, 'playing'], [1568, 4.705375, None, 'playing'], [1839, 4.918708333, None, 'playing'], [1973, 5.110708333, None, 'playing'], [2178, 5.324041666, None, 'playing'], [2307, 1.7946246776163974, None, 'playing'], [2347, 1.8159375, None, 'playing'], [2547, 2.0079375, None, 'playing'], [2667, 0, None, 'playing'], [2686, 5, None, 'playing'], [2710, 5.021333333, None, 'playing'], [2737, 0.021333333000000287, None, 'playing'], [2753, 0.042645833, None, 'playing'], [2956, 0.234645833, None, 'playing'], [3156, 0.447979166, None, 'playing']]
+REPRO drag sent two transport jumps before release
+2026-11-24T11:55:45.659990Z  INFO oo7_daemon: Received SIGTERM, shutting down
+[headless] unloaded proof sink pp_proof_yhMdfM (module 536870916)
+[headless] host default after proof: alsa_output.pci-0000_0e_00.6.analog-stereo
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] after: nothing is mounted under /tmp/pp-headless-yhMdfM
+[headless] runtime dir left in place: /tmp/pp-headless-yhMdfM

@@ -279,6 +279,7 @@ struct SyncSlot {
     status: SyncStatus,
     generation: u64,
     cancel: CancellationToken,
+    last: Option<serde_json::Value>,
 }
 
 pub struct Accounts {
@@ -356,7 +357,12 @@ impl Accounts {
             db,
             profiles: RwLock::new(profiles),
             client: Mutex::new(None),
-            sync: RwLock::default(),
+            sync: RwLock::new(SyncSlot {
+                last: std::fs::read(dir.join("last-sync.json"))
+                    .ok()
+                    .and_then(|data| serde_json::from_slice(&data).ok()),
+                ..SyncSlot::default()
+            }),
             sync_gate: Mutex::new(()),
             operations: Mutex::new(()),
             credentials,
@@ -388,6 +394,17 @@ impl Accounts {
             .iter()
             .find(|profile| profile.active)
             .map(|profile| profile.server.id.clone())
+    }
+
+    pub fn supports(&self, id: &str, extension: &str) -> bool {
+        self.profile(id).is_some_and(|profile| {
+            profile
+                .server
+                .info
+                .extensions
+                .iter()
+                .any(|item| item.name == extension && !item.versions.is_empty())
+        })
     }
 
     pub async fn client(&self) -> Result<(String, Client), Failure> {
@@ -678,6 +695,29 @@ fn reset_sync(app: &AppHandle, state: &Accounts) {
     let _ = app.emit("library:sync", SyncStatus::Idle);
 }
 
+fn log_error_chain(error: &(dyn std::error::Error + 'static)) {
+    let mut current = Some(error);
+    let mut depth = 0;
+    while let Some(cause) = current {
+        let message = if matches!(
+            cause.downcast_ref::<pp_library::Error>(),
+            Some(pp_library::Error::Protocol(
+                pp_subsonic::Error::Server { .. }
+            ))
+        ) || matches!(
+            cause.downcast_ref::<pp_subsonic::Error>(),
+            Some(pp_subsonic::Error::Server { .. })
+        ) {
+            "Subsonic server error (server text omitted)".to_owned()
+        } else {
+            pp_subsonic::redact_text(&cause.to_string())
+        };
+        tracing::error!(depth, message, "sync error cause");
+        current = cause.source();
+        depth += 1;
+    }
+}
+
 pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
     let state = app.state::<Accounts>();
     let id = state.id().ok_or_else(signed_out)?;
@@ -696,6 +736,8 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
     };
     let app = app.clone();
     async_runtime::spawn(async move {
+        let started = std::time::Instant::now();
+        tracing::info!("library sync started");
         let state = app.state::<Accounts>();
         let _gate = state.sync_gate.lock().await;
         if cancel.is_cancelled() {
@@ -718,7 +760,11 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
                         },
                     );
                 })
-                .await?;
+                .await
+                .map_err(|error| {
+                    log_error_chain(&error);
+                    Failure::from(error)
+                })?;
             if let Some(current) = state
                 .profiles
                 .write()
@@ -734,6 +780,40 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
             })
         }
         .await;
+        match &result {
+            Ok(SyncStatus::Complete { progress, .. }) => tracing::info!(
+                albums = progress.albums_fetched,
+                tracks = progress.tracks_fetched,
+                elapsed_ms = started.elapsed().as_millis(),
+                "library sync complete"
+            ),
+            Err(error) => tracing::error!(
+                code = error.code,
+                elapsed_ms = started.elapsed().as_millis(),
+                "library sync failed"
+            ),
+            _ => {}
+        }
+        {
+            let mut slot = state.sync.write().unwrap();
+            if slot.generation == generation {
+                let progress = match &slot.status {
+                    SyncStatus::Running { progress } => *progress,
+                    _ => SyncProgress::default(),
+                };
+                let (ok, error) = match &result {
+                    Ok(_) => (true, None),
+                    Err(e) => (false, Some(e.code)),
+                };
+                let last = serde_json::json!({"serverId": id, "at": time::OffsetDateTime::now_utc().unix_timestamp(), "ok": ok, "error": error, "albums": progress.albums_fetched, "tracks": progress.tracks_fetched, "durationMs": started.elapsed().as_millis()});
+                if let Some(dir) = state.db.parent()
+                    && let Ok(data) = serde_json::to_vec(&last)
+                {
+                    let _ = std::fs::write(dir.join("last-sync.json"), data);
+                }
+                slot.last = Some(last);
+            }
+        }
         publish(
             &app,
             &state,
@@ -856,6 +936,16 @@ pub async fn library_sync(app: AppHandle) -> Result<(), Failure> {
     let state = app.state::<Accounts>();
     let _ops = state.operations.lock().await;
     start_sync(&app)
+}
+
+pub fn diagnostics_last_sync(state: &Accounts) -> Option<serde_json::Value> {
+    let id = state.id()?;
+    let mut last = state.sync.read().unwrap().last.clone()?;
+    if last["serverId"].as_str() != Some(&id) {
+        return None;
+    }
+    last.as_object_mut()?.remove("serverId");
+    Some(last)
 }
 
 #[tauri::command]

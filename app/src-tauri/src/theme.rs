@@ -132,7 +132,29 @@ pub enum NowPlayingSource {
 pub enum FontChoice {
     #[default]
     System,
+    Inter,
+    RobotoFlex,
+    OpenSans,
+    Lato,
+    Montserrat,
+    Poppins,
+    #[serde(rename = "source-sans-3")]
+    SourceSans3,
     Noto,
+    #[serde(rename = "noto-sans")]
+    NotoSans,
+    IbmPlexSans,
+    Manrope,
+    DmSans,
+    WorkSans,
+    Nunito,
+    Figtree,
+    Outfit,
+    PlusJakartaSans,
+    Lexend,
+    Lora,
+    Merriweather,
+    JetbrainsMono,
     Mono,
 }
 
@@ -885,6 +907,7 @@ mod tests {
                 inner.settings.mode = ThemeMode::Black;
                 inner.settings.palette = Palette::FruitSalad;
                 inner.settings.seed = "#C24A6A".into();
+                inner.settings.font = FontChoice::Inter;
                 inner.settings = inner.settings.clone().sanitised();
                 inner.save()
             })
@@ -894,6 +917,7 @@ mod tests {
         assert_eq!(settings.mode, ThemeMode::Black);
         assert_eq!(settings.palette, Palette::FruitSalad);
         assert_eq!(settings.seed, "#c24a6a");
+        assert_eq!(settings.font, FontChoice::Inter);
 
         fs::write(
             dir.join(SETTINGS_FILE),

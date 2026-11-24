@@ -9,6 +9,7 @@
      that shows it is desktop integration's job. It fills whatever window it is given, down to
      about 320 by 96, and the whole surface drags the window. */
   const ps = $derived(player.state);
+  const queueId = $derived(player.current?.queueId);
   const track = $derived(player.current?.track ?? null);
 </script>
 
@@ -22,14 +23,14 @@
         <span class="pp-now__title" title={track.title}>{track.title}</span>
         <span class="pp-now__sub" title="{track.artist} · {track.album}">{track.artist} · {track.album}</span>
       </div>
-      <Wave trackId={track.id} positionSecs={ps.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
+      <Wave trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
       <div class="pp-miniplayer__controls">
         <button class="pp-icon-btn" aria-label="Previous" title="Previous" onclick={player.previous}><Icon name="skip-back" solid /></button>
         <button class="pp-play" aria-label={player.playing ? 'Pause' : 'Play'} title="{player.playing ? 'Pause' : 'Play'} (Space)" onclick={player.toggle}>
           <Icon name="play" size="l" solid class="pp-icon--play" /><Icon name="pause" size="l" solid class="pp-icon--pause" />
         </button>
         <button class="pp-icon-btn" aria-label="Next" title="Next" onclick={player.next}><Icon name="skip-forward" solid /></button>
-        <span class="pp-time">{clock(ps.positionSecs)} / {clock(track.durationSecs)}</span>
+        <span class="pp-time">{clock(player.positionSecs)} / {clock(track.durationSecs)}</span>
       </div>
     </div>
   {:else}

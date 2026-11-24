@@ -1,0 +1,21 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] before: nothing is mounted under /tmp/pp-headless-Aws36y
+[headless] created proof sink pp_proof_Aws36y (module 536870916); host default: alsa_output.pci-0000_0e_00.6.analog-stereo
+Proof profile: /tmp/pp-np-proof-uIFHKJ
+2026-11-24T12:33:03.826050Z  WARN oo7_daemon::capability: No process capabilities; relying on RLIMIT_MEMLOCK to lock memory
+2026-11-24T12:33:03.826071Z  WARN oo7_daemon::capability: Failed to lock memory pages (secrets may be swapped to disk): Cannot allocate memory (os error 12)
+2026-11-24T12:33:03.826100Z  INFO oo7_daemon: Starting oo7-daemon
+2026-11-24T12:33:03.826114Z  INFO oo7_daemon::service: Starting PAM listener
+2026-11-24T12:33:03.826220Z  INFO oo7_daemon::pam_listener: PAM listener started on /tmp/pp-headless-Aws36y/oo7-pam.sock
+2026-11-24T12:33:03.847599Z  INFO oo7_daemon::service: Unlocked keyring 'login' from "/tmp/pp-np-proof-uIFHKJ/data/keyrings/v1/login.keyring"
+2026-11-24T12:33:03.847684Z  INFO oo7_daemon::service: Discovered 1 keyring(s), 0 pending migration(s)
+2026-11-24T12:33:03.847697Z  INFO oo7_daemon::service: Setting up collection 'login' (alias: default).
+2026-11-24T12:33:04.563331Z  INFO oo7_daemon::service: Client :1.11 (patina-player[3456303]) connected, session: /org/freedesktop/secrets/session/s0
+2026-11-24T12:33:04.605337Z  INFO oo7_daemon::service: Client :1.11 (patina-player[3456303]) disconnected. Session: /org/freedesktop/secrets/session/s0 marked for cleanup.
+PASS original FLAC 24/48, deferred MP3 128 on the existing next row, confirmed Opus 206 at 2.273 s from 2.069 s, per-server choice visible in Settings
+2026-11-24T12:33:26.027125Z  INFO oo7_daemon: Received SIGTERM, shutting down
+[headless] unloaded proof sink pp_proof_Aws36y (module 536870916)
+[headless] host default after proof: alsa_output.pci-0000_0e_00.6.analog-stereo
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] after: nothing is mounted under /tmp/pp-headless-Aws36y
+[headless] runtime dir left in place: /tmp/pp-headless-Aws36y

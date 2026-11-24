@@ -1,14 +1,15 @@
 """Shared pieces for the roadmap 1.1/1.3/1.4/1.6 proof scripts (ui_*.py).
 
-Everything runs the release binary in the private headless compositor (headless.sh). The app's data,
-cache and config all point at one scratch folder under /tmp, so a run never reads or writes the real
+Everything runs the selected binary in the private headless compositor (headless.sh). The app's data,
+cache, config and state all point at one scratch folder under /tmp, so a run never reads or writes the real
 profile, and a "restart" test can reuse the folder. Nothing here deletes anything: scratch folders
 are left in place and their path is printed.
 """
 import contextlib, os, subprocess, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-assert os.environ.get("PP_HEADLESS") == "1", "run this through app/proof/tools/headless.sh"
+from private_profile import profile_environment, require_headless, webdriver_ports
+require_headless()
 import drive
 from drive import BINARY, PROOF, js, resize, settle, wait  # noqa: F401
 
@@ -40,18 +41,14 @@ if (!window.__ppHooked) { window.__ppHooked = 1;
 
 
 def scratch(prefix="pp-ui-proof-"):
-    return Path(tempfile.mkdtemp(prefix=prefix))
+    return Path(tempfile.mkdtemp(prefix=prefix, dir="/tmp"))
 
 
 @contextlib.contextmanager
 def app(profile=None, size=(1280, 800), scenario=None, proof=True, mock=True):
     """The release window with its own profile folder. `scenario` is a mock scenario name."""
     profile = Path(profile or scratch())
-    for name in ("data", "cache", "config", "settings"):
-        (profile / name).mkdir(exist_ok=True)
-    os.environ.update(XDG_DATA_HOME=str(profile / "data"), XDG_CACHE_HOME=str(profile / "cache"), XDG_CONFIG_HOME=str(profile / "config"))
-    # config_dir is always given, so drive.app never takes its own clean-up branch.
-    with launch(profile / "settings", size) as d:
+    with launch(profile_environment(profile), size) as d:
         d.set_script_timeout(90)
         d.profile = profile
         if mock:
@@ -65,28 +62,31 @@ def app(profile=None, size=(1280, 800), scenario=None, proof=True, mock=True):
 
 
 @contextlib.contextmanager
-def launch(config_dir, size):
+def launch(env, size):
     """drive.app, except that it also accepts the first-run card as "the window is up": with the
     real backend and an empty profile there is no transport bar to wait for."""
     import urllib.request
     from selenium import webdriver
     from selenium.webdriver.common.options import ArgOptions
     timing = PROOF / "scratch-timing.log"
-    env = dict(os.environ, PATINA_CONFIG_DIR=str(config_dir), PATINA_LOG_THEME=str(timing))
+    env = dict(env, PATINA_LOG_THEME=str(timing))
+    port, native_port = webdriver_ports()
+    endpoint = f"http://127.0.0.1:{port}"
     out = open(PROOF / "scratch-ui-driver.log", "w")
-    # Several agents run proofs on this machine at once and the default port is shared: PP_DRIVER_PORT gives a run its own.
-    port = int(os.environ.get("PP_DRIVER_PORT", "4444"))
-    server = subprocess.Popen(["tauri-driver", "--port", str(port), "--native-port", str(port + 1)], env=env, stdout=out, stderr=subprocess.STDOUT)
+    server = subprocess.Popen(["tauri-driver", "--port", port, "--native-port", native_port],
+                              env=env, stdout=out, stderr=subprocess.STDOUT)
     try:
         for _ in range(50):
+            if server.poll() is not None:
+                raise RuntimeError(f"Private WebDriver exited. See {out.name}")
             try:
-                urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=0.5); break
+                urllib.request.urlopen(f"{endpoint}/status", timeout=0.5); break
             except Exception:
                 time.sleep(0.1)
         options = ArgOptions()
         options.set_capability("browserName", "wry")
         options.set_capability("tauri:options", {"application": str(BINARY)})
-        driver = webdriver.Remote(command_executor=f"http://127.0.0.1:{port}", options=options)
+        driver = webdriver.Remote(command_executor=endpoint, options=options)
         try:
             wait(driver, "return innerWidth > 0 && !!document.querySelector('.pp-transport, .pp-welcome')", 20)
             if size: resize(driver, *size)

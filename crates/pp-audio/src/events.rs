@@ -21,6 +21,7 @@ pub enum PlayerEvent {
     QueueChanged(QueueSnapshot),
     Buffering(bool),
     Error(String),
+    SeekFailed(String),
     NowPlaying(TrackId),
     Played(TrackId),
     OutputChanged(String),

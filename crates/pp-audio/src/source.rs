@@ -23,6 +23,11 @@ pub trait Source: Send + Sync {
         Err(io::ErrorKind::Unsupported.into())
     }
 
+    /// Give a small, partially cached source a chance to finish in the waveform worker.
+    fn finish_waveform_input(&self) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Default waveform destination and stable media key for this source.
     fn waveform_target(&self) -> Option<(&WaveformCache, &str)> {
         None

@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use reqwest::blocking::{Client, Response};
 use reqwest::header::{
@@ -21,6 +21,7 @@ const PAGE: u64 = 64 * 1024;
 const HEADER_SIZE: u64 = 9;
 const UNKNOWN: u64 = u64::MAX;
 const ATTEMPTS: usize = 3;
+const WAVEFORM_READ_AHEAD: u64 = 4 * PAGE;
 
 /// A caller-resolved stream, including any authentication and transcoding options.
 /// Cache keys must identify an immutable byte representation (server, account, track,
@@ -98,19 +99,23 @@ impl StreamCache {
     fn load(&self, name: &str) -> io::Result<Option<Page>> {
         self.inner.lock().unwrap().load(name)
     }
-
-    fn store(&self, name: String, page: &Page) -> io::Result<()> {
-        self.inner.lock().unwrap().store(name, page)
-    }
 }
 
 struct Disk {
     dir: PathBuf,
-    _lock: File,
+    lock: File,
     limit: u64,
     bytes: u64,
     files: HashMap<String, (SystemTime, u64)>,
     lru: BTreeSet<(SystemTime, String)>,
+}
+
+impl Drop for Disk {
+    fn drop(&mut self) {
+        // Unlock explicitly: a concurrent process launch can temporarily
+        // inherit the file description while its close-on-exec is pending.
+        let _ = self.lock.unlock();
+    }
 }
 
 impl Disk {
@@ -124,7 +129,7 @@ impl Disk {
         lock.try_lock().map_err(io::Error::from)?;
         let mut disk = Self {
             dir: dir.to_owned(),
-            _lock: lock,
+            lock,
             limit,
             bytes: 0,
             files: HashMap::new(),
@@ -175,6 +180,11 @@ impl Disk {
             let (_, size) = self.files.remove(&name).expect("indexed LRU entry");
             self.lru.remove(&(used, name));
             self.bytes -= size;
+            tracing::info!(
+                bytes = size,
+                remaining_bytes = self.bytes,
+                "audio cache eviction"
+            );
         }
         Ok(())
     }
@@ -237,6 +247,32 @@ pub struct StreamSource {
     key: String,
 }
 
+impl StreamSource {
+    fn store(&self, start: u64, page: &Page) -> io::Result<()> {
+        let name = format!("{}-{start}", self.key);
+        let mut disk = self.cache.inner.lock().unwrap();
+        disk.store(name, page)?;
+        let complete = page.total.is_some_and(|len| {
+            let pages = len.div_ceil(PAGE);
+            (1..=32_768).contains(&pages)
+                && disk
+                    .files
+                    .contains_key(&format!("{}-{}", self.key, (pages - 1) * PAGE))
+                && (0..pages - 1).all(|index| {
+                    disk.files
+                        .contains_key(&format!("{}-{}", self.key, index * PAGE))
+                })
+        });
+        drop(disk);
+        if complete {
+            self.cache
+                .waveforms
+                .request(&self.request.cache_key, Arc::new(self.clone()));
+        }
+        Ok(())
+    }
+}
+
 impl Source for StreamSource {
     fn open(&self) -> io::Result<Box<dyn SourceReader>> {
         let mut reader = HttpReader {
@@ -268,6 +304,21 @@ impl Source for StreamSource {
         )?))
     }
 
+    fn finish_waveform_input(&self) -> io::Result<()> {
+        // Small ranged tracks can get a waveform on first play. Let playback
+        // finish larger or sequential responses at its own pace.
+        if self
+            .cache
+            .load(&format!("{}-0", self.key))?
+            .is_some_and(|page| {
+                page.ranged && page.total.is_some_and(|len| len <= WAVEFORM_READ_AHEAD)
+            })
+        {
+            io::copy(&mut self.open()?, &mut io::sink())?;
+        }
+        Ok(())
+    }
+
     fn waveform_target(&self) -> Option<(&WaveformCache, &str)> {
         Some((&self.cache.waveforms, &self.request.cache_key))
     }
@@ -279,8 +330,39 @@ struct Page {
     ranged: bool,
 }
 
-struct Body {
+struct TrackedResponse {
     response: Response,
+    started: Instant,
+    bytes: u64,
+    endpoint: &'static str,
+}
+impl std::ops::Deref for TrackedResponse {
+    type Target = Response;
+    fn deref(&self) -> &Response {
+        &self.response
+    }
+}
+impl Read for TrackedResponse {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.response.read(buf)?;
+        self.bytes += n as u64;
+        Ok(n)
+    }
+}
+impl Drop for TrackedResponse {
+    fn drop(&mut self) {
+        tracing::info!(
+            http_method = "GET",
+            endpoint = self.endpoint,
+            status = self.response.status().as_u16(),
+            duration_ms = self.started.elapsed().as_millis(),
+            bytes = self.bytes,
+            "Subsonic HTTP request"
+        );
+    }
+}
+struct Body {
+    response: TrackedResponse,
     position: u64,
     total: Option<u64>,
     partial_page: Vec<u8>,
@@ -364,7 +446,7 @@ impl HttpReader {
             let Some(page) = self.fetch(start)? else {
                 return Ok(());
             };
-            self.source.cache.store(name, &page)?;
+            self.source.store(start, &page)?;
             page
         };
         self.set_total(page.total)?;
@@ -384,7 +466,13 @@ impl HttpReader {
         Ok(())
     }
 
-    fn request(&self, from: u64, end: u64) -> io::Result<Response> {
+    fn request(&self, from: u64, end: u64) -> io::Result<TrackedResponse> {
+        let started = Instant::now();
+        let endpoint = match self.source.request.url.path().rsplit('/').next() {
+            Some("stream.view") => "stream",
+            Some("download.view") => "download",
+            _ => "media",
+        };
         let mut headers = self.source.request.headers.clone();
         headers.insert(
             RANGE,
@@ -401,7 +489,22 @@ impl HttpReader {
             .get(self.source.request.url.clone())
             .headers(headers)
             .send()
-            .map_err(http_error)
+            .map_err(|error| {
+                tracing::warn!(
+                    http_method = "GET",
+                    endpoint,
+                    duration_ms = started.elapsed().as_millis(),
+                    bytes = 0,
+                    "Subsonic HTTP request failed"
+                );
+                http_error(error)
+            })
+            .map(|response| TrackedResponse {
+                response,
+                started,
+                bytes: 0,
+                endpoint,
+            })
             .and_then(|response| {
                 if response
                     .headers()
@@ -514,9 +617,7 @@ impl HttpReader {
             let limit = skip.min(skip_buffer.len() as u64) as usize;
             let (count, page) = body.read_fragment(&mut skip_buffer[..limit])?;
             if let Some((start, page)) = page {
-                self.source
-                    .cache
-                    .store(format!("{}-{start}", self.source.key), &page)?;
+                self.source.store(start, &page)?;
             }
             if count == 0 {
                 let total = body.total;
@@ -529,7 +630,7 @@ impl HttpReader {
         let total = body.total;
         self.set_total(total)?;
         if let Some((start, page)) = page {
-            self.source.cache.store(self.name(start), &page)?;
+            self.source.store(start, &page)?;
         }
         Ok(count)
     }
@@ -545,7 +646,7 @@ impl HttpReader {
     }
 }
 
-fn content_range(response: &Response, from: u64, end: u64) -> io::Result<(u64, u64)> {
+fn content_range(response: &TrackedResponse, from: u64, end: u64) -> io::Result<(u64, u64)> {
     fn parse(value: &str) -> Option<(u64, u64, u64)> {
         let (range, total) = value.strip_prefix("bytes ")?.split_once('/')?;
         let (start, last) = range.split_once('-')?;

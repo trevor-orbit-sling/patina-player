@@ -26,9 +26,22 @@ impl Settings {
     }
 
     pub(crate) fn set(&self, key: String, value: Value) -> Result<(), Failure> {
+        self.update(key, |_| value).map(|_| ())
+    }
+
+    pub(crate) fn get(&self, key: &str) -> Option<Value> {
+        self.values.lock().unwrap().get(key).cloned()
+    }
+
+    pub(crate) fn update(
+        &self,
+        key: String,
+        change: impl FnOnce(Option<&Value>) -> Value,
+    ) -> Result<Value, Failure> {
         let mut values = self.values.lock().unwrap();
         let mut next = values.clone();
-        next.insert(key, value);
+        let value = change(values.get(&key));
+        next.insert(key, value.clone());
         let save = || -> std::io::Result<()> {
             let data = serde_json::to_vec(&next)?;
             if data.len() > 1024 * 1024 {
@@ -41,13 +54,13 @@ impl Settings {
         };
         save().map_err(|_| Failure::new("settings", "Could not save the view settings."))?;
         *values = next;
-        Ok(())
+        Ok(value)
     }
 }
 
 #[tauri::command]
 pub fn settings_get(state: State<'_, Settings>, key: String) -> Option<Value> {
-    state.values.lock().unwrap().get(&key).cloned()
+    state.get(&key)
 }
 
 #[tauri::command(async)]
