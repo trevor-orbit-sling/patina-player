@@ -5,6 +5,7 @@
 import type { Api, AppPrefs, Id, LibraryApi, PlayerApi, PlayerState, PrefsApi, QueueItem, RepeatMode, Track, Waveform } from '../types';
 import { covers } from './covers';
 import { createInfo } from './info';
+import { createSpectrum } from './spectrum';
 import { START_QUEUE, lib, queries, search, shelves, trackAt } from './library';
 import { scenario } from './scenario';
 import { diagnostics } from './diagnostics';
@@ -254,6 +255,10 @@ export function createMockApi(): Api {
      so the first keystroke in Jump is not the one that pays for it. */
   if (typeof window !== 'undefined') setTimeout(() => search('warm up'), 400);
   const player = createPlayer();
+  /* The sample spectrum moves only while the sample player is "playing". */
+  let playing = false;
+  player.subscribe((state) => { playing = state.status === 'playing'; });
+  void player.state().then((state) => { playing = state.status === 'playing'; });
   /* Preferences in the mock live for the session and change nothing: there is no audio to change. */
   let prefs: AppPrefs = {
     restoreQueue: true, closeToBackground: false, audioCacheMb: 1024, gainMode: 'off', gainPreampDb: 0, gainFallbackDb: 0,
@@ -276,5 +281,5 @@ export function createMockApi(): Api {
     setOutputDevice: async () => {},
     restoreQueue: async (trackIds, index) => { await player.playNow(trackIds, index); await player.pause(); },
   };
-  return { library, player, covers, server, settings, prefs: prefsApi, diagnostics, info: createInfo() };
+  return { library, player, covers, server, settings, prefs: prefsApi, diagnostics, info: createInfo(), spectrum: createSpectrum(() => playing) };
 }

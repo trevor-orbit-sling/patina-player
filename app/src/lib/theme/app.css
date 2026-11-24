@@ -515,6 +515,9 @@
   /* Three clusters filling the cover's height: the track at its top edge, the controls in the middle, what is next at its bottom edge. */
   .pp-np__side { display: flex; flex-direction: column; justify-content: space-between; gap: var(--pp-space-4); block-size: 100%; min-block-size: 0; min-inline-size: 0; }
   .pp-np__cluster { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pp-space-4); min-inline-size: 0; }
+  /* The spectrum band sits above "Next up", at the cover's bottom edge: up to 27% of the cover's
+     height, less when the column has no room to spare (the rest of the column needs about 500 px). */
+  .pp-np__spectrum { block-size: clamp(0px, var(--edge) - 500px, var(--edge) * 0.27); min-block-size: 0; }
   .pp-np__title { font-size: var(--pp-text-2xl); font-weight: 700; line-height: 1.18; letter-spacing: -0.015em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; text-wrap: balance; }
   .pp-np__album { font-size: var(--pp-text-l); color: var(--md-sys-color-on-surface-variant); margin-block-start: var(--pp-space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pp-np__artist { font-size: var(--pp-text-l); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -554,6 +557,8 @@
   .pp-np__group--split .pp-wave--xl { block-size: 56px; }
   .pp-np__group--split .pp-wave--bar.pp-wave--xl, .pp-np__group--immersive .pp-wave--bar.pp-wave--xl { block-size: var(--pp-control); }
   .pp-np__group--split .pp-np__next, .pp-np__group--immersive .pp-np__next { display: none; }
+  .pp-np__group--split .pp-np__side { grid-template-rows: minmax(0, 1fr) auto auto; }
+  .pp-np__group--split .pp-np__spectrum { grid-area: 3 / 1 / 4 / -1; block-size: clamp(0px, var(--edge) - 232px, 44px); }
   /*
    * Immersive: lyrics own the window, over the cover blurred and dimmed under the lyrics scrim. A
    * small cover and the title sit bottom-left; the controls stay, in one row.
@@ -592,7 +597,7 @@
     .pp-np__body { padding: var(--pp-space-2) var(--pp-space-5) var(--pp-space-4); }
     .pp-np__group {
       /* The info below needs about 350 px: a two-line title, the waveform, the controls and the volume row. */
-      --edge: clamp(120px, min(100cqw, 100cqh - 366px), 520px);
+      --edge: clamp(120px, min(100cqw, 100cqh - 366px - var(--spectrum, 0px)), 520px);
       --info: min(100cqw, max(var(--edge), 480px));
       grid-template-columns: var(--info); grid-template-rows: var(--edge) auto; gap: var(--pp-space-4); block-size: auto; justify-items: center;
     }
@@ -601,6 +606,9 @@
     .pp-np__title { -webkit-line-clamp: 2; line-clamp: 2; font-size: var(--pp-text-xl); }
     .pp-np__quality { justify-content: center; margin-block-start: var(--pp-space-1); }
     .pp-np .pp-wave--xl { block-size: 48px; }
+    .pp-np__group:has(.pp-np__spectrum) { --spectrum: 52px; }
+    .pp-np__spectrum { block-size: 40px; }
+    .pp-np__group--split .pp-np__spectrum { display: none; }
     /* No room for it: the queue button in the bar shows what is next. */
     .pp-np__next { display: none; }
     /* Split when narrow: a small cover and the track on one line, the controls under them, then the lyrics. */

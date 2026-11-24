@@ -11,11 +11,13 @@
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Lyrics from './Lyrics.svelte';
+  import Spectrum from './Spectrum.svelte';
+  import { spectrum } from './spectrum.svelte';
   import { info } from './info.svelte';
   import Segmented, { type Segment } from './Segmented.svelte';
   import { prefs } from '$lib/prefs.svelte';
   import QualityControl from './QualityControl.svelte';
-  import { menu } from './menu.svelte';
+  import { menu, SEPARATOR, type MenuItem } from './menu.svelte';
   import QueueList from './QueueList.svelte';
   import Wave from './Wave.svelte';
 
@@ -91,6 +93,14 @@
     prefs.set('lyrics', { layout: next });
   }
 
+  /* The spectrum is motion that runs by itself, so it can be turned off here and in Settings (S4.6.11). */
+  const spectrumOn = $derived(spectrum.on);
+  const moreItems = (): MenuItem[] => [
+    ...trackActions([track!.id], undefined, track!).slice(1),
+    SEPARATOR,
+    { label: 'Show spectrum', icon: 'audio-lines', checked: spectrum.on, run: () => spectrum.set(!spectrum.on) },
+  ];
+
   let back = $state<HTMLButtonElement>();
   let queueButton = $state<HTMLButtonElement>();
   let queueClose = $state<HTMLButtonElement>();
@@ -139,7 +149,7 @@
       onclick={(event) => toggleQueue(event.detail === 0)}><Icon name="panel-right" /></button>
     {#if track}
       <button class="pp-icon-btn" aria-label="More actions for {track.title}" title="More" aria-haspopup="menu"
-        onclick={(event) => menu.open(event, `Actions for ${track.title}`, trackActions([track.id], undefined, track).slice(1))}><Icon name="ellipsis" /></button>
+        onclick={(event) => menu.open(event, `Actions for ${track.title}`, moreItems())}><Icon name="ellipsis" /></button>
     {/if}
     <WindowControls buttons={shell.buttons.right} />
     </div>
@@ -187,6 +197,7 @@
         </div>
         </div>
         <div class="pp-np__cluster">
+        {#if spectrumOn && !(lyricsOn && layout === 'immersive')}<div class="pp-np__spectrum"><Spectrum /></div>{/if}
         {#if next}
           <button class="pp-np__next" title="Skip to {next.track.title}" onclick={player.next}>
             <Cover coverId={next.track.coverId} class="pp-cover--s" />

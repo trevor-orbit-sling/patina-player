@@ -473,6 +473,32 @@ export interface Api {
   diagnostics: DiagnosticsApi;
   /** Added for the artist and album info popovers (plan section 7). */
   info: InfoApi;
+  /** Added for the live spectrum in Now Playing (plan section 4). */
+  spectrum: SpectrumApi;
+}
+
+/* ---------- Live spectrum (plan section 4) ---------- */
+
+export interface SpectrumFrame {
+  sequence: number;
+  audibleAtMs: number;
+  /** Low to high, 0 to 255: -60 dBFS to 0 dBFS. Tapped after ReplayGain and EQ, before the volume. */
+  bands: number[];
+}
+
+export interface SpectrumSubscription {
+  ready: Promise<unknown>;
+  /** Stop the frames. Safe to call twice. */
+  close(): Promise<void>;
+}
+
+export interface SpectrumApi {
+  /**
+   * Frames of what is being heard, about 60 a second, while the subscription is open. `bands` is
+   * 48 to 64. A new subscription replaces the last one. Keep it open through a pause: the bars
+   * fall to the floor, then the frames stop.
+   */
+  subscribe(bands: number, onFrame: (frame: SpectrumFrame) => void): SpectrumSubscription;
 }
 
 /* ---------- Artist and album info (plan section 7) ---------- */

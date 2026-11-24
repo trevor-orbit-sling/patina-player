@@ -651,6 +651,67 @@ def info_popovers(driver):
           f"album popover from the keyboard (no animation): {facts[0]}, {facts[1]}, '{facts[2]}'; Escape closed only the popover and returned focus to the name; Open album went to the album page and closed Now Playing", flush=True)
 
 
+def spectrum(driver):
+    """Plan section 4 with the real player: frames arrive about 60 a second while Now Playing shows the
+    band, one band carries a steady tone's peak, a pause lets the bars fall and then nothing is drawn,
+    and closing Now Playing or turning the setting off ends the subscription."""
+    js(driver, "sessionStorage.setItem('pp-proof', '1'); location.reload()")
+    wait(driver, "return !!window.__ppProof?.spectrum && !!document.querySelector('.pp-transport')", 30)
+    stats = lambda: js(driver, "const s = window.__ppProof.spectrum; return { frames: s.frames, draws: s.draws, open: s.open, last: s.last }")
+    track = tracks(driver, "Continuous Sine Part 1")[0]
+    call(driver, "player_set_repeat", repeat="one")
+    call(driver, "player_play_now", trackIds=[track["id"]], startIndex=0)
+    eventually(lambda: call(driver, "player_state")["positionSecs"] > 0.3)
+    time.sleep(1.0)
+    closed = stats()
+    assert closed["open"] == 0 and closed["frames"] == 0, closed  # Now Playing is closed: nothing asked for, nothing drawn
+    resize(driver, 1744, 921)
+    open_now_playing(driver)
+    wait(driver, "return window.__ppProof.spectrum.open === 1 && window.__ppProof.spectrum.frames > 5", 5)
+    a = stats(); time.sleep(2.0); b = stats()
+    rate, drawn = (b["frames"] - a["frames"]) / 2, (b["draws"] - a["draws"]) / 2
+    peak = max(range(len(b["last"])), key=lambda i: b["last"][i])
+    assert 45 <= rate <= 70 and 30 <= drawn <= 70, (rate, drawn)
+    assert len(b["last"]) == 56 and b["last"][peak] > 120, b["last"]
+    box = js(driver, "const s = document.querySelector('.pp-np__spectrum').getBoundingClientRect(), c = document.querySelector('.pp-np__cover').getBoundingClientRect(), k = document.querySelector('.pp-np__spectrum canvas'); return [Math.round(s.width), Math.round(s.height), Math.round(c.height), k.getAttribute('aria-hidden'), k.width, k.height]")
+    assert box[3] == "true" and 0.2 <= box[1] / box[2] <= 0.3, box
+    shot(driver, "spectrum-real-playing.png")
+    call(driver, "player_pause")
+    time.sleep(2.0)
+    c = stats(); time.sleep(1.5); d = stats()
+    assert max(d["last"]) == 0 and d["draws"] == c["draws"], (c, d)
+    shot(driver, "spectrum-real-paused.png")
+    call(driver, "player_play")
+    eventually(lambda: max(stats()["last"]) > 100, 5)
+    # Off from the More menu: the band goes and the subscription closes. The choice is saved.
+    find(driver, ".pp-np button[aria-label^='More actions']").click()
+    wait(driver, "return !!document.querySelector('.pp-menu [role=menuitemcheckbox][aria-checked=true]')", 3)
+    find(driver, ".pp-menu [role=menuitemcheckbox]").click()
+    wait(driver, "return !document.querySelector('.pp-np__spectrum') && window.__ppProof.spectrum.open === 0", 3)
+    e = stats(); time.sleep(1.0); f = stats()
+    assert f["frames"] == e["frames"], (e, f)
+    eventually(lambda: (call(driver, "settings_get", key="ui") or {}).get("spectrum") == {"on": False}, 5)
+    find(driver, ".pp-np [aria-label='Back to library']").click()
+    go(driver, "/settings?section=appearance")
+    switch = wait(driver, "return document.querySelector('.pp-settings [role=switch][aria-label=Spectrum]')", 10)
+    assert switch.get_attribute("aria-checked") == "false"
+    js(driver, "arguments[0].scrollIntoView({block: 'center'})", switch)
+    switch.click()
+    eventually(lambda: (call(driver, "settings_get", key="ui") or {}).get("spectrum") == {"on": True}, 5)
+    shot(driver, "spectrum-settings.png")
+    open_now_playing(driver)
+    wait(driver, "return window.__ppProof.spectrum.open === 1", 5)
+    find(driver, ".pp-np [aria-label='Back to library']").click()
+    wait(driver, "return window.__ppProof.spectrum.open === 0", 3)
+    g = stats(); time.sleep(1.0); h = stats()
+    assert h["frames"] == g["frames"], (g, h)
+    call(driver, "player_pause")
+    assert not js(driver, "return window.__ppErrors || []"), js(driver, "return window.__ppErrors")
+    print(f"PASS nothing asked for while Now Playing was closed; open: {rate:.0f} frames/s received, {drawn:.0f} drawn/s, 56 bands, a steady tone peaks in band {peak} at {b['last'][peak]}/255; "
+          f"band {box[0]}x{box[1]} px beside a {box[2]} px cover ({box[1] / box[2]:.0%}), canvas {box[4]}x{box[5]}, aria-hidden; paused: bars at the floor and 0 draws in 1.5 s; "
+          f"More menu turned it off (0 frames after), saved; Settings switch turned it back on; closing Now Playing ended the subscription", flush=True)
+
+
 if __name__ == "__main__":
     with fixture() as (driver, account):
         if "wave" in sys.argv:
@@ -673,3 +734,5 @@ if __name__ == "__main__":
             progress_style(driver)
         if "info" in sys.argv:
             info_popovers(driver)
+        if "spectrum" in sys.argv:
+            spectrum(driver)

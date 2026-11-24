@@ -4,6 +4,7 @@
   import Segmented, { type Segment } from '$lib/components/Segmented.svelte';
   import type { ProgressStyle } from '$lib/api';
   import { appPrefs } from './appPrefs.svelte';
+  import { spectrum } from '$lib/components/spectrum.svelte';
   import type { Option } from '$lib/components/chips';
   import Cover from '$lib/components/Cover.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -156,6 +157,16 @@
           {#if appPrefs.error}<p class="pp-field-msg pp-set-group__msg" role="alert"><Icon name="triangle-alert" /><span>{appPrefs.error}</span></p>{/if}
         </section>
       {/if}
+
+      <section class="pp-set-group" aria-labelledby="set-spectrum">
+        <div class="pp-set-group__head">
+          <h2 class="pp-set-group__title" id="set-spectrum">Now Playing spectrum</h2>
+          <button class="pp-btn pp-btn--quiet" onclick={() => spectrum.reset()}>Restore defaults</button>
+        </div>
+        <div class="pp-set-row pp-set-row--switch">{@render row('audio-lines', 'Spectrum', 'Bars that move with the music, under the controls in Now Playing. They show what you hear, after volume matching.')}
+          <button class="pp-switch" role="switch" aria-checked={spectrum.on} aria-label="Spectrum" aria-describedby={spectrum.reducedMotion ? 'set-spectrum-why' : undefined} onclick={() => spectrum.set(!spectrum.on)}></button></div>
+        {#if spectrum.reducedMotion}<p class="pp-set-row__help pp-set-group__msg" id="set-spectrum-why">{spectrum.choice === null ? 'Off because your desktop asks for reduced motion. Turn it on here if you want it anyway.' : 'Your desktop asks for reduced motion; this choice overrides that for the spectrum only.'}</p>{/if}
+      </section>
 
       <section class="pp-set-group" aria-labelledby="set-shape">
         <div class="pp-set-group__head">

@@ -1,9 +1,10 @@
 import { invoke } from '$lib/debug/ipc';
+import { Channel } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { createSubscriber } from 'svelte/reactivity';
 import type {
   Album, Api, Artist, BackendFailure, DesktopApi, DiagnosticsSnapshot, Genre, Id, LibraryApi, PageRequest, PlaybackPosition,
-  PlayerApi, PlayerState, Playlist, SearchResults, ServerWrites, SyncStatus, Track, TrackSort,
+  PlayerApi, PlayerState, Playlist, SearchResults, ServerWrites, SpectrumFrame, SyncStatus, Track, TrackSort,
 } from './types';
 
 type ConnectionErrorKind =
@@ -308,6 +309,22 @@ export function createTauriApi(): TauriApi {
         const { downloadDir, homeDir, join } = await import('@tauri-apps/api/path');
         // Not every session has a Downloads folder set (a bare window manager, a test session): home is next best.
         return join(await downloadDir().catch(() => homeDir()), bundleName());
+      },
+    },
+    spectrum: {
+      subscribe(bands, onFrame) {
+        let closed = false;
+        const stream = new Channel<SpectrumFrame>((frame) => { if (!closed) onFrame(frame); });
+        const ready = invoke<number>('spectrum_subscribe', { bands, stream });
+        return {
+          ready,
+          async close() {
+            if (closed) return;
+            closed = true;
+            const subscriptionId = await ready.catch(() => null);
+            if (subscriptionId !== null) await invoke<void>('spectrum_unsubscribe', { subscriptionId }).catch(() => {});
+          },
+        };
       },
     },
     info: {
