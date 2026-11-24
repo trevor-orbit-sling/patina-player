@@ -9,7 +9,7 @@ use std::sync::Arc;
 /// Even a pinned self-signed leaf must prove possession of its private key during the handshake.
 #[derive(Debug)]
 struct Verify {
-    system: rustls_platform_verifier::Verifier,
+    system: Arc<rustls::client::WebPkiServerVerifier>,
     pin: Option<String>,
 }
 impl ServerCertVerifier for Verify {
@@ -58,8 +58,14 @@ impl ServerCertVerifier for Verify {
 
 pub(crate) fn config(pin: Option<String>) -> crate::Result<ClientConfig> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let system =
-        rustls_platform_verifier::Verifier::new(provider.clone()).map_err(|_| crate::Error::Tls)?;
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+    let system = rustls::client::WebPkiServerVerifier::builder_with_provider(
+        Arc::new(roots),
+        provider.clone(),
+    )
+    .build()
+    .map_err(|_| crate::Error::Tls)?;
     Ok(ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|_| crate::Error::Tls)?

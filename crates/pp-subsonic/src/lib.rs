@@ -144,7 +144,7 @@ impl Client {
             .push("rest")
             .push("");
         let http = reqwest::Client::builder()
-            .tls_backend_preconfigured(tls::config(options.trusted_fingerprint)?)
+            .use_preconfigured_tls(tls::config(options.trusted_fingerprint)?)
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(60))
             .connect_timeout(Duration::from_secs(10))
