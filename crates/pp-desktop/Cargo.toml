@@ -15,3 +15,6 @@ zbus = { version = "5.19", features = ["blocking-api"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = "3"

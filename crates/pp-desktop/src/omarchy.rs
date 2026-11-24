@@ -73,6 +73,33 @@ pub fn watch_omarchy(current: PathBuf) -> notify::Result<mpsc::Receiver<Option<O
 mod tests {
     use super::*;
     #[test]
+    fn follows_atomic_theme_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = dir.path();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/omarchy");
+        std::fs::create_dir(current.join("theme")).unwrap();
+        std::fs::copy(
+            fixture.join("tokyo-night/theme/colors.toml"),
+            current.join("theme/colors.toml"),
+        )
+        .unwrap();
+        let changes = watch_omarchy(current.to_owned()).unwrap();
+        std::fs::create_dir(current.join("next-theme")).unwrap();
+        std::fs::copy(
+            fixture.join("catppuccin-latte/theme/colors.toml"),
+            current.join("next-theme/colors.toml"),
+        )
+        .unwrap();
+        std::fs::rename(current.join("theme"), current.join("old-theme")).unwrap();
+        std::fs::rename(current.join("next-theme"), current.join("theme")).unwrap();
+        let changed = changes
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(changed.accent, 0xff1e66f5);
+    }
+
+    #[test]
     fn real_theme_fixtures() {
         for (name, accent, background) in [
             ("tokyo-night", 0xff7aa2f7, 0xff1a1b26),
