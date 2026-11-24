@@ -41,7 +41,8 @@ ui_common.wait = wait_through_route
 shots = root / 'tools' / 'bench' / 'screenshots'
 shots.mkdir(exist_ok=True)
 toolkit_metrics = {}
-with app(size=(1920, 1200), mock=True) as driver:
+size = tuple(map(int, os.environ.get('PP_BENCH_WINDOW_SIZE', '1280x800').split('x')))
+with app(size=size, mock=True) as driver:
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.connect(os.environ['PP_BENCH_SOCKET'])
     stream = sock.makefile('rwb', buffering=0)

@@ -135,7 +135,8 @@ def main():
     except (OSError, json.JSONDecodeError):
         toolkit_metrics = None
     aggregate_load_max = max([s['load'] for s in samples] + [e[2] for e in events])
-    summary = {'name': args.name, 'headless_mode_requested': os.environ.get('PP_HEADLESS_SIZE', '1920x1200'),
+    summary = {'name': args.name, 'window_size_requested': os.environ.get('PP_BENCH_WINDOW_SIZE', 'toolkit default'),
+               'headless_mode_requested': os.environ.get('PP_HEADLESS_SIZE', '1920x1200'),
                'load_preflight': {'start': round(preflight_start, 2), 'end': round(preflight_end, 2),
                                   'waited_seconds': round(preflight_waited, 1)},
                'first_frame_seconds': round(startup, 3), 'first_frame_load': startup_load, 'scenarios': metrics,
