@@ -10,6 +10,7 @@ mod prefs;
 mod quality;
 mod server;
 mod settings;
+mod spectrum;
 mod spike_list;
 mod theme;
 
@@ -79,6 +80,7 @@ pub fn run() {
             app.manage(prefs);
             app.manage(MockMode::default());
             app.manage(quality::Probes::default());
+            app.manage(pp_audio::Spectrum::default());
             app.manage(theme::ThemeState::load(
                 Some(&dir),
                 desktop::DesktopHints::default(),
@@ -202,6 +204,8 @@ pub fn run() {
             player::player_play_list,
             player::player_shuffle_all,
             player::player_waveform,
+            spectrum::spectrum_subscribe,
+            spectrum::spectrum_unsubscribe,
             player::player_apply_quality,
             quality::quality_formats,
             quality::quality_source,
