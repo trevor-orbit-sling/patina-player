@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Release RAM proof. Run only via headless.sh; artifacts and profile stay in this worktree.
+
+PP_BINARY must be an absolute release binary. Example:
+PP_HEADLESS_AUDIO=1 PP_BINARY=$PWD/target/release/patina-player \
+  app/proof/tools/headless.sh uv run --with selenium --with pillow python app/proof/tools/ram_audit.py before
+"""
+import csv, os, subprocess, sys, threading, time
+from pathlib import Path
+from ui_common import app, go, js, wait, chord, keys, Keys, give_keyboard_focus
+from selenium.webdriver.common.by import By
+
+assert os.environ.get('PP_HEADLESS') == '1'
+root = Path(__file__).resolve().parents[3]
+label = sys.argv[1]
+assert label in ('before', 'after')
+out = root / 'app/proof' / ('ram-' + label)
+out.mkdir(parents=True, exist_ok=False)
+profile = out / 'profile'
+profile.mkdir()
+for name in ('data', 'cache', 'config', 'state', 'settings'):
+    (profile / name).mkdir()
+os.environ.update(XDG_DATA_HOME=str(profile/'data'), XDG_CACHE_HOME=str(profile/'cache'),
+                  XDG_CONFIG_HOME=str(profile/'config'), XDG_STATE_HOME=str(profile/'state'))
+log = open(out/'run.log', 'w', buffering=1)
+def note(s):
+    print(s, flush=True); print(s, file=log, flush=True)
+keylog = open(out/'keyring.log', 'w')
+keyring = subprocess.Popen(['/usr/libexec/oo7-daemon', '--login'], stdin=subprocess.PIPE, stdout=keylog, stderr=subprocess.STDOUT)
+keyring.stdin.write(b'proof-only-keyring\n'); keyring.stdin.close()
+time.sleep(1.5)
+if keyring.poll() is not None: raise RuntimeError('private keyring failed')
+phase = ['startup']
+stop = threading.Event()
+start = time.monotonic()
+def sample():
+    with open(out/'pss.csv', 'w', newline='', buffering=1) as f:
+        writer = csv.writer(f); writer.writerow(['elapsed_s','phase','pid','process','pss_kib'])
+        while not stop.is_set():
+            procs = {}
+            for p in Path('/proc').iterdir():
+                if not p.name.isdigit(): continue
+                try:
+                    stat = (p/'stat').read_text(); tail = stat[stat.rfind(')')+2:].split()
+                    procs[int(p.name)] = (int(tail[1]), (p/'comm').read_text().strip())
+                except (OSError, ValueError, IndexError): pass
+            roots = []
+            for pid, (_, name) in procs.items():
+                if name != 'patina-player': continue
+                try:
+                    if ('PATINA_CONFIG_DIR='+str(profile/'settings')).encode() in (Path('/proc')/str(pid)/'environ').read_bytes().split(b'\0'): roots.append(pid)
+                except OSError: pass
+            selected = set(roots)
+            while True:
+                new = {pid for pid, (parent, _) in procs.items() if parent in selected} - selected
+                if not new: break
+                selected |= new
+            elapsed = round(time.monotonic()-start, 2)
+            for pid in sorted(selected):
+                try:
+                    lines = (Path('/proc')/str(pid)/'smaps_rollup').read_text().splitlines()
+                    pss = next(int(line.split()[1]) for line in lines if line.startswith('Pss:'))
+                    writer.writerow([elapsed, phase[0], pid, procs[pid][1], pss])
+                except (OSError, StopIteration, KeyError): pass
+            stop.wait(5)
+thread = threading.Thread(target=sample, daemon=True); thread.start()
+def button(d, text):
+    js(d, "const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim().startsWith(arguments[0])); if(!b) throw Error('Missing button '+arguments[0]); b.click()", text)
+    time.sleep(.4)
+def field(d, sel, value):
+    el=d.find_element(By.CSS_SELECTOR, sel); el.clear(); el.send_keys(value)
+def mark(name, seconds=0):
+    phase[0] = name; note(f'{time.monotonic()-start:.1f}s {name}')
+    time.sleep(seconds)
+try:
+    with app(profile=profile, mock=False) as d:
+        wait(d, "return location.pathname === '/welcome' && !!document.querySelector('.pp-steps')", 30)
+        button(d, 'Connect a server')
+        field(d,'input[type=url]','http://127.0.0.1:4533')
+        field(d,'input[autocomplete=username]','admin')
+        field(d,'input[autocomplete=current-password]','patina-dev-only')
+        js(d,"document.querySelector('.pp-form [role=switch]').click()")
+        mark('initial_full_sync')
+        button(d, 'Save and connect')
+        wait(d, "return document.querySelector('.pp-card__title')?.textContent.trim() === 'Your library is ready'", 900)
+        note('Initial full sync completed')
+        button(d, 'Continue'); button(d, 'Open my library')
+        wait(d, "return location.pathname === '/' && !!document.querySelector('.pp-shelf')", 30)
+        mark('cold_idle', 60)
+        mark('browse')
+        for path in ('/', '/albums', '/artists', '/album-artists', '/genres', '/playlists', '/tracks', '/settings?section=appearance', '/settings?section=server'):
+            go(d,path,1); note('visited '+path)
+        go(d,'/albums',2)
+        for i in range(101):
+            js(d,"const e=document.querySelector('.pp-virtual'); if(!e) throw Error('no virtual grid'); e.scrollTop=(e.scrollHeight-e.clientHeight)*arguments[0]/100",i)
+            time.sleep(.1)
+        note('album grid scrolled top to bottom')
+        mark('after_browse', 60)
+        go(d,'/',1)
+        devices = js(d, "return window.__TAURI_INTERNALS__.invoke('player_output_devices')")
+        sink = next(device['id'] for device in devices if device['id'] and device['id'].endswith(':' + os.environ['PP_PROOF_SINK']))
+        js(d, "return window.__TAURI_INTERNALS__.invoke('player_set_output_device', {deviceId: arguments[0]})", sink)
+        note('selected private audio sink ' + sink)
+        button(d, 'Shuffle all')
+        wait(d, "return !!document.querySelector('.pp-transport__open')",30)
+        js(d, "document.querySelector('.pp-transport .pp-play').click()")
+        give_keyboard_focus(d)
+        mark('cycles')
+        for i in range(50):
+            js(d,"document.querySelector('.pp-transport__open').click()")
+            wait(d,"return !!document.querySelector('.pp-np [aria-label=\"Back to library\"]')",10)
+            js(d,"document.querySelector('.pp-np [aria-label=\"Back to library\"]').click()")
+            wait(d,"return !document.querySelector('.pp-np')",10)
+            chord(d, Keys.CONTROL, "k", .1)
+            wait(d,"return !!document.querySelector('dialog.pp-jump[open]')",10)
+            keys(d, Keys.ESCAPE, pause=.1)
+            wait(d,"return !document.querySelector('dialog.pp-jump[open]')",10)
+            if i%10 == 9: note(f'{i+1} cycles')
+        mark('after_cycles', 60)
+        js(d, "document.querySelector('.pp-transport .pp-play').click()")
+        wait(d, "return window.__TAURI_INTERNALS__.invoke('player_state').then(s => s.status === 'playing')",30)
+        mark('playback')
+        end=time.monotonic()+1800
+        while time.monotonic()<end:
+            time.sleep(min(30, max(0,end-time.monotonic())))
+            state=js(d,"return window.__TAURI_INTERNALS__.invoke('player_state')")
+            note('playback '+repr(state))
+            if state['status'] != 'playing': raise RuntimeError('playback stopped before 30 minutes')
+        mark('after_playback', 60)
+        go(d,'/settings?section=server',1); mark('resync')
+        button(d,'Sync now')
+        wait(d,"return !document.querySelector('.pp-sync-now.is-busy')",900)
+        note('UI Sync now completed (incremental, not full)')
+        mark('after_resync',60)
+finally:
+    stop.set(); thread.join(); keyring.terminate(); keyring.wait(timeout=10); keylog.close(); log.close()
