@@ -101,7 +101,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
-            notifications: true,
+            notifications: false,
         }
     }
 }

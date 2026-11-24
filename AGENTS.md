@@ -19,5 +19,13 @@ Read `roadmap.md` first. For any UI work also read `design/DESIGN.md` and match 
 - Finish with: what was done, proof (commands + output excerpts, screenshot paths), and anything not done.
 
 ## Checks
+
+This machine runs several agents at once (12 cores). Keep builds light:
+- Inner loop: `just quick <crate>` (one crate's clippy + tests). Never build the whole workspace while iterating.
+- UI work: `just ui` and open `http://localhost:1420/?mock` (mock data, no Rust build). Use the real Tauri window only for the final proof.
+- Headless proofs use debug builds unless the thing being proven is speed or memory.
+- Run `just check` (machine-wide lock, one at a time) and at most one release build per task, at the end.
+- Timing and memory numbers are only valid when `uptime` load is below 8; record the load next to every number.
+
 - `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`
 - `cd app && pnpm check && pnpm build`
