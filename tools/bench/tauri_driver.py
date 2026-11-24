@@ -44,7 +44,6 @@ try:
     time.sleep(3)
     shots = root / 'tools' / 'bench' / 'screenshots'
     shots.mkdir(exist_ok=True)
-    driver.save_screenshot(str(shots / 'tauri-albums.png'))
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.connect(os.environ['PP_BENCH_SOCKET'])
     stream = sock.makefile('rwb', buffering=0)
@@ -55,6 +54,7 @@ try:
             if name == 'ping': pass
             elif name == 'open-albums':
                 driver.get('http://tauri.localhost/albums?mock=demo'); time.sleep(.4)
+                driver.save_screenshot(str(shots / 'tauri-albums.png'))
             elif name == 'fling':
                 driver.execute_script("const e=document.querySelector('.pp-main'); if(e){e.scrollTop=0; const t=performance.now()+arguments[0]; function f(){e.scrollTop=e.scrollHeight; requestAnimationFrame(()=>{e.scrollTop=0;if(performance.now()<t)f()})} f()}", request.get('duration_ms',10000))
             elif name == 'open-now-playing':
