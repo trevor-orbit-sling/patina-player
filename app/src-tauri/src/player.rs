@@ -67,6 +67,8 @@ pub struct PlayerState {
     pub shuffle: bool,
     pub repeat: Repeat,
     pub queue_revision: u64,
+    pub revision: u64,
+    pub seek_revision: u64,
 }
 
 impl Default for PlayerState {
@@ -81,6 +83,8 @@ impl Default for PlayerState {
             shuffle: false,
             repeat: Repeat::Off,
             queue_revision: 0,
+            revision: 0,
+            seek_revision: 0,
         }
     }
 }
@@ -90,6 +94,7 @@ impl Default for PlayerState {
 struct PlaybackPosition {
     queue_id: Option<String>,
     position_secs: f64,
+    seek_revision: u64,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -97,7 +102,6 @@ pub struct Snapshot {
     pub state: PlayerState,
     pub queue_len: usize,
     pub next_cover: Option<String>,
-    pub seek_revision: u64,
     session_ids: Option<Arc<[String]>>,
 }
 
@@ -297,6 +301,10 @@ impl Engine {
     fn open(selection: DeviceSelection) -> Result<Self, Failure> {
         let (mut audio, output) =
             DeviceOutput::open(BUFFER_FRAMES, selection).map_err(output_error)?;
+        audio.set_transport_fades(pp_audio::TransportFades {
+            seek_ms: 12,
+            ..Default::default()
+        });
         output.play().map_err(output_error)?;
         let events = audio.events();
         Ok(Self {
@@ -380,7 +388,6 @@ struct Playback {
     // Kept only during shuffle so the original order survives a manual track jump.
     unshuffled: Option<Vec<String>>,
     serial: u64,
-    seek_revision: u64,
     dirty: bool,
     stopped: bool,
     gain: pp_audio::ReplayGainSettings,
@@ -461,12 +468,14 @@ impl Playback {
             Previous => self.step(-1),
             Seek(secs) => self.seek(secs)?,
             SetPosition(queue_id, secs) => {
-                if self
-                    .view
-                    .current
-                    .as_ref()
-                    .is_some_and(|row| row.queue_id == queue_id)
-                {
+                if self.engine.as_ref().is_some_and(|engine| {
+                    engine
+                        .audio
+                        .queue()
+                        .current
+                        .and_then(|id| engine.entries.get(&id))
+                        .is_some_and(|row| row.public.queue_id == queue_id)
+                }) {
                     self.seek(secs)?;
                 }
             }
@@ -712,17 +721,18 @@ impl Playback {
 
     fn seek(&mut self, seconds: f64) -> Result<(), Failure> {
         if let Some(engine) = &mut self.engine {
-            let duration = self
-                .view
+            let duration = engine
+                .audio
+                .queue()
                 .current
-                .as_ref()
-                .map_or(0.0, |entry| entry.track.duration_secs as f64);
+                .and_then(|id| engine.entries.get(&id))
+                .map_or(0.0, |entry| entry.public.track.duration_secs as f64);
             if !seconds.is_finite() {
                 return Err(Failure::new("seek", "Choose a finite playback position."));
             }
             let seconds = seconds.max(0.0);
             let target = if duration > 0.0 {
-                seconds.min(duration)
+                seconds.min(duration - 0.001)
             } else {
                 seconds
             };
@@ -733,7 +743,7 @@ impl Playback {
                 .seek(time)
                 .map_err(|_| Failure::new("seek", "That position is not available yet."))?;
             self.view.position_secs = target;
-            self.seek_revision += 1;
+            self.view.seek_revision += 1;
         }
         Ok(())
     }
@@ -802,7 +812,7 @@ impl Playback {
                 .filter(|pos| Some(pos.track) == queue.current)
             {
                 self.view.position_secs = position.time().as_secs_f64();
-            } else if sender.borrow().seek_revision == self.seek_revision
+            } else if sender.borrow().state.seek_revision == self.view.seek_revision
                 && current.as_ref().map(|row| &row.queue_id)
                     != self.view.current.as_ref().map(|row| &row.queue_id)
             {
@@ -834,11 +844,10 @@ impl Playback {
         } else {
             old.session_ids.clone()
         };
-        let snapshot = Snapshot {
+        let mut snapshot = Snapshot {
             state: self.view.clone(),
             queue_len: self.order.len(),
             next_cover,
-            seek_revision: self.seek_revision,
             session_ids,
         };
         if *old == snapshot {
@@ -846,16 +855,20 @@ impl Playback {
         }
         let queue_id = self.view.current.as_ref().map(|row| &row.queue_id);
         let track_changed = old.state.current.as_ref().map(|row| &row.queue_id) != queue_id;
-        let position_changed = old.state.position_secs != self.view.position_secs || track_changed;
+        let seek_changed = old.state.seek_revision != self.view.seek_revision;
+        let position_changed =
+            old.state.position_secs != self.view.position_secs || track_changed || seek_changed;
         let checkpoint = queue_changed
             || track_changed
-            || old.seek_revision != self.seek_revision
+            || seek_changed
             || old.state.status != self.view.status
             || (position_changed
                 && self
                     .last_checkpoint
                     .is_none_or(|at| at.elapsed() >= SESSION_CHECKPOINT));
         drop(old);
+        self.view.revision += 1;
+        snapshot.state.revision = self.view.revision;
         sender.send_replace(snapshot);
         if checkpoint {
             sender
@@ -872,6 +885,7 @@ impl Playback {
                 PlaybackPosition {
                     queue_id: queue_id.cloned(),
                     position_secs: self.view.position_secs,
+                    seek_revision: self.view.seek_revision,
                 },
             );
         }
@@ -1060,7 +1074,19 @@ action!(player_play() => Intent::Play);
 action!(player_pause() => Intent::Pause);
 action!(player_next() => Intent::Next);
 action!(player_previous() => Intent::Previous);
-action!(player_seek(position_secs: f64) => Intent::Seek(position_secs));
+#[tauri::command]
+pub async fn player_seek(
+    control: State<'_, Control>,
+    position_secs: f64,
+    queue_id: Option<String>,
+) -> Result<PlayerState, Failure> {
+    let intent = match queue_id {
+        Some(queue_id) => Intent::SetPosition(queue_id, position_secs),
+        None => Intent::Seek(position_secs),
+    };
+    control.request(intent).await?;
+    Ok(control.view.borrow().state.clone())
+}
 action!(player_set_volume(volume: f32) => Intent::Volume(volume));
 action!(player_set_muted(muted: bool) => Intent::Mute(muted));
 action!(player_set_shuffle(shuffle: bool) => Intent::Shuffle(shuffle));

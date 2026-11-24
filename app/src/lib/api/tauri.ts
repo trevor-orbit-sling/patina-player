@@ -192,7 +192,7 @@ export function createTauriApi(): TauriApi {
       pause: () => invoke('player_pause'),
       next: () => invoke('player_next'),
       previous: () => invoke('player_previous'),
-      seek: (positionSecs) => invoke('player_seek', { positionSecs }),
+      seek: (positionSecs, queueId) => invoke('player_seek', { positionSecs, queueId }),
       setVolume: (volume) => invoke('player_set_volume', { volume }),
       setMuted: (muted) => invoke('player_set_muted', { muted }),
       setShuffle: (shuffle) => invoke('player_set_shuffle', { shuffle }),

@@ -403,15 +403,16 @@
   .pp-time { font-size: var(--pp-text-xs); color: var(--md-sys-color-on-surface-variant); min-inline-size: 4ch; }
   .pp-time--end { text-align: end; }
   .pp-wave { flex: 1; min-inline-size: 0; block-size: 36px; border-radius: var(--pp-radius-xs); position: relative; --pp-progress: 0; cursor: default; }
+  .pp-wave[role="slider"] { touch-action: none; }
   .pp-wave__bars {
     position: absolute; inset: 0;
     background: linear-gradient(90deg, var(--md-sys-color-primary) calc(var(--pp-progress) * 100%), var(--pp-wave-rest) 0);
     -webkit-mask: var(--pp-wave-mask) left center / 100% 100% no-repeat; mask: var(--pp-wave-mask) left center / 100% 100% no-repeat;
   }
   .pp-wave__head { position: absolute; inset-block: 0; inset-inline-start: calc(var(--pp-progress) * 100%); inline-size: 2px; margin-inline-start: -1px; border-radius: var(--pp-radius-full); background: var(--md-sys-color-on-surface); opacity: 0; }
-  .pp-wave:is(:hover, :focus-visible, .is-hover) .pp-wave__head { opacity: 1; }
+  .pp-wave:is(:hover, :focus-visible, .is-hover, .is-dragging) .pp-wave__head { opacity: 1; }
   .pp-wave--xl { block-size: 72px; flex: none; inline-size: 100%; }
-  .pp-wave.is-loading .pp-wave__bars { background: var(--pp-wave-rest); -webkit-mask: none; mask: none; block-size: 4px; inset-block-start: calc(50% - 2px); border-radius: var(--pp-radius-full); }
+  .pp-wave.is-loading .pp-wave__bars { -webkit-mask: none; mask: none; block-size: 4px; inset-block-start: calc(50% - 2px); border-radius: var(--pp-radius-full); }
 
   @container ppwin (max-width: 1099px) { .pp-transport .pp-hide-narrow { display: none; } }
 

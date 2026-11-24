@@ -440,8 +440,8 @@ pub fn observe(
             if dirty && let Some(desktop) = &desktop {
                 let media = mpris(&snapshot, cover_path.clone());
                 let position = media.position;
-                let seeked = snapshot.seek_revision != previous_seek;
-                previous_seek = snapshot.seek_revision;
+                let seeked = snapshot.state.seek_revision != previous_seek;
+                previous_seek = snapshot.state.seek_revision;
                 let row = snapshot
                     .state
                     .current

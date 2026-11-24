@@ -30,6 +30,7 @@ pub struct SymphoniaDecoder {
     reader: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
     spec: AudioSpec,
+    seekable: bool,
     track_id: u32,
     time_base: TimeBase,
     origin: i64,
@@ -62,6 +63,7 @@ impl SymphoniaDecoder {
         if let Some(extension) = extension {
             hint.with_extension(extension);
         }
+        let seekable = source.is_seekable();
         let media = MediaSourceStream::new(Box::new(MediaReader(source)), Default::default());
         let mut reader = symphonia::default::get_probe().probe(
             &hint,
@@ -140,6 +142,7 @@ impl SymphoniaDecoder {
             reader,
             decoder,
             spec,
+            seekable,
             track_id,
             time_base,
             origin,
@@ -149,6 +152,26 @@ impl SymphoniaDecoder {
             duration,
             gain,
         })
+    }
+
+    /// A fresh decoder can walk forward through formats delivered without byte ranges.
+    pub(crate) fn seek_from_start(&mut self, frame: u64) -> Result<()> {
+        if self.seekable {
+            return self.seek(frame);
+        }
+        self.seek_frame = Some(self.timestamp_at(frame)?);
+        Ok(())
+    }
+
+    fn timestamp_at(&self, frame: u64) -> Result<i64> {
+        let wanted = i64::try_from(frame)
+            .ok()
+            .and_then(|frame| self.origin.checked_add(frame))
+            .ok_or(Error::Seek)?;
+        if self.playable_end.is_some_and(|end| wanted >= end) {
+            return Err(Error::Seek);
+        }
+        Ok(wanted)
     }
 
     pub fn duration(&self) -> Option<Duration> {
@@ -227,13 +250,7 @@ impl Decoder for SymphoniaDecoder {
     }
 
     fn seek(&mut self, frame: u64) -> Result<()> {
-        let wanted = i64::try_from(frame)
-            .ok()
-            .and_then(|frame| self.origin.checked_add(frame))
-            .ok_or(Error::Seek)?;
-        if self.playable_end.is_some_and(|end| wanted >= end) {
-            return Err(Error::Seek);
-        }
+        let wanted = self.timestamp_at(frame)?;
 
         // Decode preroll before cutting to the requested sample. That primes
         // decoder history (e.g. the MP3 bit reservoir and AAC overlap).

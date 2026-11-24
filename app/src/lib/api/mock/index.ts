@@ -82,11 +82,11 @@ function createPlayer(): PlayerApi {
   let queue: QueueItem[] = rows(START_QUEUE);
   let state: PlayerState = {
     status: queue.length ? 'paused' : 'stopped', current: queue[0] ?? null, index: queue.length ? 0 : -1,
-    positionSecs: 0, volume: 0.7, muted: false, shuffle: false, repeat: 'all', queueRevision: 0,
+    positionSecs: 0, volume: 0.7, muted: false, shuffle: false, repeat: 'all', queueRevision: 0, revision: 0, seekRevision: 0,
   };
   const listeners = new Set<(state: PlayerState) => void>();
   const set = (patch: Partial<PlayerState>) => {
-    state = { ...state, ...patch };
+    state = { ...state, ...patch, revision: state.revision + 1 };
     for (const listener of listeners) listener(state);
   };
   const goTo = (index: number, status: PlayerState['status'] = state.status === 'stopped' ? 'playing' : state.status) => {
@@ -130,8 +130,14 @@ function createPlayer(): PlayerApi {
     pause: async () => { if (state.current) set({ status: 'paused' }); },
     next: async () => goTo(state.index + 1),
     previous: async () => (state.positionSecs > 3 ? set({ positionSecs: 0 }) : goTo(state.index - 1)),
-    seek: async (positionSecs) => {
-      if (state.current) set({ positionSecs: Math.min(Math.max(0, positionSecs), state.current.track.durationSecs) });
+    seek: async (positionSecs, queueId) => {
+      if (state.current?.queueId === queueId) {
+        set({
+          positionSecs: Math.min(Math.max(0, positionSecs), state.current.track.durationSecs),
+          seekRevision: state.seekRevision + 1,
+        });
+      }
+      return state;
     },
     setVolume: async (volume) => set({ volume: Math.min(1, Math.max(0, volume)), muted: false }),
     setMuted: async (muted) => set({ muted }),

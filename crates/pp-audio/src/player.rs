@@ -20,7 +20,7 @@ use crate::{
 };
 
 pub(crate) const MAX_CHANNELS: usize = 8;
-const POSITION_INTERVAL: Duration = Duration::from_millis(200);
+const POSITION_INTERVAL: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Position {
@@ -269,6 +269,16 @@ impl Restart {
     }
 }
 
+struct PendingSeek {
+    restart: Restart,
+    open: SeekOpen,
+}
+
+enum SeekOpen {
+    Loading(Duration, JoinHandle<Result<OpenTrack>>),
+    Ready(Box<OpenTrack>),
+}
+
 /// Drives decoding and queueing on a control or worker thread. Pump regularly
 /// (every few milliseconds during playback). Source I/O may block this thread.
 /// Output runs independently and publishes rendered progress without locking.
@@ -301,7 +311,7 @@ pub struct Player {
     overlap: Overlap,
     overlap_start: Option<u64>,
     overlap_frames: usize,
-    pending_seek: Option<(Restart, OpenTrack)>,
+    pending_seek: Option<PendingSeek>,
     waveform_cache: Option<WaveformCache>,
     scrobble: ScrobbleSettings,
     failed: bool,
@@ -411,7 +421,7 @@ impl Player {
 
     pub(crate) fn attach_output(&mut self, pipeline: Pipeline, device: DeviceId) {
         self.observe();
-        let pending_seek = self.pending_seek.take().map(|(restart, _)| restart);
+        let pending_seek = self.pending_seek.take().map(|pending| pending.restart);
         let was_seeking = pending_seek.is_some();
         let restart = pending_seek.or_else(|| {
             if self.is_finished() {
@@ -437,9 +447,12 @@ impl Player {
             restart
         });
         if restart.is_some() {
+            let target = restart.as_ref().map(|restart| restart.time);
             self.reset(restart);
-            if was_seeking {
-                self.pipeline.transport.complete_seek();
+            if let Some(target) = target.filter(|_| was_seeking)
+                && let Err(error) = self.seek(target)
+            {
+                self.emit(PlayerEvent::Error(error.to_string()));
             }
         } else {
             // Keep the ended queue position and scrobble bookkeeping until an edit
@@ -468,10 +481,15 @@ impl Player {
     }
 
     fn selected(&self) -> Option<TrackId> {
-        self.timeline
-            .front()
-            .map(|playback| playback.track)
-            .or(self.next)
+        self.pending_seek
+            .as_ref()
+            .map(|pending| pending.restart.track)
+            .or_else(|| {
+                self.timeline
+                    .front()
+                    .map(|playback| playback.track)
+                    .or(self.next)
+            })
     }
 
     pub fn enqueue(&mut self, source: impl Source + 'static) -> TrackId {
@@ -734,6 +752,9 @@ impl Player {
     }
 
     pub fn position(&self) -> Option<Position> {
+        if self.pending_seek.is_some() {
+            return None;
+        }
         self.pipeline.clock.position(self.pipeline.spec.rate)
     }
 
@@ -756,32 +777,78 @@ impl Player {
     }
 
     /// Seek on the item last rendered, even when the producer has moved on.
-    /// With a seek fade configured, the cursor moves after the callback fades out.
-    /// At that point the player invalidates the old PCM still in the ring. The
-    /// device may already have submitted one or more buffers for playback.
+    /// Slow sources prepare on one worker. A newer target supersedes its result
+    /// before any replacement PCM can reach the output.
     pub fn seek(&mut self, time: Duration) -> Result<()> {
         self.observe();
+        if let Some(PendingSeek {
+            restart,
+            open: SeekOpen::Loading(..),
+        }) = &mut self.pending_seek
+        {
+            restart.time = time;
+            return Ok(());
+        }
         let mut restart = self.resume_point().ok_or(Error::Seek)?;
-        let track = restart.track;
-        let result = OpenTrack::open(&*self.queue.items[&track].source, self.pipeline.spec, time);
-        let replacement = match result {
-            Ok(open) => open,
-            Err(error) => {
-                self.emit(PlayerEvent::Error(error.to_string()));
-                return Err(error);
+        restart.time = time;
+        let source = &self.queue.items[&restart.track].source;
+        let open = if source.background_io() {
+            SeekOpen::Loading(
+                time,
+                spawn_open(Arc::clone(source), self.pipeline.spec, time)?,
+            )
+        } else {
+            let replacement = OpenTrack::open(&**source, self.pipeline.spec, time)?;
+            if self.pipeline.transport.settings().seek_ms == 0
+                || self.position().is_none()
+                || self.pipeline.transport.silent.load(SeqCst)
+            {
+                self.apply_seek(restart, replacement);
+                self.refresh_state();
+                return Ok(());
+            }
+            SeekOpen::Ready(Box::new(replacement))
+        };
+        self.pending_seek = Some(PendingSeek { restart, open });
+        self.pipeline.transport.begin_seek();
+        self.refresh_state();
+        Ok(())
+    }
+
+    fn finish_seek(&mut self) -> Result<()> {
+        let Some(pending) = &self.pending_seek else {
+            return Ok(());
+        };
+        if (self.pipeline.transport.settings().seek_ms != 0
+            && !self.pipeline.transport.silent.load(SeqCst))
+            || matches!(&pending.open, SeekOpen::Loading(_, job) if !job.is_finished())
+        {
+            return Ok(());
+        }
+        let PendingSeek { mut restart, open } = self.pending_seek.take().expect("pending seek");
+        let replacement = match open {
+            SeekOpen::Ready(track) => *track,
+            SeekOpen::Loading(at, job) => {
+                let result = job.join().map_err(|_| Error::Prefetch);
+                if at != restart.time {
+                    let source = Arc::clone(&self.queue.items[&restart.track].source);
+                    let job = spawn_open(source, self.pipeline.spec, restart.time)?;
+                    self.pending_seek = Some(PendingSeek {
+                        open: SeekOpen::Loading(restart.time, job),
+                        restart,
+                    });
+                    return Ok(());
+                }
+                result??
             }
         };
-        restart.time = time;
-        if self.pipeline.transport.settings().seek_ms != 0
-            && self.position().is_some()
-            && !self.pipeline.transport.silent.load(SeqCst)
-        {
-            self.pending_seek = Some((restart, replacement));
-            self.pipeline.transport.begin_seek();
-        } else {
-            self.apply_seek(restart, replacement);
-        }
-        self.refresh_state();
+        restart.playback = self
+            .timeline
+            .front()
+            .copied()
+            .filter(|playback| playback.track == restart.track)
+            .or(restart.playback);
+        self.apply_seek(restart, replacement);
         Ok(())
     }
 
@@ -796,16 +863,10 @@ impl Player {
     /// or when a caller wants to drain the final device buffer.
     pub fn poll(&mut self) {
         self.observe();
-        if self.pipeline.transport.silent.load(SeqCst)
-            && let Some((mut restart, replacement)) = self.pending_seek.take()
-        {
-            restart.playback = self
-                .timeline
-                .front()
-                .copied()
-                .filter(|playback| playback.track == restart.track)
-                .or(restart.playback);
-            self.apply_seek(restart, replacement);
+        if let Err(error) = self.finish_seek() {
+            self.pipeline.transport.complete_seek();
+            self.last_position_event = None;
+            self.emit(PlayerEvent::Error(error.to_string()));
         }
         self.refresh_state();
         if let Some(position) = self.position() {
@@ -822,7 +883,7 @@ impl Player {
 
     pub fn pump(&mut self) -> Result<()> {
         self.poll();
-        if self.failed || self.controls.paused.load(SeqCst) {
+        if self.failed || self.pending_seek.is_some() || self.controls.paused.load(SeqCst) {
             return Ok(());
         }
         let result = self.fill();

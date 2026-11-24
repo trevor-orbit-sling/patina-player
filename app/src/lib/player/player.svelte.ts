@@ -9,10 +9,20 @@ import { theme } from '$lib/theme/theme.svelte';
 
 const SESSION = 'session.queue';
 
+interface SeekTarget { queueId: Id; positionSecs: number }
+
 class Player {
   state = $state.raw<PlayerState | null>(null);
   queue = $state.raw<QueueItem[]>([]);
   #queueRevision = -1;
+  #seekTarget = $state.raw<SeekTarget | null>(null);
+  #sendingSeek = false;
+
+  get positionSecs() {
+    return this.#seekTarget && this.current?.queueId === this.#seekTarget.queueId
+      ? this.#seekTarget.positionSecs
+      : this.state?.positionSecs ?? 0;
+  }
   #coverId: Id | null | undefined = undefined;
   /** When the user's last track-changing command started, for the re-theme timing. */
   #commandAt = 0;
@@ -39,6 +49,7 @@ class Player {
     await api.prefs.restoreQueue(saved.ids, saved.index, saved.positionSecs);
   }
   #receive(state: PlayerState) {
+    if (this.state && state.revision <= this.state.revision) return;
     this.state = state;
     if (state.queueRevision !== this.#queueRevision) {
       this.#queueRevision = state.queueRevision;
@@ -63,7 +74,26 @@ class Player {
   toggle = () => (this.playing ? api.player.pause() : api.player.play());
   next = () => this.#command(() => api.player.next());
   previous = () => this.#command(() => api.player.previous());
-  seek = (positionSecs: number) => api.player.seek(positionSecs);
+  seek = (positionSecs: number) => {
+    const queueId = this.current?.queueId;
+    if (!queueId) return;
+    this.#seekTarget = { queueId, positionSecs };
+    if (!this.#sendingSeek) void this.#sendSeeks();
+  };
+
+  async #sendSeeks() {
+    this.#sendingSeek = true;
+    while (this.#seekTarget) {
+      const target = this.#seekTarget;
+      try {
+        this.#receive(await api.player.seek(target.positionSecs, target.queueId));
+      } catch {
+        // Restore the latest position if the command failed before accepting the target.
+      }
+      if (this.#seekTarget === target) this.#seekTarget = null;
+    }
+    this.#sendingSeek = false;
+  }
   playQueueItem = (queueId: Id) => this.#command(() => api.player.playQueueItem(queueId));
   playNow = (trackIds: Id[], startIndex = 0) => this.#command(() => api.player.playNow(trackIds, startIndex));
   playNext = (trackIds: Id[]) => api.player.playNext(trackIds);

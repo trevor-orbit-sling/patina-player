@@ -37,7 +37,7 @@ impl OpenTrack {
         let frame = seek.as_nanos() * u128::from(spec.rate) / 1_000_000_000;
         let frame = u64::try_from(frame).map_err(|_| Error::Seek)?;
         if frame != 0 {
-            decoder.seek(frame)?;
+            decoder.seek_from_start(frame)?;
         }
         let mut block = Vec::new();
         if !decoder.decode(&mut block)? {

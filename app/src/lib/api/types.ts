@@ -37,6 +37,7 @@ export interface DesktopApi {
 }
 
 export interface PlaybackPosition {
+  seekRevision: number;
   queueId: Id | null;
   positionSecs: number;
 }
@@ -152,6 +153,8 @@ export interface PlayerState {
   repeat: RepeatMode;
   /** Changes whenever the queue's contents or order change, so the UI knows to re-read it. */
   queueRevision: number;
+  revision: number;
+  seekRevision: number;
 }
 
 export interface SearchResults {
@@ -242,7 +245,7 @@ export interface PlayerApi {
   pause(): Promise<void>;
   next(): Promise<void>;
   previous(): Promise<void>;
-  seek(positionSecs: number): Promise<void>;
+  seek(positionSecs: number, queueId: Id): Promise<PlayerState>;
   setVolume(volume: number): Promise<void>;
   setMuted(muted: boolean): Promise<void>;
   setShuffle(shuffle: boolean): Promise<void>;

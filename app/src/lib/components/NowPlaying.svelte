@@ -86,8 +86,8 @@
           {#if track.quality}<p class="pp-np__quality"><Icon name="audio-lines" /><span>{track.quality}</span></p>{/if}
         </div>
         <div>
-          <Wave class="pp-wave--xl" trackId={track.id} positionSecs={ps.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
-          <div class="pp-np__times"><span class="pp-time">{clock(ps.positionSecs)}</span><span class="pp-time pp-time--end">{clock(track.durationSecs)}</span></div>
+          <Wave class="pp-wave--xl" trackId={track.id} queueId={ps.current?.queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
+          <div class="pp-np__times"><span class="pp-time">{clock(player.positionSecs)}</span><span class="pp-time pp-time--end">{clock(track.durationSecs)}</span></div>
         </div>
         <div class="pp-np__controls">
           <button class="pp-icon-btn pp-icon-btn--l" aria-label="Shuffle" title="Shuffle" aria-pressed={ps.shuffle} onclick={() => api.player.setShuffle(!ps.shuffle)}><Icon name="shuffle" size="l" /></button>

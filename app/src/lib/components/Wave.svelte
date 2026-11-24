@@ -4,13 +4,16 @@
 
   /* The waveform is the seek slider: arrows seek 5 s, Page keys 30 s, Home goes to the start.
      The bars are an SVG mask over a two-colour gradient, so the played part is just a stop moving. */
-  let { trackId, positionSecs, durationSecs, onseek, decorative = false, class: extra = '' }: {
-    trackId: string; positionSecs: number; durationSecs: number; onseek?: (secs: number) => void; decorative?: boolean; class?: string;
+  let { trackId, queueId = trackId, positionSecs, durationSecs, onseek, decorative = false, class: extra = '' }: {
+    trackId: string; queueId?: string; positionSecs: number; durationSecs: number; onseek?: (secs: number) => void; decorative?: boolean; class?: string;
   } = $props();
 
   let el = $state<HTMLDivElement>();
   let width = $state(0);
-  const progress = $derived(durationSecs > 0 ? Math.min(1, positionSecs / durationSecs) : 0);
+  let drag = $state<{ pointer: number; queueId: string; seconds: number } | null>(null);
+  const dragging = $derived(drag?.queueId === queueId);
+  const displayed = $derived(dragging && drag ? drag.seconds : positionSecs);
+  const progress = $derived(durationSecs > 0 ? Math.min(1, displayed / durationSecs) : 0);
 
   /* Peaks come from the backend (PlayerApi.waveform). Until they arrive the bar is plain, never a spinner. */
   let all = $state.raw<number[] | null>(null);
@@ -45,16 +48,33 @@
     return () => observer.disconnect();
   });
 
-  function seekTo(event: PointerEvent) {
+  function pointerSeconds(event: PointerEvent) {
     const box = el!.getBoundingClientRect();
-    onseek?.(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * durationSecs);
+    return Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * durationSecs;
   }
   function onpointerdown(event: PointerEvent) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || drag || durationSecs <= 0) return;
     el!.setPointerCapture(event.pointerId);
-    seekTo(event);
+    drag = { pointer: event.pointerId, queueId, seconds: pointerSeconds(event) };
+  }
+  function onpointermove(event: PointerEvent) {
+    if (dragging && drag?.pointer === event.pointerId) drag.seconds = pointerSeconds(event);
+  }
+  function onpointerup(event: PointerEvent) {
+    if (drag?.pointer !== event.pointerId) return;
+    if (dragging) onseek?.(pointerSeconds(event));
+    drag = null;
+  }
+  function cancel(event: PointerEvent) {
+    if (drag?.pointer === event.pointerId) drag = null;
   }
   function onkeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && drag) {
+      drag = null;
+      event.stopPropagation();
+      return;
+    }
+    if (dragging || durationSecs <= 0) return;
     const step = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5, PageUp: 30, PageDown: -30 }[event.key];
     if (step) { event.preventDefault(); onseek?.(Math.min(durationSecs, Math.max(0, positionSecs + step))); }
     else if (event.key === 'Home') { event.preventDefault(); onseek?.(0); }
@@ -65,10 +85,10 @@
 {#if decorative}
   <div bind:this={el} class={['pp-wave', extra, !mask && 'is-loading']} style:--pp-progress={progress.toFixed(4)} style:--pp-wave-mask={mask}><div class="pp-wave__bars"></div></div>
 {:else}
-  <div bind:this={el} class={['pp-wave', extra, !mask && 'is-loading']} role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax={Math.round(durationSecs)}
-    aria-valuenow={Math.round(positionSecs)} aria-valuetext="{clock(positionSecs)} of {clock(durationSecs)}"
+  <div bind:this={el} class={['pp-wave', extra, !mask && 'is-loading', dragging && 'is-dragging']} role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax={Math.round(durationSecs)}
+    aria-valuenow={Math.round(displayed)} aria-valuetext="{clock(displayed)} of {clock(durationSecs)}"
     style:--pp-progress={progress.toFixed(4)} style:--pp-wave-mask={mask}
-    {onpointerdown} onpointermove={(event) => el!.hasPointerCapture(event.pointerId) && seekTo(event)} {onkeydown}>
+    {onpointerdown} {onpointermove} {onpointerup} onpointercancel={cancel} onlostpointercapture={cancel} {onkeydown}>
     <div class="pp-wave__bars"></div><div class="pp-wave__head"></div>
   </div>
 {/if}

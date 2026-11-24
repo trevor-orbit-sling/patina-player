@@ -49,8 +49,8 @@
         onclick={() => api.player.setRepeat(nextRepeat[ps.repeat])}><Icon name="repeat" />{#if ps.repeat === 'one'}<span class="one" aria-hidden="true">1</span>{/if}</button>
     </div>
     <div class="pp-transport__seek">
-      <span class="pp-time pp-time--end">{clock(ps.positionSecs)}</span>
-      <Wave trackId={track.id} positionSecs={ps.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
+      <span class="pp-time pp-time--end">{clock(player.positionSecs)}</span>
+      <Wave trackId={track.id} queueId={ps.current?.queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
       <span class="pp-time">{clock(track.durationSecs)}</span>
     </div>
     <div class="pp-transport__tools" onwheel={volumeWheel}>
