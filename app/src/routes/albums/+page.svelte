@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { api } from '$lib/api';
   import type { Album, AlbumSort } from '$lib/api';
@@ -16,12 +17,14 @@
   ];
   /* Genres link here with ?genre=<id>: the same page, narrowed, with a chip that drops the filter. */
   const genreId = $derived(page.url.searchParams.get('genre'));
+  /* Single click opens the album (Trevor's call); the hover badge and menu still play. */
+  const openAlbum = (album: Album) => void goto(albumHref(album.id));
   const genre = query(() => (genreId ? api.library.genre(genreId) : Promise.resolve(null)));
 </script>
 
 <Browser title="Albums" noun="album" icon="disc-3" settingsKey="albums" {sorts} fetch={(request) => api.library.albums(request)}
   fixedFilter={genreId ? { genreId } : undefined} chips={[{ key: 'favourite', label: 'Favourites' }, { key: 'lossless', label: 'Lossless' }]}
-  itemLabel={(album: Album) => `${album.title} by ${album.artist}`} onopen={(album) => void player.playAlbum(album.id)} actions={albumActions}
+  itemLabel={(album: Album) => `${album.title} by ${album.artist}`} onopen={openAlbum} onpick={openAlbum} actions={albumActions}
   emptyText="Albums appear here once a server is connected and its library has synced.">
   {#snippet filters()}
     {#if genreId}
