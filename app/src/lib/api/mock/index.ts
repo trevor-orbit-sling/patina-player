@@ -198,6 +198,8 @@ function createPlayer(): PlayerApi {
       goTo(Math.min(at, queue.length - 1), queue.length ? state.status : 'stopped');
     },
     subscribeWaveform: () => () => {},
+    lyrics: async () => null,
+    adjustLyrics: async () => 0,
     async waveform(queueId) {
       const trackId = queue.find((row) => row.queueId === queueId)?.track.id ?? queueId;
       let wave = waveforms.get(trackId);

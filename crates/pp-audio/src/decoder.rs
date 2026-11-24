@@ -59,18 +59,8 @@ impl SymphoniaDecoder {
             registry
         });
 
-        let mut hint = Hint::new();
-        if let Some(extension) = extension {
-            hint.with_extension(extension);
-        }
         let seekable = source.is_seekable();
-        let media = MediaSourceStream::new(Box::new(MediaReader(source)), Default::default());
-        let mut reader = symphonia::default::get_probe().probe(
-            &hint,
-            media,
-            Default::default(),
-            Default::default(),
-        )?;
+        let mut reader = probe(source, extension)?;
         let track = reader
             .default_track(TrackType::Audio)
             .ok_or(Error::NoTrack)?;
@@ -183,6 +173,59 @@ impl SymphoniaDecoder {
         self.gain = tags.fill_missing(self.gain);
         self.gain
     }
+}
+
+fn probe(source: Box<dyn SourceReader>, extension: Option<&str>) -> Result<Box<dyn FormatReader>> {
+    let mut hint = Hint::new();
+    if let Some(extension) = extension {
+        hint.with_extension(extension);
+    }
+    let media = MediaSourceStream::new(Box::new(MediaReader(source)), Default::default());
+    Ok(symphonia::default::get_probe().probe(
+        &hint,
+        media,
+        Default::default(),
+        Default::default(),
+    )?)
+}
+
+/// Read lyrics from the original container tags, including ID3 and Vorbis comments.
+pub fn embedded_lyrics(source: &dyn Source) -> Result<Option<crate::EmbeddedLyrics>> {
+    let input = source.open_cached().or_else(|_| source.open())?;
+    let mut reader = probe(input, source.extension())?;
+    let track = reader
+        .default_track(TrackType::Audio)
+        .ok_or(Error::NoTrack)?;
+    let id = u64::from(track.id);
+    let rate = track
+        .codec_params
+        .as_ref()
+        .and_then(|p| p.audio())
+        .and_then(|p| p.sample_rate)
+        .unwrap_or_default();
+    let mut metadata = reader.metadata();
+    let mut text = None;
+    while let Some(revision) = metadata.current() {
+        let tags = revision
+            .per_track
+            .iter()
+            .filter(|track| track.track_id == id)
+            .flat_map(|track| &track.metadata.tags)
+            .chain(&revision.media.tags);
+        for tag in tags {
+            match crate::lyrics::from_tag(&tag.raw, rate) {
+                synced @ Some(crate::EmbeddedLyrics::Synced(_)) => return Ok(synced),
+                candidate @ Some(crate::EmbeddedLyrics::Text(_)) if text.is_none() => {
+                    text = candidate
+                }
+                _ => {}
+            }
+        }
+        if metadata.pop().is_none() {
+            break;
+        }
+    }
+    Ok(text)
 }
 
 impl Decoder for SymphoniaDecoder {

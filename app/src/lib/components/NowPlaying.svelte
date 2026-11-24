@@ -9,6 +9,7 @@
   import { trackActions } from './actions';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
+  import Lyrics from './Lyrics.svelte';
   import { menu } from './menu.svelte';
   import QueueList from './QueueList.svelte';
   import Wave from './Wave.svelte';
@@ -27,6 +28,13 @@
   const volume = $derived(Math.round((ps?.muted ? 0 : (ps?.volume ?? 0)) * 100));
   const nextRepeat: Record<RepeatMode, RepeatMode> = { off: 'all', all: 'one', one: 'off' };
   const repeatLabel: Record<RepeatMode, string> = { off: 'Repeat: off', all: 'Repeat: whole queue', one: 'Repeat: this track' };
+
+  let lyricsOpen = $state(false);
+  let lyricsButton = $state<HTMLButtonElement>();
+  function openLyrics() {
+    lyricsOpen = true;
+    void tick().then(() => lyricsButton?.focus({ preventScroll: true }));
+  }
 
   let back = $state<HTMLButtonElement>();
   let queueButton = $state<HTMLButtonElement>();
@@ -77,7 +85,15 @@
   </header>
   {#if track && ps}
     <div class="pp-np__body" inert={shell.nowPlayingQueue}>
-      <div class="pp-np__art"><Cover coverId={track.coverId} label="Cover of {track.album}" /></div>
+      <div class="pp-np__art">
+        {#if lyricsOpen && ps.current}
+          <Lyrics queueId={ps.current.queueId} />
+        {:else}
+          <button class="pp-btn pp-btn--quiet" aria-label="Show lyrics for {track.title}" onclick={openLyrics}>
+            <Cover coverId={track.coverId} label="Cover of {track.album}" />
+          </button>
+        {/if}
+      </div>
       <div class="pp-np__side">
         <div>
           <h1 class="pp-np__title pp-selectable" title={track.title}>{track.title}</h1>
@@ -102,7 +118,8 @@
         <div class="pp-np__tools" onwheel={volumeWheel}>
           <button class="pp-icon-btn" aria-label="Favourite" title={track.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={track.favourite}
             onclick={() => api.player.setFavourite(track.id, !track.favourite)}><Icon name="heart" solid={track.favourite} /></button>
-          <button class="pp-icon-btn is-disabled" aria-label="Lyrics" aria-disabled="true" title="Lyrics arrive in a later version (roadmap 2.6)"><Icon name="mic-vocal" /></button>
+          <button class="pp-icon-btn" bind:this={lyricsButton} aria-label="Lyrics" aria-pressed={lyricsOpen}
+            title={lyricsOpen ? 'Hide lyrics' : 'Show lyrics'} onclick={() => lyricsOpen = !lyricsOpen}><Icon name="mic-vocal" /></button>
           <button class="pp-icon-btn" aria-label={ps.muted ? 'Unmute' : 'Mute'} title={ps.muted ? 'Unmute' : 'Mute'} aria-pressed={ps.muted} onclick={() => api.player.setMuted(!ps.muted)}>
             <Icon name={ps.muted || ps.volume === 0 ? 'volume-x' : 'volume-2'} />
           </button>

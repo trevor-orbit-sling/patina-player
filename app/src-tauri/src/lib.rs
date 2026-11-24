@@ -1,6 +1,7 @@
 mod covers;
 mod desktop;
 mod library;
+mod lyrics;
 mod player;
 mod prefs;
 mod server;
@@ -179,6 +180,8 @@ pub fn run() {
             player::player_play_list,
             player::player_shuffle_all,
             player::player_waveform,
+            lyrics::player_lyrics,
+            lyrics::player_adjust_lyrics,
             player::player_set_favourite,
             player::player_output_devices,
             player::player_set_output_device,

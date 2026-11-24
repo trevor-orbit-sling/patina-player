@@ -277,6 +277,16 @@ export interface PlayerApi {
   /** Current stream's waveform when its audio has been analysed. */
   waveform(queueId: Id): Promise<Waveform | null>;
   subscribeWaveform(listener: (update: WaveformUpdate) => void): () => void;
+  lyrics(queueId: Id): Promise<TrackLyrics | null>;
+  adjustLyrics(queueId: Id, deltaMs: number): Promise<number>;
+}
+
+export interface TrackLyrics {
+  lines: { start?: number; value: string }[];
+  synced: boolean;
+  offsetMs: number;
+  adjustmentMs: number;
+  source: 'structured' | 'legacy' | 'embedded';
 }
 
 export interface WaveformUpdate {

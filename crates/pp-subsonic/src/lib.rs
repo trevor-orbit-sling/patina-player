@@ -476,6 +476,16 @@ impl Client {
         )
         .await
     }
+    pub async fn get_lyrics(&self, artist: &str, title: &str) -> Result<Option<String>> {
+        let response = self
+            .body("getLyrics", &[("artist", artist), ("title", title)])
+            .await?;
+        Ok(response["lyrics"]["value"]
+            .as_str()
+            .filter(|text| !text.trim().is_empty())
+            .map(str::to_owned))
+    }
+
     pub async fn get_play_queue(&self) -> Result<PlayQueue> {
         let mut response = self.body("getPlayQueue", &[]).await?;
         match response.get_mut("playQueue") {

@@ -683,7 +683,7 @@
   .pp-np--over.is-animated { animation: pp-np-in var(--pp-dur-panel) var(--pp-ease-out); }
   @keyframes pp-np-in { from { opacity: 0; transform: translateY(16px); } }
   .pp-np__bg { object-fit: cover; block-size: 124%; inline-size: 124%; max-inline-size: none; }
-  .pp-np__art button { display: grid; place-items: center; inline-size: 100%; block-size: 100%; border-radius: var(--pp-radius-l); }
+  .pp-np__art > button { display: grid; place-items: center; inline-size: 100%; block-size: 100%; border-radius: var(--pp-radius-l); }
   .pp-np__queue {
     position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 3; inline-size: var(--pp-queue); max-inline-size: calc(100% - var(--pp-space-7));
     display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); background: var(--md-sys-color-surface-container); box-shadow: var(--pp-shadow-float);

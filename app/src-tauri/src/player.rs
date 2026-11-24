@@ -280,7 +280,7 @@ impl AudioCache {
         }
     }
 
-    async fn get(&self) -> Result<&StreamCache, Failure> {
+    pub(crate) async fn get(&self) -> Result<&StreamCache, Failure> {
         self.cache
             .get_or_try_init(|| {
                 let dir = self.directory.clone();
@@ -982,6 +982,25 @@ async fn prepare(app: &AppHandle, track_ids: Vec<String>) -> Result<Vec<Prepared
         .collect()
 }
 
+pub(crate) fn original_stream(
+    server: &str,
+    client: &pp_subsonic::Client,
+    track: &pp_subsonic::Track,
+) -> StreamRequest {
+    StreamRequest {
+        url: client
+            .stream_url(&track.id, None, Some("raw"))
+            .as_url()
+            .clone(),
+        headers: Default::default(),
+        cache_key: format!(
+            "{server}/{}:{:?}:{:?}:raw",
+            track.id, track.size, track.created
+        ),
+        extension: track.suffix.clone(),
+    }
+}
+
 async fn prepare_rows(
     app: &AppHandle,
     track_ids: Vec<String>,
@@ -1006,35 +1025,22 @@ async fn prepare_rows(
         .into_iter()
         .map(|row| {
             row.map(|(track, raw)| {
-                let mut audio = pp_audio::QueueItem::new(
-                    cache.source(StreamRequest {
-                        url: match &transcode {
-                            Some((format, rate)) => {
-                                client.stream_url(&track.id, *rate, Some(format))
-                            }
-                            None => client.stream_url(&track.id, None, Some("raw")),
-                        }
+                let mut request = original_stream(&id, &client, &raw);
+                if let Some((format, rate)) = &transcode {
+                    request.url = client
+                        .stream_url(&track.id, *rate, Some(format))
                         .as_url()
-                        .clone(),
-                        headers: Default::default(),
-                        cache_key: match &transcode {
-                            Some((format, rate)) => format!(
-                                "{id}/{}:{:?}:{:?}:{format}:{}",
-                                track.id,
-                                raw.size,
-                                raw.created,
-                                rate.unwrap_or(0)
-                            ),
-                            None => {
-                                format!("{id}/{}:{:?}:{:?}:raw", track.id, raw.size, raw.created)
-                            }
-                        },
-                        extension: match &transcode {
-                            Some((format, _)) => Some(format.clone()),
-                            None => raw.suffix,
-                        },
-                    }),
-                );
+                        .clone();
+                    request.cache_key = format!(
+                        "{id}/{}:{:?}:{:?}:{format}:{}",
+                        track.id,
+                        raw.size,
+                        raw.created,
+                        rate.unwrap_or(0)
+                    );
+                    request.extension = Some(format.clone());
+                }
+                let mut audio = pp_audio::QueueItem::new(cache.source(request));
                 audio.artist = Some(track.artist_id.clone());
                 audio.album = Some(track.album_id.clone());
                 audio.duration = (track.duration_secs > 0)
