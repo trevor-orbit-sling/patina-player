@@ -75,12 +75,18 @@ def main():
 
     def measure(label, seconds):
         until = time.monotonic() + seconds
+        previous = None
+        hz = os.sysconf('SC_CLK_TCK')
         while time.monotonic() < until and child.poll() is None:
+            now = time.monotonic()
             ps = processes(child.pid)
+            ticks = sum(x[2] for x in ps)
+            cpu = 0.0 if previous is None else max(0, ticks - previous[1]) / hz / (now - previous[0]) * 100
             samples.append({'scenario': label, 't_seconds': time.monotonic() - started,
                             'load': load(), 'pss_mib': sum(x[1] for x in ps) / 1024,
-                            'cpu_ticks': sum(x[2] for x in ps),
+                            'cpu_percent': round(cpu, 2), 'cpu_ticks': ticks,
                             'processes': ';'.join(str(x[0]) for x in ps)})
+            previous = (now, ticks)
             time.sleep(args.sample_seconds)
 
     try:
