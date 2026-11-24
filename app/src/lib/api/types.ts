@@ -334,8 +334,15 @@ export interface SettingsApi {
 }
 
 export interface CoverApi {
-  /** A URL an `<img>` can load under the app's CSP. */
-  url(coverId: Id): string;
+  /**
+   * A URL an `<img>` can load under the app's CSP.
+   *
+   * `sizePx` (added for 1.3) is the edge, in device pixels, the image will be drawn at. A backend
+   * that answers with a thumbnail of about that size saves the webview from rescaling a full cover
+   * for every tile on every paint, which is the largest cost of flinging the album grid. It is a
+   * hint: any size is a correct answer.
+   */
+  url(coverId: Id, sizePx?: number): string;
   /**
    * The image file itself, for colour extraction. Mock era only: once the Rust player exists it
    * re-themes on track change by itself and the UI stops carrying bytes.

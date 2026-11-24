@@ -19,6 +19,9 @@ def give_keyboard_focus(d):
     focused = drive.give_keyboard_focus(d)
     if js(d, "return location.pathname + location.search") != here:
         js(d, "history.back()"); time.sleep(0.5)
+    # In a 600 px tall window that click lands on the transport bar's track button and opens Now Playing.
+    if js(d, "const back = document.querySelector('.pp-np [aria-label=\"Back to library\"]'); if (back) back.click(); return !!back"):
+        time.sleep(0.3)
     js(d, "document.activeElement && document.activeElement.blur()")
     return focused
 from selenium.webdriver.common.action_chains import ActionChains
@@ -135,8 +138,8 @@ class Mouse:
         raise AssertionError(f"pointer did not reach {x},{y}: {js(self.d, 'return window.__ppPtr')}")
 
     def centre(self, element, dx=0, dy=0):
-        r = element.rect
-        return r["x"] + r["width"] / 2 + dx, r["y"] + r["height"] / 2 + dy
+        r = js(self.d, "const r = arguments[0].getBoundingClientRect(); return [r.x, r.y, r.width, r.height]", element)
+        return r[0] + r[2] / 2 + dx, r[1] + r[3] / 2 + dy
 
     def over(self, element, dx=0, dy=0):
         self.to(*self.centre(element, dx, dy))
@@ -148,7 +151,7 @@ class Mouse:
         self.over(element, dx, dy); self.down(button); self.up(button); time.sleep(pause)
 
     def double(self, element, pause=0.4):
-        self.over(element); self.down(); self.up(); self.down(); self.up(); time.sleep(pause)
+        self.over(element); self.down(); self.up(); time.sleep(0.06); self.down(); self.up(); time.sleep(pause)
 
     def glide(self, x, y, steps=6):
         """Move in steps, the way a drag is drawn, so the page sees the path and not just its end."""

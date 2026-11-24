@@ -11,6 +11,7 @@ export const hasCover = (id: Id) => urls.has(id);
 export const GENERATED_COVERS: Id[] = [...urls.keys()].sort();
 
 export const covers: CoverApi = {
+  /* The mock has one 256 px PNG per cover and ignores the size hint. */
   url: (id) => urls.get(id) ?? '',
   async bytes(id) {
     const url = urls.get(id);

@@ -8,6 +8,7 @@
  */
 import { tick } from 'svelte';
 import { jumpTimings } from '$lib/components/jump';
+import { prefs } from '$lib/prefs.svelte';
 import { calibrate, measure, nextFrame, type Saved } from '$lib/spike-list/timing';
 import { bench, type BenchTarget } from '$lib/virtual/Virtual.svelte';
 
@@ -61,5 +62,11 @@ async function fling(selector?: string): Promise<Saved & { label: string; view: 
 
 export function installProofHook() {
   if (sessionStorage.getItem('pp-proof') !== '1') return;
-  Object.assign(window, { __ppProof: { fling, jumpTimings, hasList: () => bench.target !== null } });
+  Object.assign(window, {
+    __ppProof: {
+      fling, jumpTimings, hasList: () => bench.target !== null,
+      /** Set saved view settings the way the UI does, so the page reacts and the change is stored. */
+      prefs: (patch: Record<string, object>) => { for (const [key, value] of Object.entries(patch)) prefs.set(key, value); prefs.flush(); },
+    },
+  });
 }

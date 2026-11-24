@@ -11,6 +11,8 @@
     flex?: number;
     min: number;
     num?: boolean;
+    /** A smaller floor for a narrow table, so the minimum window never needs a sideways scroll. */
+    tight?: number;
     /** Dropped first when the table is narrow. */
     optional?: boolean;
     /** Cannot be hidden or resized. */
@@ -18,11 +20,11 @@
   }
   const COLUMNS: Column[] = [
     { id: 'index', label: '#', width: 60, min: 40, num: true },
-    { id: 'title', label: 'Title', sort: 'title', width: 320, flex: 3, min: 200, fixed: true },
-    { id: 'artist', label: 'Artist', sort: 'artist', width: 180, flex: 1.3, min: 120 },
-    { id: 'album', label: 'Album', sort: 'album', width: 200, flex: 1.6, min: 140 },
+    { id: 'title', label: 'Title', sort: 'title', width: 320, flex: 3, min: 200, tight: 160, fixed: true },
+    { id: 'artist', label: 'Artist', sort: 'artist', width: 180, flex: 1.3, min: 120, tight: 100 },
+    { id: 'album', label: 'Album', sort: 'album', width: 200, flex: 1.6, min: 140, tight: 110 },
     { id: 'year', label: 'Year', sort: 'year', width: 52, min: 48, num: true, optional: true },
-    { id: 'playCount', label: 'Plays', sort: 'playCount', width: 64, min: 48, num: true, optional: true },
+    { id: 'playCount', label: 'Plays', sort: 'playCount', width: 72, min: 48, num: true, optional: true },
     { id: 'quality', label: 'Quality', width: 96, min: 64, optional: true },
     { id: 'favourite', label: 'Favourite', width: 28, min: 28 },
     { id: 'durationSecs', label: 'Time', sort: 'durationSecs', width: 64, min: 56, num: true },
@@ -91,15 +93,23 @@
   const layout = $derived(prefs.get<Layout>(key, { order: ORDER, widths: {}, hidden: [] }));
   /** Saved orders from an older build may miss a column or name one that is gone. */
   const order = $derived([...layout.order.filter((id) => BY_ID.has(id)), ...ORDER.filter((id) => !layout.order.includes(id))]);
-  const narrow = $derived(width > 0 && width < 760);
-  const shown = $derived(order.map((id) => BY_ID.get(id)!).filter((column) =>
-    !omit.includes(column.id) && !layout.hidden.includes(column.id) && !(narrow && column.optional)));
   const widthOf = (column: Column) => layout.widths[column.id];
+  /** The narrowest a set of columns can be drawn: fixed widths, the floors of the flexible ones, gaps and edges. */
+  const need = (columns: Column[], tight: boolean) =>
+    columns.reduce((sum, column) => sum + (widthOf(column) ?? (column.flex ? (tight ? column.tight ?? column.min : column.min) : column.width)), 0) + GAP * (columns.length - 1) + EDGE * 2;
+  const wanted = $derived(order.map((id) => BY_ID.get(id)!).filter((column) => !omit.includes(column.id) && !layout.hidden.includes(column.id)));
+  /* Year, Plays and Quality fold away when the table cannot fit them, and the flexible columns give
+     up some of their floor before the table ever scrolls sideways. That is left for a user who has
+     set widths that truly do not fit. */
+  const narrow = $derived(width > 0 && width < need(wanted, false));
+  const shown = $derived(narrow ? wanted.filter((column) => !column.optional) : wanted);
+  const cramped = $derived(narrow && width < need(shown, false));
+  const floor = (column: Column) => (cramped ? column.tight ?? column.min : column.min);
   const template = $derived(shown.map((column) => {
     const set = widthOf(column);
-    return set ? `${set}px` : column.flex ? `minmax(${column.min}px, ${column.flex}fr)` : `${column.width}px`;
+    return set ? `${set}px` : column.flex ? `minmax(${floor(column)}px, ${column.flex}fr)` : `${column.width}px`;
   }).join(' '));
-  const minWidth = $derived(shown.reduce((sum, column) => sum + (widthOf(column) ?? (column.flex ? column.min : column.width)), 0) + GAP * (shown.length - 1) + EDGE * 2);
+  const minWidth = $derived(need(shown, cramped));
   const save = (patch: Partial<Layout>) => prefs.set<Layout>(key, patch);
 
   function resize(column: Column, to: number, say = false) {

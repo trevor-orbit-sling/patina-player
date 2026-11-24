@@ -228,6 +228,13 @@
     {#if header}<div class="pp-virtual__head" style:block-size="{headerHeight}px">{@render header()}</div>{/if}
     {#if total === 0 && pages.loaded && empty}
       {@render empty()}
+    {:else if !pages.loaded}
+      <!-- First page still on its way after 300 ms: shapes of what is coming (ui-craft S3.21). -->
+      {#if pages.slow}
+        <div class={['pp-virtual__loading', grid && 'pp-virtual__loading--tiles']} aria-busy="true" aria-label="Loading">
+          {#each { length: grid ? 8 : 10 } as _, i (i)}<span class={['pp-skel', grid && 'pp-skel--cover']} style:inline-size={grid ? undefined : `${88 - (i % 4) * 9}%`}></span>{/each}
+        </div>
+      {/if}
     {:else}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (keyboard focus stays on the composite) -->
       <div class="pp-virtual__extent" style:block-size="{rows * rowH}px" {onclick} {ondblclick} {oncontextmenu} {onpointerdown}>

@@ -15,6 +15,8 @@
   const detail = query(() => api.library.playlist(id));
   /* No sort: a playlist plays in its own order. */
   const source = $derived(listSource({ filter: { playlistId: id } }));
+  /* The tracks are asked for at once, beside the heading, not after it. */
+  $effect.pre(() => void source.pages);
   let selected = $state(new Set<number>());
   const all = () => api.library.trackIds({ filter: { playlistId: id }, limit: 500 });
 </script>

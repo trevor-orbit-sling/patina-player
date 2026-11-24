@@ -588,7 +588,7 @@
   .pp-virtual__item--row { padding-inline: var(--pp-space-4); }
   .pp-virtual__body:focus-visible .pp-virtual__item.is-active { outline: 2px solid var(--pp-focus); outline-offset: -2px; }
   /* The cursor shows while the list has focus (a click or the keyboard), not on a page nobody has touched. */
-  .pp-virtual__body:focus .pp-virtual__item--tile.is-active .pp-cover { outline: 3px solid var(--md-sys-color-primary); outline-offset: 2px; }
+  .pp-virtual__body:focus .pp-virtual__item--tile.is-active :is(.pp-cover, .pp-tile__glyph) { outline: 3px solid var(--md-sys-color-primary); outline-offset: 2px; }
   .pp-virtual__body:focus-visible .pp-virtual__item--tile.is-active { outline: 0; }
   .pp-virtual__body:focus-visible .is-active .pp-tile__play { opacity: 1; transform: none; }
   .pp-virtual__body:focus .pp-virtual__item--row.is-active > .pp-qrow { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
@@ -596,6 +596,10 @@
   .pp-virtual__ghost { display: block; block-size: 10px; inline-size: 38%; margin: 11px var(--pp-space-5); border-radius: var(--pp-radius-xs); background: var(--md-sys-color-surface-container-highest); }
   .pp-virtual__item--row .pp-virtual__ghost { margin: 19px var(--pp-space-2); }
   .pp-virtual__ghost--cover { inline-size: 100%; block-size: auto; aspect-ratio: 1; margin: 0; border-radius: var(--pp-radius-m); }
+  .pp-virtual__loading { display: grid; gap: var(--pp-space-3); padding: var(--pp-space-3) var(--pp-space-5); }
+  .pp-virtual__loading .pp-skel { display: block; block-size: 20px; }
+  .pp-virtual__loading--tiles { grid-template-columns: repeat(auto-fill, minmax(var(--pp-tile), 1fr)); gap: var(--pp-space-5) var(--pp-space-4); }
+  .pp-virtual__loading--tiles .pp-skel { block-size: auto; }
   .pp-tile__title, .pp-tile__sub { color: inherit; text-decoration: none; }
   .pp-tile__sub { color: var(--md-sys-color-on-surface-variant); }
   :is(a, [data-href]):is(.pp-tile__title, .pp-tile__sub):is(:hover, .is-hover) { text-decoration: underline; text-underline-offset: 3px; }
@@ -621,6 +625,7 @@
   .pp-table--virtual .pp-table__row { grid-template-columns: var(--pp-table-cols); }
   .pp-table--virtual .pp-table__head { position: static; }
   .pp-table--virtual .pp-td--idx { display: block; text-align: end; }
+  .pp-table--virtual .pp-td--num { overflow: visible; text-overflow: clip; } /* numbers are never truncated */
   .pp-th-cell { position: relative; display: flex; block-size: 100%; min-inline-size: 0; }
   .pp-th__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pp-th:is(:focus-visible, .is-focus) { outline-offset: -2px; }
@@ -678,13 +683,17 @@
   }
   .pp-np__queue.is-animated { animation: pp-queue-in var(--pp-dur-panel) var(--pp-ease-out); }
   @keyframes pp-queue-in { from { transform: translateX(100%); } }
+  /* The side column is a grid: without an explicit track its one column grows to the longest unbroken title. */
+  .pp-np__side { grid-template-columns: minmax(0, 1fr); }
+  .pp-np__side > * { min-inline-size: 0; }
+  .pp-np__controls { flex-wrap: wrap; }
   .pp-np__next .pp-qrow__text { text-align: start; }
   .pp-np__lyrics-note { font-size: var(--pp-text-xs); color: var(--md-sys-color-on-surface-variant); }
 
   /* ---------- Mini-player (route /mini; the small window itself comes with desktop integration) ---------- */
   .pp-miniplayer { block-size: 100dvh; min-block-size: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--pp-space-3); align-items: center; padding: var(--pp-space-3); background: var(--md-sys-color-surface-container); overflow: hidden; }
   .pp-miniplayer__art { inline-size: clamp(56px, 30vh, 128px); }
-  .pp-miniplayer__side { display: grid; gap: var(--pp-space-1); min-inline-size: 0; }
+  .pp-miniplayer__side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pp-space-1); min-inline-size: 0; }
   .pp-miniplayer__controls { display: flex; align-items: center; gap: var(--pp-space-1); }
   .pp-miniplayer__controls .pp-time { margin-inline-start: auto; min-inline-size: 0; white-space: nowrap; }
   .pp-miniplayer .pp-wave { block-size: 28px; flex: none; }

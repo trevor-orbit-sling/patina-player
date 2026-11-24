@@ -50,7 +50,9 @@
     keyring: 'Couldn’t save the password in your keyring. Unlock the keyring and try again. Nothing was saved.',
     'api-key-required': 'This server wants an API key instead of a password. Paste a key issued by the server into the password field.',
   };
-  const fieldMessage = (field: 'url' | 'username' | 'password') => missing[field] ?? (failure?.field === field ? WORDS[failure.kind] : '');
+  /* A certificate problem is explained once, in the panel that also holds the fingerprint; the field only points at it. */
+  const fieldMessage = (field: 'url' | 'username' | 'password') => missing[field]
+    ?? (failure?.field !== field ? '' : failure.kind === 'certificate' ? 'This server’s certificate needs your approval. See below.' : WORDS[failure.kind]);
   /** A failure that belongs to no field is shown above the buttons instead. */
   const general = $derived(failure && (!failure.field || failure.kind === 'certificate') ? failure : null);
 

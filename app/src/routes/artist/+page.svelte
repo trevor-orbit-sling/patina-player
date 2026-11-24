@@ -20,6 +20,8 @@
   let sort = $state<{ key: TrackSort; descending: boolean }>({ key: 'album', descending: false });
   const list = live(() => ({ ...listSource({ sort, filter: { artistId: id } }), sort }));
   const source = $derived(list.current);
+  /* The tracks are asked for at once, beside the heading, not after it. */
+  $effect.pre(() => void source.pages);
   let selected = $state(new Set<number>());
   let chosen = $state('');
 
