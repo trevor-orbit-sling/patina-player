@@ -25,6 +25,12 @@ def wait_through_route(d, script, timeout=20):
         except WebDriverException as error:
             last_error = error
         time.sleep(.1)
+    try:
+        print(f'initial document: url={d.current_url!r}, title={d.title!r}', flush=True)
+        print(d.page_source[:3000], flush=True)
+        d.save_screenshot(str(Path('/tmp') / 'pp-bench-initial.png'))
+    except Exception as error:
+        print(f'initial document diagnostics failed: {error}', flush=True)
     if last_error:
         raise last_error
     raise TimeoutError(script)
