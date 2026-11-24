@@ -1,5 +1,5 @@
 """Run only under headless.sh with isolated XDG dirs and the local Navidrome."""
-import json, os, subprocess, time, urllib.request, zipfile
+import fcntl, json, os, subprocess, time, urllib.request, zipfile
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.common.options import ArgOptions
@@ -7,6 +7,8 @@ from selenium.webdriver.common.options import ArgOptions
 assert os.environ.get('PP_HEADLESS') == '1'
 root = Path(os.environ['PP_LOG_PROOF']).resolve()
 root.mkdir(parents=True, exist_ok=True)
+lock = open(root.parent / 'driver.lock', 'w')
+fcntl.flock(lock, fcntl.LOCK_EX)
 for name in ('config', 'cache', 'state', 'data'):
     (root / name).mkdir(exist_ok=True)
     os.environ['XDG_' + name.upper() + '_HOME'] = str(root / name)
