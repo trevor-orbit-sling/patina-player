@@ -29,7 +29,14 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| crate::schema().to_value());
 
 pub fn import(bytes: &[u8]) -> Result<Import> {
     let value = Budget::default().parse(bytes, 0)?;
-    validated(value)
+    let result = validated(value)?;
+    // JSON floats can grow during canonical serialization. A successful import must fit on export.
+    if bytes.len() > crate::MAX_BYTES / 2
+        && serde_json::to_vec(&result.style)?.len() > crate::MAX_BYTES
+    {
+        return Err(Error::invalid("canonical style exceeds size limit"));
+    }
+    Ok(result)
 }
 pub(crate) fn validated(mut value: Value) -> Result<Import> {
     if value["formatVersion"].as_u64() != Some(1) {
@@ -119,7 +126,7 @@ fn normalize(
         spec = &wrapped[0];
     }
     if let Some(reference) = spec["$ref"].as_str() {
-        spec = &SCHEMA.pointer(&reference[1..]).unwrap();
+        spec = SCHEMA.pointer(&reference[1..]).unwrap();
     }
     if spec.get("properties").is_some() && !value.is_object() {
         return Err(Error::invalid(format!("{path}: expected an object")));

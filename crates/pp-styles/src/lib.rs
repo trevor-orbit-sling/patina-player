@@ -29,3 +29,6 @@ impl Error {
         Self::Invalid(s.into())
     }
 }
+
+mod convert;
+pub use convert::{Conversion, Entry, Outcome, convert};

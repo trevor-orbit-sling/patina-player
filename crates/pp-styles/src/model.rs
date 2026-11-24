@@ -124,7 +124,7 @@ section!(Theme {
     radius: f64,
     /// Local system font family or one of the shell presets (system, noto, mono).
     font: String,
-    schemes: Schemes,
+    schemes: Box<Schemes>,
 });
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Schemes {
@@ -227,6 +227,7 @@ choices!(BackgroundStyle {
 });
 choices!(Action {
     None,
+    Stop,
     PlayPause,
     Previous,
     Next,
@@ -268,6 +269,9 @@ section!(Margins {
 });
 section!(Region {
     kind: RegionKind,
+    visible: bool,
+    #[schemars(range(min = 0, max = 100))]
+    width_percent: i32,
     placement: Placement,
     alignment: Alignment,
     margins: Margins
@@ -349,6 +353,9 @@ section!(Page {
     #[schemars(range(min=1,max=24))] grid_columns: i32,
     #[schemars(range(min=32,max=512))] grid_size: i32,
     #[schemars(range(min=0,max=64))] spacing: i32,
+    collapse_albums: bool, collapse_artists: bool, collapse_tracks: bool,
+    show_about: bool, show_album_quality: bool, show_similar_albums: bool, group_by_release_type: bool,
+    #[schemars(range(min=5,max=95))] header_width_percent: i32,
     center_text: bool, show_track_number: bool, show_track_thumbnails: bool, multiline_title: bool,
     show_albums: bool, show_artists: bool, show_album_artists: bool, show_top_tracks: bool,
     #[schemars(range(min=1,max=250))] top_tracks_count: i32, show_composer: bool, two_pane: bool

@@ -80,6 +80,7 @@
       "type": "string",
       "enum": [
         "none",
+        "stop",
         "play-pause",
         "previous",
         "next",
@@ -592,6 +593,24 @@
             "null"
           ]
         },
+        "collapseAlbums": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "collapseArtists": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "collapseTracks": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "columns": {
           "type": [
             "array",
@@ -625,13 +644,40 @@
           "maximum": 512,
           "minimum": 32
         },
+        "groupByReleaseType": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "headerWidthPercent": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "maximum": 95,
+          "minimum": 5
+        },
         "multilineTitle": {
           "type": [
             "boolean",
             "null"
           ]
         },
+        "showAbout": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "showAlbumArtists": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "showAlbumQuality": {
           "type": [
             "boolean",
             "null"
@@ -650,6 +696,12 @@
           ]
         },
         "showComposer": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "showSimilarAlbums": {
           "type": [
             "boolean",
             "null"
@@ -851,6 +903,21 @@
               "type": "null"
             }
           ]
+        },
+        "visible": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "widthPercent": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "maximum": 100,
+          "minimum": 0
         }
       }
     },
