@@ -2,6 +2,8 @@
 //! connection. All public read operations are offline.
 #![forbid(unsafe_code)]
 mod read;
+mod search;
+pub use search::*;
 mod store;
 mod sync;
 
@@ -62,13 +64,19 @@ impl Library {
         let mut db = library.writer()?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        match tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? {
-            0 => {
-                tx.execute_batch(include_str!("schema.sql"))?;
-                tx.pragma_update(None, "user_version", 1)?;
+        let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version > 2 {
+            return Err(Error::NewerSchema);
+        }
+        if version < 1 {
+            tx.execute_batch(include_str!("schema.sql"))?;
+        }
+        if version < 2 {
+            tx.execute_batch("DROP TRIGGER words_insert; DROP TRIGGER words_update; DROP TRIGGER words_delete; DROP TABLE words;")?;
+            for kind in search::KINDS {
+                tx.execute_batch(&include_str!("search-index.sql").replace("KIND", kind.key()))?;
             }
-            1 => (),
-            _ => return Err(Error::NewerSchema),
+            tx.pragma_update(None, "user_version", 2)?;
         }
         tx.commit()?;
         Ok(library)
@@ -111,5 +119,6 @@ pub(crate) fn fold(input: &str) -> String {
         .nfd()
         .filter(|c| !is_combining_mark(*c))
         .flat_map(char::to_lowercase)
+        .nfc()
         .collect()
 }
