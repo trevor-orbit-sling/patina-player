@@ -22,9 +22,10 @@
   let cover = $derived(Math.max(1, Math.floor(width / columns) - 20));
   let rowHeight = $derived(grid ? cover + 66 : 36);
   let rows = $derived(Math.ceil(library.total / columns));
-  let overscan = $derived(grid ? 1 : 5);
-  let firstRow = $derived(Math.max(0, Math.floor(top / rowHeight) - overscan));
-  let lastRow = $derived(Math.min(rows, Math.ceil((top + height) / rowHeight) + overscan));
+  let overscan = $derived(grid ? 1 : 3);
+  let batch = $derived(grid ? 1 : 3);
+  let firstRow = $derived(Math.max(0, Math.floor(top / (rowHeight * batch)) * batch - overscan));
+  let lastRow = $derived(Math.min(rows, Math.ceil((top + height) / (rowHeight * batch)) * batch + overscan));
   let first = $derived(firstRow * columns);
   let end = $derived(Math.min(library.total, lastRow * columns));
   let indexes = $derived(Array.from({ length: Math.max(0, end - first) }, (_, i) => first + i));
@@ -43,8 +44,9 @@
 
   function move(position: number) {
     viewport.scrollTop = position;
-    top = viewport.scrollTop;
-    return top;
+    // Scripted targets are pre-clamped. Let the native scroll event reconcile
+    // any clamping on jumps, without a forced read after the write.
+    top = position;
   }
 
   function switchView(next: View) {
@@ -83,14 +85,15 @@
   // on the previous frame so an empty but fast-scrolling viewport is detectable.
   function probe() {
     const items = windowEl.children;
-    const a = Math.floor(top / rowHeight) * columns;
-    const b = Math.min(library.total, Math.ceil((top + height) / rowHeight) * columns);
+    const scrollTop = viewport.scrollTop;
+    const a = Math.floor(scrollTop / rowHeight) * columns;
+    const b = Math.min(library.total, Math.ceil((scrollTop + height) / rowHeight) * columns);
     const base = Number(items[0]?.getAttribute('data-index'));
     let populated = items.length > 0 && a >= base && b <= base + items.length;
     for (let i = a; populated && i < b; i++) {
       populated = items[i - base].hasAttribute('data-loaded');
     }
-    return { populated, mounted: items.length };
+    return { populated, mounted: items.length, scrollTop };
   }
 
   async function benchmark() {
@@ -112,9 +115,10 @@
       }
       await waitFor(() => !!library.total && height > 0 && width > 0);
       const maxPx = rows * rowHeight - height;
-      const start = move(Math.floor(rows / 2) * rowHeight);
+      move(Math.floor(rows / 2) * rowHeight);
       await tick();
       await waitFor(() => probe().populated);
+      const start = viewport.scrollTop;
       const setup = { view, columns, rowHeight, totalItems: library.total,
         viewportWidth: width, viewportHeight: height };
       const fetched = library.fetched;
@@ -162,20 +166,20 @@
     onwheel={(e) => { if (running) e.preventDefault(); }}>
     <div class="extent" style:height={rows * rowHeight + 'px'}>
       <div class="window" class:tiles={grid} bind:this={windowEl}
-        style:transform={'translateY(' + firstRow * rowHeight + 'px)'}
+        style:transform={'translate3d(0,' + firstRow * rowHeight + 'px,0)'}
         style:--columns={columns} style:--row={rowHeight + 'px'} style:--cover={cover + 'px'}>
         {#each indexes as index (index)}
           {@const item = library.at(index)}
           <!-- svelte-ignore a11y_click_events_have_key_events (keyboard focus stays on the composite viewport) -->
-          <div class:tile={grid} class:track={!grid} class:table-columns={!grid}
+          <div class:tile={grid} class:palette1={grid && index % 3 === 1} class:palette2={grid && index % 3 === 2}
+            style:--angle={grid ? (27 + (index % 9) * 19) + 'deg' : undefined}
+            class:track={!grid} class:table-columns={!grid}
             class:selected={selected === index} role={grid ? 'option' : 'row'}
             aria-selected={selected === index} aria-rowindex={grid ? undefined : index + 1}
             aria-posinset={grid ? index + 1 : undefined} aria-setsize={grid ? library.total : undefined}
             id={'item-' + index} data-index={index} data-loaded={item ? '' : undefined}
             onclick={() => choose(index)}>
             {#if grid}
-              <div class={'art palette-' + index % 3} aria-hidden="true"
-                style:--angle={(27 + (index % 9) * 19) + 'deg'}></div>
               <strong>{item?.album ?? 'Loading…'}</strong>
               <small>{item?.artist ?? ''}</small>
             {:else}
@@ -229,9 +233,9 @@
   .table-columns { display: grid; align-items: center; gap: 18px; grid-template-columns: 5.5ch minmax(0, 1.25fr) minmax(0, .85fr) minmax(0, 1fr) 7ch; padding: 0 24px; }
   .table-columns > :last-child { text-align: right; }
   .table-head { flex: none; height: 33px; background: var(--panel); color: var(--quiet); font-size: 12px; border-block: 1px solid var(--line); }
-  .viewport { overflow: auto; flex: 1; min-height: 0; position: relative; overscroll-behavior: contain; }
+  .viewport { contain: strict; overflow: auto; flex: 1; min-height: 0; position: relative; overscroll-behavior: contain; }
   .extent { position: relative; }
-  .window { position: absolute; inset: 0 0 auto; }
+  .window { will-change: transform; position: absolute; inset: 0 0 auto; }
   .track { height: var(--row); color: var(--quiet); box-sizing: border-box; border-bottom: 1px solid var(--line); }
   .track, .tile, header { user-select: none; }
   .track > *, .tile > strong, .tile > small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -242,12 +246,12 @@
   .tile { box-sizing: border-box; height: var(--row); padding: 10px; }
   .tile > * { display: block; }
   .tile small { color: var(--quiet); margin-top: 2px; }
-  .art { height: var(--cover); margin-bottom: 7px; border-radius: 3px;
-    --from: var(--cover-a); --to: var(--cover-b);
+  .tile::before { content: ""; display: block; height: var(--cover); margin-bottom: 7px; border-radius: 3px;
     background: repeating-radial-gradient(ellipse at 25% 105%, transparent 0 12%, var(--from) 13% 14%, transparent 15% 19%),
       linear-gradient(var(--angle), var(--from), var(--to)); }
-  .palette-1 { --from: var(--cover-c); --to: var(--cover-d); }
-  .palette-2 { --from: var(--cover-e); --to: var(--cover-f); }
+  .tile { contain: strict; --from: var(--cover-a); --to: var(--cover-b); }
+  .palette1 { --from: var(--cover-c); --to: var(--cover-d); }
+  .palette2 { --from: var(--cover-e); --to: var(--cover-f); }
   footer { min-height: 64px; padding-block: 8px; box-sizing: border-box; border-top: 1px solid var(--line); background: var(--panel); }
   .readout { min-width: 0; color: var(--quiet); }
   .readout strong { color: var(--ink); font-size: 13px; margin-right: 10px; }
