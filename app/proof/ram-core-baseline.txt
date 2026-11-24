@@ -1,0 +1,7 @@
+CORE_SETUP tracks=100006 albums=8003 initial_page=100 tokio_default_workers=12
+CORE_SQLITE probe_connections=2 default_cache_size=-2000 (negative is KiB per connection); file descriptors do not equal connections
+CORE_PLAYBACK spectrum_frames=3601 audio_output=PipeWire / pp_proof_Wbm2lX (48000 Hz, 2 channels, f32) cached_disk_bytes=81094
+| Run | Phase | Valid / total | PSS median / range MiB | Rust live median MiB | Threads | Load range |
+|---|---|---:|---:|---:|---:|---:|
+| proof | idle | 12 / 12 | 12.03 / 11.50–12.11 | 0.13 | 13–13 | 6.48–7.94 |
+| proof | playing_spectrum | 5 / 13 | 27.88 / 24.89–27.93 | 2.78 | 20–21 | 6.88–7.75 |

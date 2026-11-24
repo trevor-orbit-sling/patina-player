@@ -6,4 +6,6 @@ not affiliated with it.
 
 Status: early development. See [roadmap.md](roadmap.md).
 
+For a headless Rust-core memory probe, see [the probe instructions](crates/pp-audio/examples/README-ram-core.md).
+
 Licence: GPL-3.0-or-later.
