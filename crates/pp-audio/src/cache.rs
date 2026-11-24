@@ -50,6 +50,7 @@ impl StreamCache {
     pub fn new(directory: impl AsRef<Path>, limit_bytes: u64) -> io::Result<Self> {
         let inner = Disk::open(directory.as_ref(), limit_bytes)?;
         let client = Client::builder()
+            .tls_backend_native()
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(10))
             .redirect(redirect::Policy::none())
@@ -263,6 +264,50 @@ struct Body {
     response: Response,
     position: u64,
     total: Option<u64>,
+    partial_page: Vec<u8>,
+}
+
+impl Body {
+    fn page_start(&self) -> u64 {
+        self.position - self.partial_page.len() as u64
+    }
+
+    fn read_fragment(&mut self, dst: &mut [u8]) -> io::Result<(usize, Option<(u64, Page)>)> {
+        let start = self.page_start();
+        let limit = dst.len().min(PAGE as usize - self.partial_page.len());
+        let limit = self.total.map_or(limit, |total| {
+            (total - self.position).min(limit as u64) as usize
+        });
+        let count = if limit == 0 {
+            0
+        } else {
+            self.response
+                .read(&mut dst[..limit])
+                .map_err(|_| invalid("sequential stream was interrupted"))?
+        };
+        if count == 0 {
+            if self.total.is_some_and(|total| self.position < total) {
+                return Err(invalid(
+                    "sequential body ended before the advertised length",
+                ));
+            }
+            self.total = Some(self.position);
+        }
+        self.position += count as u64;
+        self.partial_page.extend_from_slice(&dst[..count]);
+        let complete = self.partial_page.len() as u64 == PAGE || self.total == Some(self.position);
+        let page = complete.then(|| {
+            (
+                start,
+                Page {
+                    data: std::mem::take(&mut self.partial_page),
+                    total: self.total,
+                    ranged: false,
+                },
+            )
+        });
+        Ok((count, page))
+    }
 }
 
 struct HttpReader {
@@ -286,13 +331,22 @@ impl HttpReader {
             return Ok(());
         }
         let name = self.name(start);
-        let page = match self.source.cache.load(&name)? {
-            Some(page) => page,
-            None => {
-                let page = self.fetch(start)?;
-                self.source.cache.store(name, &page)?;
-                page
+        let page = if let Some(page) = self.source.cache.load(&name)? {
+            page
+        } else {
+            if self
+                .sequential
+                .as_ref()
+                .is_some_and(|body| body.page_start() <= start)
+            {
+                return Ok(());
             }
+            self.sequential = None;
+            let Some(page) = self.fetch(start)? else {
+                return Ok(());
+            };
+            self.source.cache.store(name, &page)?;
+            page
         };
         self.set_total(page.total)?;
         self.seekable = page.ranged;
@@ -341,21 +395,11 @@ impl HttpReader {
             })
     }
 
-    fn fetch(&mut self, start: u64) -> io::Result<Page> {
+    fn fetch(&mut self, start: u64) -> io::Result<Option<Page>> {
         let end = start.saturating_add(PAGE - 1);
         let mut data = Vec::with_capacity(PAGE as usize);
         let mut failure = invalid("range transfer was interrupted");
         for _ in 0..ATTEMPTS {
-            if self
-                .sequential
-                .as_ref()
-                .is_some_and(|body| body.position <= start)
-                && let Ok(page) = self.sequential_page(start)
-            {
-                return Ok(page);
-            }
-            self.sequential = None;
-
             let from = start + data.len() as u64;
             let response = match self.request(from, end) {
                 Ok(response) => response,
@@ -382,11 +426,11 @@ impl HttpReader {
                     let mut limited = response.take(count);
                     match limited.read_to_end(&mut data) {
                         Ok(read) if read as u64 == count => {
-                            return Ok(Page {
+                            return Ok(Some(Page {
                                 data,
                                 total: self.total,
                                 ranged: true,
-                            });
+                            }));
                         }
                         _ => failure = invalid("range body ended before the advertised length"),
                     }
@@ -396,16 +440,14 @@ impl HttpReader {
                     // read it progressively. Returning from an earlier offset can require a replay.
                     let total = response.content_length();
                     self.set_total(total)?;
+                    self.seekable = false;
                     self.sequential = Some(Body {
                         response,
                         position: 0,
                         total,
+                        partial_page: Vec::with_capacity(PAGE as usize),
                     });
-                    match self.sequential_page(start) {
-                        Ok(page) => return Ok(page),
-                        Err(err) => failure = err,
-                    }
-                    self.sequential = None;
+                    return Ok(None);
                 }
                 StatusCode::RANGE_NOT_SATISFIABLE => {
                     let total = response
@@ -416,11 +458,11 @@ impl HttpReader {
                         .and_then(|len| len.parse::<u64>().ok())
                         .filter(|&len| from >= len)
                         .ok_or_else(|| invalid("invalid unsatisfied range response"))?;
-                    return Ok(Page {
+                    return Ok(Some(Page {
                         data,
                         total: Some(total),
                         ranged: true,
-                    });
+                    }));
                 }
                 status if status.is_server_error() => {
                     failure = io::Error::other(format!("stream returned HTTP {}", status.as_u16()));
@@ -436,47 +478,51 @@ impl HttpReader {
         Err(failure)
     }
 
-    fn sequential_page(&mut self, start: u64) -> io::Result<Page> {
+    fn read_sequential(&mut self, dst: &mut [u8]) -> io::Result<usize> {
         let body = self.sequential.as_mut().expect("active sequential body");
-        while body.position <= start {
-            let position = body.position;
-            let limit = body
-                .total
-                .map_or(PAGE, |total| (total - position).min(PAGE));
-            let mut data = Vec::with_capacity(limit as usize);
-            (&mut body.response)
-                .take(limit)
-                .read_to_end(&mut data)
-                .map_err(|_| invalid("sequential stream was interrupted"))?;
-            if (data.len() as u64) < limit {
-                if body.total.is_some() {
-                    return Err(invalid(
-                        "sequential body ended before the advertised length",
-                    ));
-                }
-                body.total = Some(position + data.len() as u64);
+        if self.position < body.position {
+            let offset = (self.position - body.page_start()) as usize;
+            let cached = &body.partial_page[offset..];
+            let count = cached.len().min(dst.len());
+            dst[..count].copy_from_slice(&cached[..count]);
+            return Ok(count);
+        }
+
+        // If a prior request ended or a cache page was evicted, an endpoint
+        // without Range support may need to replay bytes to reach this position.
+        let mut skip_buffer = [0; 8192];
+        while let Some(skip) = self.position.checked_sub(body.position).filter(|&n| n != 0) {
+            let limit = skip.min(skip_buffer.len() as u64) as usize;
+            let (count, page) = body.read_fragment(&mut skip_buffer[..limit])?;
+            if let Some((start, page)) = page {
+                self.source
+                    .cache
+                    .store(format!("{}-{start}", self.source.key), &page)?;
             }
-            body.position += data.len() as u64;
-            let page = Page {
-                data,
-                total: body.total,
-                ranged: false,
-            };
-            if position == start {
-                return Ok(page);
-            }
-            self.source
-                .cache
-                .store(format!("{}-{position}", self.source.key), &page)?;
-            if body.total == Some(body.position) {
-                return Ok(Page {
-                    data: Vec::new(),
-                    total: body.total,
-                    ranged: false,
-                });
+            if count == 0 {
+                let total = body.total;
+                self.set_total(total)?;
+                return Ok(0);
             }
         }
-        Err(invalid("unaligned sequential range"))
+
+        let (count, page) = body.read_fragment(dst)?;
+        let total = body.total;
+        self.set_total(total)?;
+        if let Some((start, page)) = page {
+            self.source.cache.store(self.name(start), &page)?;
+        }
+        Ok(count)
+    }
+
+    fn copy_page(&self, start: u64, dst: &mut [u8]) -> io::Result<usize> {
+        let offset = (self.position - start) as usize;
+        if offset >= self.page.len() {
+            return Err(invalid("cache range ended before the stream length"));
+        }
+        let count = dst.len().min(self.page.len() - offset);
+        dst[..count].copy_from_slice(&self.page[offset..offset + count]);
+        Ok(count)
     }
 }
 
@@ -505,18 +551,30 @@ impl Read for HttpReader {
             return Ok(0);
         }
         let start = self.position / PAGE * PAGE;
-        self.load(start)?;
-        if self.total.is_some_and(|len| self.position >= len) {
-            return Ok(0);
+        let mut failure = invalid("sequential stream was interrupted");
+        for _ in 0..ATTEMPTS {
+            self.load(start)?;
+            if self.total.is_some_and(|len| self.position >= len) {
+                return Ok(0);
+            }
+            let result = if self.page_start == start {
+                self.copy_page(start, dst)
+            } else {
+                self.read_sequential(dst)
+            };
+            match result {
+                Ok(count) => {
+                    self.position += count as u64;
+                    return Ok(count);
+                }
+                Err(err) if self.sequential.is_some() => {
+                    self.sequential = None;
+                    failure = err;
+                }
+                Err(err) => return Err(err),
+            }
         }
-        let offset = (self.position - start) as usize;
-        if offset >= self.page.len() {
-            return Err(invalid("cache range ended before the stream length"));
-        }
-        let count = dst.len().min(self.page.len() - offset);
-        dst[..count].copy_from_slice(&self.page[offset..offset + count]);
-        self.position += count as u64;
-        Ok(count)
+        Err(failure)
     }
 }
 
