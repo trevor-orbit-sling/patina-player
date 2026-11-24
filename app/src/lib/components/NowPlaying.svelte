@@ -31,6 +31,10 @@
   const nextRepeat: Record<RepeatMode, RepeatMode> = { off: 'all', all: 'one', one: 'off' };
   const repeatLabel: Record<RepeatMode, string> = { off: 'Repeat: off', all: 'Repeat: whole queue', one: 'Repeat: this track' };
 
+  /* The cover is asked for at the size it is drawn: a bucket, so dragging the window edge does not refetch. */
+  let artEdge = $state(0);
+  let coverRatio = $state(1);
+  const coverSize = $derived(artEdge > 400 ? 1024 : artEdge > 200 ? 640 : 320);
   let lyricsOpen = $state(false);
   let lyricsButton = $state<HTMLButtonElement>();
   function openLyrics() {
@@ -73,11 +77,14 @@
   {#if track?.coverId}<img class="pp-cover pp-np__bg" src={api.covers.url(track.coverId)} alt="" draggable="false" />{/if}
   <span class="pp-np__veil"></span>
   <header class="pp-np__bar" data-tauri-drag-region="deep">
+    <div class="pp-np__bar-side">
     <WindowControls buttons={shell.buttons.left} />
     <button class="pp-icon-btn" bind:this={back} aria-label="Back to library" title="Back to library (Esc)" onclick={() => shell.closeNowPlaying()}><Icon name="chevron-down" size="l" /></button>
+    </div>
     <p class="pp-np__context">
       {#if ps && track}Track <strong>{ps.index + 1}</strong> of {counted(queue.length, 'track')} in the queue{:else}Nothing is playing{/if}
     </p>
+    <div class="pp-np__bar-side">
     <button class="pp-icon-btn" bind:this={queueButton} aria-label="Queue" title="Queue" aria-pressed={shell.nowPlayingQueue} aria-expanded={shell.nowPlayingQueue}
       onclick={(event) => toggleQueue(event.detail === 0)}><Icon name="panel-right" /></button>
     {#if track}
@@ -85,25 +92,28 @@
         onclick={(event) => menu.open(event, `Actions for ${track.title}`, trackActions([track.id], undefined, track).slice(1))}><Icon name="ellipsis" /></button>
     {/if}
     <WindowControls buttons={shell.buttons.right} />
+    </div>
   </header>
   {#if track && ps}
     <div class="pp-np__body" inert={shell.nowPlayingQueue}>
-      <div class="pp-np__art">
+     <div class="pp-np__group" style:--ratio={coverRatio}>
+      <div class="pp-np__art" bind:clientWidth={artEdge}>
         {#if lyricsOpen && queueId}
           <Lyrics {queueId} />
         {:else}
-          <button class="pp-btn pp-btn--quiet" aria-label="Show lyrics for {track.title}" onclick={openLyrics}>
-            <Cover coverId={track.coverId} label="Cover of {track.album}" />
+          <button class="pp-np__cover" aria-label="Show lyrics for {track.title}" onclick={openLyrics}>
+            <Cover coverId={track.coverId} label="Cover of {track.album}" size={coverSize} bind:ratio={coverRatio} />
           </button>
         {/if}
       </div>
       <div class="pp-np__side">
-        <div>
+        <div class="pp-np__top">
           <h1 class="pp-np__title pp-selectable" title={track.title}>{track.title}</h1>
           <p class="pp-np__album pp-selectable" title={track.album}>{track.album}</p>
           <p class="pp-np__artist pp-selectable" title={track.artist}>{track.artist}</p>
           <div class="pp-np__quality"><QualityControl /></div>
         </div>
+        <div class="pp-np__cluster">
         <div>
           <Wave class="pp-wave--xl" trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
           <div class="pp-np__times"><span class="pp-time">{clock(player.positionSecs)}</span><span class="pp-time pp-time--end">{clock(track.durationSecs)}</span></div>
@@ -129,6 +139,8 @@
           <input class="pp-slider" type="range" min="0" max="100" value={volume} aria-label="Volume" style:--pp-fill="{volume}%"
             oninput={(event) => api.player.setVolume(Number(event.currentTarget.value) / 100)} />
         </div>
+        </div>
+        <div class="pp-np__cluster">
         {#if next}
           <button class="pp-np__next" title="Skip to {next.track.title}" onclick={player.next}>
             <Cover coverId={next.track.coverId} class="pp-cover--s" />
@@ -136,7 +148,9 @@
             <span class="pp-qrow__sub pp-np__next-artist">{next.track.artist}</span>
           </button>
         {/if}
+        </div>
       </div>
+     </div>
     </div>
   {:else}
     <div class="pp-empty pp-np__idle">

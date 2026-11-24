@@ -2,7 +2,6 @@
   import '$lib/log';
   import '$lib/theme/tokens.css';
   import '$lib/theme/app.css';
-  import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -25,7 +24,7 @@
   import { servers } from '$lib/signin/servers.svelte';
   import { sync } from '$lib/signin/sync.svelte';
   import { theme } from '$lib/theme/theme.svelte';
-  import { shell } from '$lib/window/shell.svelte';
+  import { appWindow, shell } from '$lib/window/shell.svelte';
 
   let { children } = $props();
   const path = $derived(page.url.pathname.replace(/\/$/, '') || '/');
@@ -38,7 +37,7 @@
     // Theme first, then show the window: nobody sees the fallback colours flash. No
     // requestAnimationFrame here: a hidden window never gets a frame.
     await theme.start();
-    await getCurrentWindow().show().catch(() => {});
+    await appWindow()?.show().catch(() => {});
     await Promise.all([shell.start(), prefs.start(), servers.refresh()]);
     // First run, or a set-up that was closed half-way: the onboarding card is the only thing to show (roadmap 1.1).
     if (servers.loaded && !servers.error && !path.startsWith('/spike') && path !== '/mini') {

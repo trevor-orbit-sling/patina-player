@@ -1,9 +1,13 @@
 /** Window-level UI state shared by the frame's parts: title bar buttons, queue panel, Jump. */
+import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { loadButtonLayout, parseButtonLayout, DEFAULT_BUTTON_LAYOUT, type ButtonLayout } from './layout';
 
 /** The queue docks beside the browser from this window width (DESIGN.md section 3). */
 const DOCK_QUERY = '(min-width: 1200px)';
+
+/** The app's window, or `null` in a plain browser (`just ui`, ?mock), where there is no window to drive. */
+export const appWindow = () => (isTauri() ? getCurrentWindow() : null);
 
 class Shell {
   buttons = $state.raw<ButtonLayout>(parseButtonLayout(DEFAULT_BUTTON_LAYOUT));
@@ -40,9 +44,9 @@ class Shell {
       this.queueInstant = true;
       this.#queueOver = false; // never land with the panel covering the browser
     });
-    const win = getCurrentWindow();
-    const sync = async () => { this.maximized = await win.isMaximized().catch(() => false); };
-    void win.onResized(sync);
+    const win = appWindow();
+    const sync = async () => { this.maximized = (await win?.isMaximized().catch(() => false)) ?? false; };
+    void win?.onResized(sync);
     void sync();
     this.buttons = await loadButtonLayout();
   }

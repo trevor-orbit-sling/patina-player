@@ -484,13 +484,33 @@
   .pp-np__veil { position: absolute; inset: 0; z-index: -1; background: var(--pp-veil); }
   .pp-np[data-bg="solid"] .pp-np__bg { display: none; }
   .pp-np[data-bg="solid"] .pp-np__veil { background: var(--md-sys-color-surface); }
-  .pp-np__bar { display: flex; align-items: center; gap: var(--pp-space-2); padding-inline: var(--pp-space-2); }
-  .pp-np__context { flex: 1; text-align: center; font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Three columns so the context line sits on the window's centre line, as the composition below does, whatever buttons flank it. */
+  .pp-np__bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--pp-space-2); padding-inline: var(--pp-space-2); }
+  .pp-np__bar-side { display: flex; align-items: center; gap: var(--pp-space-2); min-inline-size: 0; }
+  .pp-np__bar-side:last-child { justify-content: end; }
+  .pp-np__context { text-align: center; min-inline-size: 0; font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pp-np__context strong { color: var(--md-sys-color-on-surface); font-weight: 650; }
-  .pp-np__body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); gap: var(--pp-space-6); padding: var(--pp-space-4) var(--pp-space-7) var(--pp-space-6); min-block-size: 0; align-items: center; }
-  .pp-np__art { block-size: 100%; min-block-size: 0; display: grid; place-items: center; container-type: size; }
-  .pp-np__art .pp-cover { inline-size: min(100cqw, 100cqh); border-radius: var(--pp-radius-l); box-shadow: var(--pp-shadow-cover); }
-  .pp-np__side { display: grid; gap: var(--pp-space-5); min-inline-size: 0; max-inline-size: 520px; }
+  /*
+   * One centred composition (plan section 5): the cover and the info column as a group, 48 px apart,
+   * in the middle of the window. The cover is as tall as the space allows, up to 46% of the window's
+   * width; the info column is exactly as tall as the cover and nearly as wide (360 to 640 px).
+   * Nothing sits behind the cover: it is the object.
+   */
+  .pp-np__body { container: ppnp / size; display: grid; place-items: center; padding: var(--pp-space-4) var(--pp-space-7) var(--pp-space-6); min-block-size: 0; min-inline-size: 0; }
+  .pp-np__group {
+    --gap: var(--pp-space-7);
+    --edge: max(200px, min(100cqh, 46vw, 100cqw - var(--gap) - 360px));
+    --info: clamp(360px, min(var(--edge), 100cqw - var(--edge) - var(--gap)), 640px);
+    display: grid; grid-template-columns: var(--edge) var(--info); gap: var(--gap); block-size: var(--edge); min-inline-size: 0;
+  }
+  .pp-np__art { inline-size: var(--edge); block-size: var(--edge); min-inline-size: 0; display: grid; place-items: center; }
+  /* A cover that is not square keeps its shape inside the square slot: --ratio is its width over its height. */
+  .pp-np__cover { inline-size: calc(var(--edge) * min(1, var(--ratio, 1))); aspect-ratio: var(--ratio, 1); border-radius: var(--pp-radius-l); transition: transform var(--pp-dur-press) var(--pp-ease-out); }
+  .pp-np__cover:is(:active, .is-active) { transform: scale(0.99); }
+  .pp-np__cover .pp-cover { inline-size: 100%; block-size: 100%; aspect-ratio: auto; border-radius: var(--pp-radius-l); box-shadow: var(--pp-shadow-cover); }
+  /* Three clusters filling the cover's height: the track at its top edge, the controls in the middle, what is next at its bottom edge. */
+  .pp-np__side { display: flex; flex-direction: column; justify-content: space-between; gap: var(--pp-space-4); block-size: 100%; min-block-size: 0; min-inline-size: 0; }
+  .pp-np__cluster { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--pp-space-4); min-inline-size: 0; }
   .pp-np__title { font-size: var(--pp-text-2xl); font-weight: 700; line-height: 1.18; letter-spacing: -0.015em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; text-wrap: balance; }
   .pp-np__album { font-size: var(--pp-text-l); color: var(--md-sys-color-on-surface-variant); margin-block-start: var(--pp-space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pp-np__artist { font-size: var(--pp-text-l); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -502,9 +522,22 @@
   .pp-np__next { display: flex; align-items: center; gap: var(--pp-space-3); padding: var(--pp-space-2); border-radius: var(--pp-radius-s); background: var(--pp-state-hover); min-inline-size: 0; }
   .pp-np__next { padding: var(--pp-space-2); inline-size: 100%; }
   .pp-np__next:is(:hover, .is-hover) { background: var(--pp-state-press); }
+  /* Narrow window: the cover above, the info below, still one centred column. */
   @container ppwin (max-width: 1099px) {
-    .pp-np__body { grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr); padding-inline: var(--pp-space-5); gap: var(--pp-space-5); }
-    .pp-np__side { gap: var(--pp-space-4); }
+    .pp-np__body { padding: var(--pp-space-2) var(--pp-space-5) var(--pp-space-4); }
+    .pp-np__group {
+      /* The info below needs about 350 px: a two-line title, the waveform, the controls and the volume row. */
+      --edge: clamp(120px, min(100cqw, 100cqh - 366px), 520px);
+      --info: min(100cqw, max(var(--edge), 480px));
+      grid-template-columns: var(--info); grid-template-rows: var(--edge) auto; gap: var(--pp-space-4); block-size: auto; justify-items: center;
+    }
+    .pp-np__side { inline-size: 100%; block-size: auto; gap: var(--pp-space-3); text-align: center; }
+    .pp-np__cluster { gap: var(--pp-space-3); }
+    .pp-np__title { -webkit-line-clamp: 2; line-clamp: 2; font-size: var(--pp-text-xl); }
+    .pp-np__quality { justify-content: center; margin-block-start: var(--pp-space-1); }
+    .pp-np .pp-wave--xl { block-size: 48px; }
+    /* No room for it: the queue button in the bar shows what is next. */
+    .pp-np__next { display: none; }
   }
 
   /* ---------- Settings ---------- */
@@ -684,16 +717,13 @@
   .pp-np--over.is-animated { animation: pp-np-in var(--pp-dur-panel) var(--pp-ease-out); }
   @keyframes pp-np-in { from { opacity: 0; transform: translateY(16px); } }
   .pp-np__bg { object-fit: cover; block-size: 124%; inline-size: 124%; max-inline-size: none; }
-  .pp-np__art > button { display: grid; place-items: center; inline-size: 100%; block-size: 100%; border-radius: var(--pp-radius-l); }
   .pp-np__queue {
     position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 3; inline-size: var(--pp-queue); max-inline-size: calc(100% - var(--pp-space-7));
     display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); background: var(--md-sys-color-surface-container); box-shadow: var(--pp-shadow-float);
   }
   .pp-np__queue.is-animated { animation: pp-queue-in var(--pp-dur-panel) var(--pp-ease-out); }
   @keyframes pp-queue-in { from { transform: translateX(100%); } }
-  /* The side column is a grid: without an explicit track its one column grows to the longest unbroken title. */
-  .pp-np__side { grid-template-columns: minmax(0, 1fr); }
-  .pp-np__side > * { min-inline-size: 0; }
+  .pp-np__cluster > * { min-inline-size: 0; }
   .pp-np__controls { flex-wrap: wrap; }
   .pp-np__next .pp-qrow__text { text-align: start; }
   .pp-np__lyrics-note { font-size: var(--pp-text-xs); color: var(--md-sys-color-on-surface-variant); }
