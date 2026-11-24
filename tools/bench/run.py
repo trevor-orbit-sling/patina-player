@@ -46,10 +46,11 @@ def main():
         ap.error('provide an application launch command after --')
     args.out.mkdir(parents=True, exist_ok=True)
     sock_path = Path(os.environ.get('PP_BENCH_SOCKET', f'/tmp/pp-bench-{os.getpid()}.sock'))
+    metrics_path = args.out / f'{args.name}-metrics.json'
     sock_path.unlink(missing_ok=True)
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(str(sock_path)); server.listen(1); server.settimeout(0.2)
-    env = dict(os.environ, PP_BENCH_SOCKET=str(sock_path))
+    env = dict(os.environ, PP_BENCH_SOCKET=str(sock_path), PP_BENCH_METRICS_PATH=str(metrics_path))
     started = time.monotonic()
     child = subprocess.Popen(args.command, env=env, start_new_session=True)
     conn = None
@@ -120,8 +121,13 @@ def main():
                           'mean_cpu_percent': round(sum(cpus) / len(cpus), 2),
                           'peak_cpu_percent': round(max(cpus), 2),
                           'load_max': round(max(s['load'] for s in rows), 2)}
+    try:
+        toolkit_metrics = json.loads(metrics_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        toolkit_metrics = None
     summary = {'name': args.name, 'headless_mode_requested': os.environ.get('PP_HEADLESS_SIZE', '1920x1200'),
                'first_frame_seconds': round(startup, 3), 'first_frame_load': events[-1][2], 'scenarios': metrics,
+               'toolkit_metrics': toolkit_metrics,
                'load_max': round(max(loads), 2), 'eligible_load_lt_8': max(loads) < 8,
                'samples': len(samples), 'csv': str(csv_path)}
     (args.out / f'{args.name}.json').write_text(json.dumps(summary, indent=2) + '\n')
