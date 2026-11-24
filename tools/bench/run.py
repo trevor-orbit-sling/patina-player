@@ -120,7 +120,8 @@ def main():
                           'mean_cpu_percent': round(sum(cpus) / len(cpus), 2),
                           'peak_cpu_percent': round(max(cpus), 2),
                           'load_max': round(max(s['load'] for s in rows), 2)}
-    summary = {'name': args.name, 'first_frame_seconds': round(startup, 3), 'scenarios': metrics,
+    summary = {'name': args.name, 'headless_mode_requested': os.environ.get('PP_HEADLESS_SIZE', '1920x1200'),
+               'first_frame_seconds': round(startup, 3), 'first_frame_load': events[-1][2], 'scenarios': metrics,
                'load_max': round(max(loads), 2), 'eligible_load_lt_8': max(loads) < 8,
                'samples': len(samples), 'csv': str(csv_path)}
     (args.out / f'{args.name}.json').write_text(json.dumps(summary, indent=2) + '\n')
