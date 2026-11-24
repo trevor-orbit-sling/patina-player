@@ -353,3 +353,132 @@ fn stalled_network_does_not_block_the_pump_or_hide_buffering() {
         "Slow HTTP: {positions} position events in 1.05 s during the gated range, then playback resumed"
     );
 }
+
+#[test]
+#[ignore = "run optimized for the 2-second waveform latency requirement"]
+fn cached_five_minute_waveform_is_ready_during_first_play() {
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    use pp_audio::WaveformBucket;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.flac");
+    let status = Command::new("ffmpeg")
+        .args([
+            "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+            "aevalsrc=if(lt(t\\,150)\\,0.5\\,0.25)*sin(2*PI*1000*t)|if(lt(t\\,150)\\,-0.5*sin(2*PI*1000*t)\\,0):s=48000:d=300",
+            "-c:a", "flac", "-sample_fmt", "s16", "-threads", "1",
+        ])
+        .arg(&path)
+        .status().unwrap();
+    assert!(status.success());
+    let bytes = std::fs::read(&path).unwrap();
+    let size = bytes.len() as u64;
+    let server = RangeServer::start(bytes, |_| Reply::Range);
+    let cache_dir = dir.path().join("cache");
+    let cache = StreamCache::new(&cache_dir, size * 2).unwrap();
+    let key = "fixture/5min-flac/revision-1";
+    let source = server.source(&cache, key);
+    let mut download = source.open().unwrap();
+    let before = server.requests();
+    assert_eq!(before, [0]);
+    assert!(source.open_cached().is_err());
+    assert_eq!(server.requests(), before);
+    assert_eq!(
+        std::io::copy(&mut download, &mut std::io::sink()).unwrap(),
+        size
+    );
+    drop(download);
+    let before = server.requests();
+    assert!(cache.waveform(key).unwrap().is_none());
+
+    let (mut player, mut output) = Player::new(
+        AudioSpec {
+            rate: 48_000,
+            channels: CHANNELS,
+        },
+        4096,
+    )
+    .unwrap();
+    let first_play = Instant::now();
+    let id = player.enqueue(source);
+    wait_for_buffer(&mut player, 4096);
+    let mut pcm = [0.0; 480 * CHANNELS];
+    let mut capture = Vec::new();
+    let mut phase = 0;
+    let (elapsed, waveform) = loop {
+        player.pump().unwrap();
+        assert_eq!(
+            output.render(&mut pcm),
+            480,
+            "waveform worker starved playback"
+        );
+        for (&actual, index) in pcm.iter().zip(0..) {
+            let omega = std::f64::consts::TAU * ((phase + index / 2) % 48) as f64 / 48.0;
+            let expected = (0.5 * omega.sin()) as f32 * if index % 2 == 0 { 1.0 } else { -1.0 };
+            assert!((actual - expected).abs() <= 0.000_04);
+        }
+        phase += 480;
+        capture.extend(pcm.iter().flat_map(|sample| sample.to_le_bytes()));
+        let elapsed = first_play.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "waveform took {elapsed:?}"
+        );
+        if let Some(waveform) = player.waveform(id).unwrap() {
+            break (elapsed, waveform);
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(waveform.buckets.len(), 1500);
+    assert!(
+        waveform.buckets[..750]
+            .iter()
+            .all(|&bucket| bucket == (WaveformBucket { peak: 128, rms: 90 }))
+    );
+    assert!(
+        waveform.buckets[750..]
+            .iter()
+            .all(|&bucket| bucket == (WaveformBucket { peak: 64, rms: 32 }))
+    );
+    assert_eq!(server.requests(), before);
+    assert_eq!(cache.waveform(key).unwrap(), Some(waveform.clone()));
+    drop(player);
+    // The stream decode worker releases its handle asynchronously on drop.
+    let deadline = Instant::now() + TIMEOUT;
+    drop(cache);
+    loop {
+        match StreamCache::new(&cache_dir, size * 2) {
+            Ok(cache) => {
+                assert_eq!(cache.waveform(key).unwrap(), Some(waveform.clone()));
+                break;
+            }
+            Err(error) => {
+                assert!(Instant::now() < deadline, "{error}");
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
+    }
+    println!(
+        "Waveform ready in {:.1} ms from first play on cached 5-minute FLAC: {} buckets, {} continuous PCM frames, 0 HTTP requests during playback and analysis",
+        elapsed.as_secs_f64() * 1000.0,
+        waveform.buckets.len(),
+        phase,
+    );
+    if let Some(proof) = std::env::var_os("PP_AUDIO_PROOF_DIR").map(PathBuf::from) {
+        std::fs::create_dir_all(&proof).unwrap();
+        std::fs::write(proof.join("waveform-playback.f32le"), capture).unwrap();
+        std::fs::write(
+            proof.join("waveform.json"),
+            serde_json::to_vec(&waveform).unwrap(),
+        )
+        .unwrap();
+        let entry = std::fs::read_dir(cache_dir.join("waveforms"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        std::fs::copy(entry.path(), proof.join("waveform-cache.bin")).unwrap();
+    }
+}

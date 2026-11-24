@@ -15,6 +15,11 @@
 //! applies no DSP. Set [QueueItem::track_number] and [QueueItem::album] for smart
 //! crossfade. DSP is applied to rendered PCM, including frames already queued.
 //!
+//! [Player::waveform] fetches analyzed peak/RMS for a queue item. [StreamCache]
+//! schedules analysis of complete cached media, including when playback first
+//! reaches the end of a download. For local files, set [Player::set_waveform_cache]
+//! and give the item a stable [QueueItem::waveform_key].
+//!
 //! The playback tests generate fixtures with FFmpeg (including libmp3lame,
 //! libvorbis and libopus). Device builds need the ALSA and PipeWire headers
 //! and libclang for the PipeWire bindings. HTTPS uses native TLS with the
@@ -35,6 +40,7 @@ mod route;
 mod source;
 mod track;
 mod transition;
+mod waveform;
 
 pub use cache::{StreamCache, StreamRequest, StreamSource, Url, header};
 pub use decoder::{Decoder, SymphoniaDecoder};
@@ -47,6 +53,7 @@ pub use profile::DeviceProfile;
 pub use queue::{QueueItem, QueueSnapshot, Repeat, Shuffle, TrackId};
 pub use source::{LocalFile, Source, SourceReader};
 pub use transition::{CrossfadeCurve, CrossfadeSettings, TransportFades};
+pub use waveform::{Waveform, WaveformBucket, WaveformCache};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AudioSpec {

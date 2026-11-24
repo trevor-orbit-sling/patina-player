@@ -2,6 +2,8 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use crate::WaveformCache;
+
 /// Opens independent readers at byte zero for playback, prefetch and seek.
 ///
 /// A growing cache can schedule missing byte ranges when read. Its reader must wait
@@ -12,6 +14,17 @@ pub trait Source: Send + Sync {
     fn open(&self) -> io::Result<Box<dyn SourceReader>>;
 
     fn extension(&self) -> Option<&str> {
+        None
+    }
+
+    /// Open independently readable, fully cached media for low-priority analysis.
+    /// Return an error without issuing a network request when data is missing.
+    fn open_cached(&self) -> io::Result<Box<dyn SourceReader>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// Default waveform destination and stable media key for this source.
+    fn waveform_target(&self) -> Option<(&WaveformCache, &str)> {
         None
     }
 
@@ -52,6 +65,10 @@ impl Source for LocalFile {
 
     fn extension(&self) -> Option<&str> {
         self.0.extension()?.to_str()
+    }
+
+    fn open_cached(&self) -> io::Result<Box<dyn SourceReader>> {
+        self.open()
     }
 }
 

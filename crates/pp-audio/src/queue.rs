@@ -15,6 +15,8 @@ pub struct QueueItem {
     pub album: Option<String>,
     /// One-based track number, used to preserve contiguous album transitions.
     pub track_number: Option<u32>,
+    /// Persistent track identifier for waveform caching, scoped to the server.
+    pub waveform_key: Option<String>,
     pub duration: Option<Duration>,
     pub replay_gain: ReplayGain,
 }
@@ -26,6 +28,7 @@ impl QueueItem {
             artist: None,
             album: None,
             track_number: None,
+            waveform_key: None,
             duration: None,
             replay_gain: ReplayGain::default(),
         }

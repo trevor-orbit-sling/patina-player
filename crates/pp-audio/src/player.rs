@@ -16,7 +16,7 @@ use crate::transition::{Envelope, Overlap, Transport};
 use crate::{
     AudioSpec, CrossfadeSettings, DeviceId, DeviceProfile, DspSettings, Error, PlayerEvent,
     PlayerState, QueueItem, QueueSnapshot, Repeat, ReplayGainSettings, Result, ScrobbleSettings,
-    Shuffle, Source, TrackId, TransportFades,
+    Shuffle, Source, TrackId, TransportFades, Waveform, WaveformCache,
 };
 
 pub(crate) const MAX_CHANNELS: usize = 8;
@@ -302,6 +302,7 @@ pub struct Player {
     overlap_start: Option<u64>,
     overlap_frames: usize,
     pending_seek: Option<(Restart, OpenTrack)>,
+    waveform_cache: Option<WaveformCache>,
     scrobble: ScrobbleSettings,
     failed: bool,
 }
@@ -342,6 +343,7 @@ impl Player {
             overlap_start: None,
             overlap_frames: 0,
             pending_seek: None,
+            waveform_cache: None,
             scrobble: ScrobbleSettings::default(),
             failed: false,
         };
@@ -665,6 +667,42 @@ impl Player {
         }
     }
 
+    /// Install a waveform cache for sources with a caller-supplied track key.
+    /// Stream sources already provide a cache and a media key.
+    pub fn set_waveform_cache(&mut self, cache: WaveformCache) {
+        self.waveform_cache = Some(cache);
+        if let Some(track) = self.selected() {
+            self.request_waveform(track);
+        }
+    }
+
+    pub fn waveform(&self, track: TrackId) -> std::io::Result<Option<Waveform>> {
+        match self.waveform_target(track) {
+            Some((cache, key, _)) => cache.get(key),
+            None => Ok(None),
+        }
+    }
+
+    fn waveform_target(&self, track: TrackId) -> Option<(&WaveformCache, &str, &Arc<dyn Source>)> {
+        let item = self.queue.items.get(&track)?;
+        let source = item.source.waveform_target();
+        let cache = self
+            .waveform_cache
+            .as_ref()
+            .or_else(|| source.map(|(cache, _)| cache))?;
+        let key = item
+            .waveform_key
+            .as_deref()
+            .or_else(|| source.map(|(_, key)| key))?;
+        Some((cache, key, &item.source))
+    }
+
+    fn request_waveform(&self, track: TrackId) {
+        if let Some((cache, key, source)) = self.waveform_target(track) {
+            cache.request(key, Arc::clone(source));
+        }
+    }
+
     pub fn set_scrobble(&mut self, settings: ScrobbleSettings) {
         self.observe();
         self.scrobble = settings;
@@ -825,6 +863,7 @@ impl Player {
             playback.played |= play;
             let track = playback.track;
             if start {
+                self.request_waveform(track);
                 self.last_position_event = None;
                 self.emit(PlayerEvent::TrackChanged(track));
                 self.emit(PlayerEvent::NowPlaying(track));
@@ -1087,6 +1126,7 @@ impl Player {
             match track.decode(&mut self.decoded)? {
                 Some(true) => (),
                 Some(false) => {
+                    let ended = *index;
                     if self.overlap_start.is_some() || self.overlap.is_mixing() {
                         track.eof = true;
                         if let Some(mut converter) = self.converter.take() {
@@ -1095,6 +1135,7 @@ impl Player {
                     } else {
                         self.current = None;
                     }
+                    self.request_waveform(ended);
                     continue;
                 }
                 None => break,

@@ -13,7 +13,7 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{Metadata, RawTag, RawValue};
 use symphonia::core::units::{TimeBase, Timestamp};
 
-use crate::source::MediaReader;
+use crate::source::{MediaReader, SourceReader};
 use crate::{AudioSpec, Error, ReplayGain, Result, Source};
 
 pub trait Decoder: Send {
@@ -42,6 +42,14 @@ pub struct SymphoniaDecoder {
 
 impl SymphoniaDecoder {
     pub fn open(source: &dyn Source) -> Result<Self> {
+        Self::open_reader(source.open()?, source.extension())
+    }
+
+    pub(crate) fn open_cached(source: &dyn Source) -> Result<Self> {
+        Self::open_reader(source.open_cached()?, source.extension())
+    }
+
+    fn open_reader(source: Box<dyn SourceReader>, extension: Option<&str>) -> Result<Self> {
         static CODECS: OnceLock<CodecRegistry> = OnceLock::new();
         let codecs = CODECS.get_or_init(|| {
             let mut registry = CodecRegistry::new();
@@ -51,11 +59,10 @@ impl SymphoniaDecoder {
         });
 
         let mut hint = Hint::new();
-        if let Some(extension) = source.extension() {
+        if let Some(extension) = extension {
             hint.with_extension(extension);
         }
-        let media =
-            MediaSourceStream::new(Box::new(MediaReader(source.open()?)), Default::default());
+        let media = MediaSourceStream::new(Box::new(MediaReader(source)), Default::default());
         let mut reader = symphonia::default::get_probe().probe(
             &hint,
             media,

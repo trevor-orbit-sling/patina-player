@@ -13,7 +13,7 @@ use reqwest::header::{
 use reqwest::{StatusCode, redirect};
 use sha2::{Digest, Sha256};
 
-use crate::{Source, SourceReader};
+use crate::{Source, SourceReader, Waveform, WaveformCache};
 
 pub use reqwest::{Url, header};
 
@@ -42,13 +42,17 @@ pub struct StreamRequest {
 pub struct StreamCache {
     inner: Arc<Mutex<Disk>>,
     client: Client,
+    directory: Arc<Path>,
+    waveforms: WaveformCache,
 }
 
 impl StreamCache {
     /// Configure on a blocking thread. The client uses identity encoding, HTTPS validation,
     /// bounded requests, and does not follow redirects carrying stream credentials.
     pub fn new(directory: impl AsRef<Path>, limit_bytes: u64) -> io::Result<Self> {
-        let inner = Disk::open(directory.as_ref(), limit_bytes)?;
+        let directory = directory.as_ref();
+        let inner = Disk::open(directory, limit_bytes)?;
+        let waveforms = WaveformCache::new(directory.join("waveforms"))?;
         let client = Client::builder()
             .use_rustls_tls()
             .connect_timeout(Duration::from_secs(3))
@@ -60,19 +64,23 @@ impl StreamCache {
         Ok(Self {
             inner: Arc::new(Mutex::new(inner)),
             client,
+            directory: Arc::from(directory),
+            waveforms,
         })
     }
 
     pub fn source(&self, request: StreamRequest) -> StreamSource {
-        let mut key = String::with_capacity(64);
-        for byte in Sha256::digest(request.cache_key.as_bytes()) {
-            write!(key, "{byte:02x}").expect("formatting to a String is infallible");
-        }
+        let key = hash_key(&request.cache_key);
         StreamSource {
             cache: self.clone(),
             request: Arc::new(request),
             key,
         }
+    }
+
+    /// Fetch a waveform using the same stable media key as StreamRequest.
+    pub fn waveform(&self, key: &str) -> io::Result<Option<Waveform>> {
+        self.waveforms.get(key)
     }
 
     /// Bytes of cached range files, including their length headers.
@@ -251,6 +259,17 @@ impl Source for StreamSource {
 
     fn background_io(&self) -> bool {
         true
+    }
+
+    fn open_cached(&self) -> io::Result<Box<dyn SourceReader>> {
+        Ok(Box::new(CachedReader::open(
+            Arc::clone(&self.cache.directory),
+            self.key.clone(),
+        )?))
+    }
+
+    fn waveform_target(&self) -> Option<(&WaveformCache, &str)> {
+        Some((&self.cache.waveforms, &self.request.cache_key))
     }
 }
 
@@ -600,6 +619,14 @@ impl SourceReader for HttpReader {
     }
 }
 
+pub(crate) fn hash_key(key: &str) -> String {
+    let mut result = String::with_capacity(64);
+    for byte in Sha256::digest(key.as_bytes()) {
+        write!(result, "{byte:02x}").expect("formatting to a String is infallible");
+    }
+    result
+}
+
 fn known(value: u64) -> Option<u64> {
     (value != UNKNOWN).then_some(value)
 }
@@ -614,5 +641,99 @@ fn http_error(error: reqwest::Error) -> io::Error {
         io::Error::new(io::ErrorKind::TimedOut, "audio stream request timed out")
     } else {
         io::Error::other("audio stream request failed")
+    }
+}
+
+/// Independent read-only view used by waveform analysis. Analysis does not
+/// hold the playback cache lock or refresh its eviction order.
+struct CachedReader {
+    dir: Arc<Path>,
+    key: String,
+    len: u64,
+    position: u64,
+    page: Option<(u64, File)>,
+}
+
+impl CachedReader {
+    fn open(dir: Arc<Path>, key: String) -> io::Result<Self> {
+        let mut offset = 0;
+        let mut total = None;
+        // Inspect complete ranges up front so a cold stream doesn't repeatedly
+        // start decoding from the beginning. The limit caps filesystem work.
+        for _ in 0..=32_768 {
+            let mut file = File::open(dir.join(format!("{key}-{offset}")))?;
+            let mut header = [0; HEADER_SIZE as usize];
+            file.read_exact(&mut header)?;
+            let length = known(u64::from_le_bytes(header[..8].try_into().unwrap()));
+            if let Some(length) = length {
+                if total.is_some_and(|previous| previous != length) || length < offset {
+                    return Err(invalid("inconsistent cached stream length"));
+                }
+                total = Some(length);
+            }
+            let page_bytes = total.map_or(PAGE, |len| (len - offset).min(PAGE));
+            if file.metadata()?.len() != HEADER_SIZE + page_bytes {
+                return Err(invalid("incomplete cached audio range"));
+            }
+            if let Some(len) = total.filter(|&len| len == offset + page_bytes) {
+                return Ok(Self {
+                    dir,
+                    key,
+                    len,
+                    position: 0,
+                    page: None,
+                });
+            }
+            offset += PAGE;
+        }
+        Err(invalid("cached audio exceeds waveform size limit"))
+    }
+}
+
+impl Read for CachedReader {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        if dst.is_empty() || self.position >= self.len {
+            return Ok(0);
+        }
+        let offset = self.position % PAGE;
+        let start = self.position - offset;
+        if self
+            .page
+            .as_ref()
+            .is_none_or(|(cached, _)| *cached != start)
+        {
+            let file = File::open(self.dir.join(format!("{}-{start}", self.key)))?;
+            self.page = Some((start, file));
+        }
+        let (_, file) = self.page.as_mut().expect("cached page is open");
+        file.seek(SeekFrom::Start(HEADER_SIZE + offset))?;
+        let limit = dst
+            .len()
+            .min((PAGE - offset).min(self.len - self.position) as usize);
+        file.read_exact(&mut dst[..limit])?;
+        self.position += limit as u64;
+        Ok(limit)
+    }
+}
+
+impl Seek for CachedReader {
+    fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
+        self.position = match from {
+            SeekFrom::Start(pos) => Some(pos),
+            SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
+            SeekFrom::End(offset) => self.len.checked_add_signed(offset),
+        }
+        .ok_or_else(|| invalid("invalid cached seek position"))?;
+        Ok(self.position)
+    }
+}
+
+impl SourceReader for CachedReader {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.len)
     }
 }
