@@ -134,6 +134,12 @@ try:
         wait(d, "return !!document.querySelector('.pp-transport__open')",30)
         js(d, "document.querySelector('.pp-transport .pp-play').click()")
         give_keyboard_focus(d)
+        # Post-start instrumentation observes additions/removals during the cycles only;
+        # it is not an inspector count of all live listeners or garbage-collected nodes.
+        js(d, """window.__ramListenerCounts = {added: 0, removed: 0};
+            const a = EventTarget.prototype.addEventListener, r = EventTarget.prototype.removeEventListener;
+            EventTarget.prototype.addEventListener = function(...args) { window.__ramListenerCounts.added++; return a.apply(this,args) };
+            EventTarget.prototype.removeEventListener = function(...args) { window.__ramListenerCounts.removed++; return r.apply(this,args) };""")
         mark('cycles')
         for i in range(50):
             js(d,"document.querySelector('.pp-transport__open').click()")
@@ -144,17 +150,21 @@ try:
             wait(d,"return !!document.querySelector('dialog.pp-jump[open]')",10)
             keys(d, Keys.ESCAPE, pause=.1)
             wait(d,"return !document.querySelector('dialog.pp-jump[open]')",10)
-            if i%10 == 9: note(f'{i+1} cycles')
+            if i%10 == 9: note(f'{i+1} cycles listener calls: ' + repr(js(d, 'return window.__ramListenerCounts')))
         mark('after_cycles', 60)
         js(d, "document.querySelector('.pp-transport .pp-play').click()")
         wait(d, "return window.__TAURI_INTERNALS__.invoke('player_state').then(s => s.status === 'playing')",30)
         mark('playback')
         end=time.monotonic()+1800
+        previous = None
         while time.monotonic()<end:
             time.sleep(min(30, max(0,end-time.monotonic())))
             state=js(d,"return window.__TAURI_INTERNALS__.invoke('player_state')")
             note('playback '+repr(state))
             if state['status'] != 'playing': raise RuntimeError('playback stopped before 30 minutes')
+            if previous and state['current'] == previous['current'] and state['positionSecs'] <= previous['positionSecs']:
+                raise RuntimeError('playback position did not advance')
+            previous = state
         mark('after_playback', 60)
         go(d,'/settings?section=server',1); mark('resync')
         button(d,'Sync now')
