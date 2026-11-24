@@ -1,0 +1,16 @@
+{
+  "spectrum": {
+    "elapsed_seconds": 121.8,
+    "frames_received": 6047,
+    "draws": 6030,
+    "receive_fps": 49.6,
+    "draw_fps": 49.5
+  },
+  "fling_rAF": {
+    "rate_hz": 62.26226226226226,
+    "on_time_percent": 100,
+    "frames": 622,
+    "median_ms": 16,
+    "p95_ms": 17
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "load_max": 1.23,
+  "eligible_load_lt_8": true,
+  "clock_ids": [
+    1
+  ],
+  "cold_first_present_ms": 279.67,
+  "note": "WAYLAND_DEBUG is intrusive. Consecutive compositor presentation feedback intervals; on time means <= 1.5 refresh periods.",
+  "fling": {
+    "presentations": 172,
+    "intervals": 171,
+    "refresh_ns": [
+      5555556
+    ],
+    "on_time_percent": 35.67,
+    "median_interval_ms": 39.84
+  },
+  "spectrum": {
+    "presentations": 0,
+    "intervals": 0,
+    "refresh_ns": [],
+    "on_time_percent": null,
+    "median_interval_ms": null
+  }
+}
