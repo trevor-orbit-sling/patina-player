@@ -116,9 +116,18 @@ export function mockCoverUrl(id: Id): string {
   return `${coverOrigin}/mock/${encodeURIComponent(id)}`;
 }
 
-function coverUrl(id: Id): string {
+/** Sizes the cover scheme serves (app/src-tauri/src/covers.rs). */
+const COVER_SIZES = [96, 160, 320, 640, 1024] as const;
+
+/** Smallest served size covering the requested edge (callers pass device pixels). */
+function coverSize(sizePx?: number): number {
+  if (!sizePx) return 320;
+  return COVER_SIZES.find((size) => size >= sizePx) ?? 1024;
+}
+
+function coverUrl(id: Id, sizePx?: number): string {
   const encoded = Array.from(new TextEncoder().encode(id), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return `${coverOrigin}/art/320/${encoded}`;
+  return `${coverOrigin}/art/${coverSize(sizePx)}/${encoded}`;
 }
 
 function connectionError(value: unknown): ConnectionError {
