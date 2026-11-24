@@ -2,7 +2,9 @@
 //! media URLs inside Rust: both a token/salt pair and an API key are credentials.
 #![forbid(unsafe_code)]
 mod credentials;
+mod info;
 mod models;
+pub use info::*;
 mod redaction;
 pub use redaction::redact_text;
 mod tls;
@@ -413,6 +415,40 @@ impl Client {
     }
     pub async fn get_artist(&self, id: &str) -> Result<Artist> {
         self.field("getArtist", "artist", &[("id", id)]).await
+    }
+    pub async fn get_artist_info2(&self, id: &str) -> Result<ArtistInfo> {
+        let mut body = self.body("getArtistInfo2", &[("id", id)]).await?;
+        match body.get_mut("artistInfo2") {
+            None => Ok(ArtistInfo::default()),
+            Some(value) => serde_json::from_value(value.take())
+                .map_err(|_| Error::Protocol("invalid artist info")),
+        }
+    }
+    pub async fn get_album_info2(&self, id: &str) -> Result<AlbumInfo> {
+        let mut body = self.body("getAlbumInfo2", &[("id", id)]).await?;
+        match body.get_mut("albumInfo") {
+            None => Ok(AlbumInfo::default()),
+            Some(value) => serde_json::from_value(value.take())
+                .map_err(|_| Error::Protocol("invalid album info")),
+        }
+    }
+    pub async fn get_top_songs(&self, artist: &str, count: u32) -> Result<Vec<Track>> {
+        self.list(
+            "getTopSongs",
+            "topSongs",
+            "song",
+            &[("artist", artist), ("count", &count.to_string())],
+        )
+        .await
+    }
+    pub async fn get_similar_songs2(&self, id: &str, count: u32) -> Result<Vec<Track>> {
+        self.list(
+            "getSimilarSongs2",
+            "similarSongs2",
+            "song",
+            &[("id", id), ("count", &count.to_string())],
+        )
+        .await
     }
     pub async fn get_album_list2(&self, order: &str, size: u32, offset: u32) -> Result<Vec<Album>> {
         self.list(

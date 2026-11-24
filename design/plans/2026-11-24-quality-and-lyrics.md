@@ -194,6 +194,44 @@ slider, only the drawing changes). When both are Bar, the backend skips waveform
 (no CPU, no cache files); turning one back on analyses the current track on demand. Live switch,
 no restart.
 
+## 7. Artist and album info popovers in Now Playing (added 2026-11-24)
+
+Trevor: "in Now Playing, if the user clicks the album link or artist name, pop something up." Also:
+artist bios and album info from online sources.
+
+Data (server first, no new network from the app): Subsonic/OpenSubsonic `getArtistInfo2`
+(biography, images, similar artists, Last.fm/MusicBrainz links), `getAlbumInfo2` (notes, MBID,
+links), `getTopSongs`, `getSimilarSongs2`; cached on disk per server with a 7-day refresh;
+HTML in biographies sanitised to text + links (no remote images in the webview: artist images go
+through the cover scheme). Opt-in Wikipedia/MusicBrainz lookups are a later, separate decision.
+
+Popover (S3.26, `specs/dialog-and-popover.md`), anchored to the clicked name, 400 px wide, max 70%
+window height with inner scroll:
+
+```
+Artist                                   Album
+┌───────────────────────────────┐        ┌───────────────────────────────┐
+│ [photo 72] Jack in Water      │        │ [cover 72] The Meaning of     │
+│            12 albums · 140 tr │        │            Events · 2021      │
+│ Bio, three lines…  Read more  │        │ 11 tracks · 44 min · FLAC     │
+│ Similar: [chip][chip][chip]   │        │ Notes, three lines… Read more │
+│ [Open artist] [Play top songs]│        │ [Open album] [Play] [Queue]   │
+│ [Shuffle]   Last.fm ↗ MB ↗     │        │ Last.fm ↗  MusicBrainz ↗      │
+└───────────────────────────────┘        └───────────────────────────────┘
+```
+
+- Multi-artist tracks: clicking the artist line first lists each credited artist (menu), then
+  opens that artist's popover.
+- States: loading (skeleton for bio, actions usable at once from local data), no info ("No
+  biography on the server"; still shows local counts and actions), error with Retry.
+- "Read more" expands in place (popover grows, then scrolls). External links open in the system
+  browser via the opener, never in the webview.
+- Focus: it holds actions, so focus moves to the first action on open and returns to the name on
+  close (S3.26.3). Escape and outside click close. Pointer-opened: 150 ms scale from the name;
+  keyboard-opened: instant.
+- The same popovers are reused from the transport bar's title/artist and from Jump results
+  (Shift+I "Info").
+
 ## Worst case (S5.2)
 
 Lines of 200+ characters wrap, never truncate; CJK and RTL lines; 400-line lyrics; lyrics with
