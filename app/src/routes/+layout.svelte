@@ -1,4 +1,5 @@
 <script lang="ts">
+  import '$lib/log';
   import '$lib/theme/tokens.css';
   import '$lib/theme/app.css';
   import { getCurrentWindow } from '@tauri-apps/api/window';

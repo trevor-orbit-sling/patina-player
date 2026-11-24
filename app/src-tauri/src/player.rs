@@ -352,6 +352,7 @@ impl Engine {
         for event in self.events.try_iter() {
             match event {
                 PlayerEvent::State(state) => {
+                    tracing::info!(?state, "playback state changed");
                     self.state = state;
                     changed = true;
                 }
@@ -1187,7 +1188,11 @@ pub async fn player_set_output_device(
             .map_err(|_| Failure::new("output", "Choose an available audio output."))?,
         None => DeviceSelection::SystemDefault,
     };
-    control.request(Intent::Output(selection)).await
+    let result = control.request(Intent::Output(selection)).await;
+    if result.is_ok() {
+        tracing::info!("audio output changed");
+    }
+    result
 }
 
 const PLAY_LIST_LIMIT: u32 = 500;

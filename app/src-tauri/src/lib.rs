@@ -1,6 +1,8 @@
 mod covers;
 mod desktop;
+mod diagnostics;
 mod library;
+mod logging;
 mod player;
 mod prefs;
 mod server;
@@ -35,6 +37,7 @@ fn frontend_ready(app: tauri::AppHandle, mode: tauri::State<'_, MockMode>, mock:
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    logging::init();
     let intent = desktop::startup_command();
     if pp_desktop::forward(intent.0).is_ok() {
         return;
@@ -120,6 +123,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            diagnostics::diagnostics_snapshot,
+            diagnostics::log_tail,
+            diagnostics::log_open_folder,
+            diagnostics::debug_bundle_export,
+            diagnostics::frontend_log,
             frontend_ready,
             desktop::window_button_layout,
             desktop::desktop_panel_widths,
