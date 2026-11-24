@@ -149,27 +149,4 @@
     color-scheme: dark;
   }
   :root[data-pp-mode="light"] { color-scheme: light; }
-
-  /* Chrome drawn on the lyrics scrim (immersive lyrics): the same components, with the roles they
-     read pointed at the inks that work on a dark scrim in every mode. Derived tokens are derived
-     again here, because the ones on :root were worked out from :root's roles. */
-  .pp-on-scrim {
-    --md-sys-color-on-surface: var(--pp-on-scrim);
-    --md-sys-color-on-surface-variant: var(--pp-on-scrim-variant);
-    --md-sys-color-primary: var(--pp-primary-on-scrim);
-    --md-sys-color-on-primary: var(--pp-on-primary-on-scrim);
-    --md-sys-color-outline: color-mix(in srgb, var(--pp-on-scrim) 50%, transparent);
-    --md-sys-color-outline-variant: color-mix(in srgb, var(--pp-on-scrim) 24%, transparent);
-    --md-sys-color-surface: color-mix(in srgb, var(--pp-on-scrim) 22%, transparent);
-    --md-sys-color-surface-container: transparent;
-    --md-sys-color-surface-container-high: color-mix(in srgb, var(--pp-on-scrim) 12%, transparent);
-    --md-sys-color-surface-container-highest: color-mix(in srgb, var(--pp-on-scrim) 16%, transparent);
-    --pp-state-hover: color-mix(in srgb, var(--pp-on-scrim) 10%, transparent);
-    --pp-state-press: color-mix(in srgb, var(--pp-on-scrim) 16%, transparent);
-    --pp-state-hover-primary: color-mix(in oklab, var(--pp-primary-on-scrim) 88%, var(--pp-on-primary-on-scrim));
-    --pp-ink-disabled: color-mix(in srgb, var(--pp-on-scrim) 40%, transparent);
-    --pp-wave-rest: color-mix(in srgb, var(--pp-on-scrim) 34%, transparent);
-    --pp-focus: var(--pp-primary-on-scrim);
-    color: var(--pp-on-scrim);
-  }
 }

@@ -18,7 +18,7 @@ export const DEFAULT_RATE = 192;
 export const FORMATS: Format[] = ['opus', 'mp3', 'aac'];
 const NAMES: Record<string, string> = {
   opus: 'Opus', mp3: 'MP3', aac: 'AAC', flac: 'FLAC', alac: 'ALAC', vorbis: 'Vorbis', ogg: 'Ogg', oga: 'Ogg', wav: 'WAV', aiff: 'AIFF', aif: 'AIFF',
-  m4a: 'AAC', mp4: 'AAC', wv: 'WavPack', ape: 'APE', dsf: 'DSD', dff: 'DSD', wma: 'WMA', mpc: 'Musepack',
+  m4a: 'AAC', mp4: 'AAC', audio: 'Audio', wv: 'WavPack', ape: 'APE', dsf: 'DSD', dff: 'DSD', wma: 'WMA', mpc: 'Musepack',
 };
 const LOSSLESS = new Set(['flac', 'alac', 'wav', 'aiff', 'aif', 'ape', 'wv', 'dsf', 'dff']);
 

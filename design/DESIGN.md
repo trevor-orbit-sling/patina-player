@@ -243,6 +243,7 @@ base palette live. The theme mode and now playing colour settings still apply.
 | S1.5.8 interactive text 14 px | Chips and segmented options are 13 px | Dense desktop tool, pointer and keyboard only |
 | S1.6.5 controls 40 to 44 px | Controls are 32 px | Matches GNOME and KDE control height. Targets stay above the 24 px floor (S5.1.10) |
 | S4.2.1 focus ring 3 px | 2 px ring, 2 px offset, in `primary` | Matches the desktop's own focus ring |
+| Theming contract rule 1 (components read roles as the engine wrote them) | Inside Immersive lyrics, `.pp-on-scrim` (in `app.css`) points `on-surface`, `primary`, `outline` and the container roles at inks that work on the dark lyrics scrim in every mode (`--pp-on-scrim`, `--pp-primary-on-scrim` in the token file, chosen with `light-dark()`) | The scrim is dark in light mode too, so the light scheme's own inks would fail contrast there. Only tokens are used; nothing is a literal |
 | S6.5.1 phone checks | Not run | Linux desktop only. S5.4 used instead |
 | S2.4 URL state | Master page keeps scheme state in the URL. The app has no URL bar | Tauri app; view state persists through Rust settings |
 
