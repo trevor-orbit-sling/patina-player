@@ -5,7 +5,9 @@
   import type { ServerAccount } from '$lib/api';
   import { announcer } from '$lib/announce.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import { count } from '$lib/format';
   import { servers } from './servers.svelte';
+  import { sync } from './sync.svelte';
 
   /*
    * The server block at the top of the sidebar: the server's name, and behind a click a small
@@ -14,6 +16,10 @@
    * A manual popover in the top layer, like the context menu and for the same reason: it closes on
    * a press outside, Esc, a scroll, a resize or the window losing focus, and gives focus back to
    * the button. It does not animate: it is opened all day (DESIGN.md, Motion).
+   *
+   * The dot beside the name is the sync state, and the tooltip on hover or keyboard focus says it in
+   * words with an icon (server, user, state, last synced), so colour is never the only cue. The
+   * sidebar's footer only speaks when something needs attention (Trevor, 2026-11-24).
    */
   const uid = $props.id();
   let button = $state<HTMLButtonElement>();
@@ -26,10 +32,44 @@
   let failure = $state('');
   const active = $derived(servers.active);
   const host = (server: ServerAccount) => { try { return new URL(server.url).host; } catch { return server.url; } };
+  const synced = (iso: string | null) => (iso ? new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso)) : '');
+  type Kind = 'synced' | 'syncing' | 'error' | 'offline' | 'never';
+  const health = $derived.by((): { kind: Kind; icon: string; text: string; last: string } => {
+    const status = sync.status;
+    const last = synced(active?.lastSyncedAt ?? null);
+    if (status.status === 'running') return { kind: 'syncing', icon: 'refresh-cw', text: `Syncing: ${count(status.progress.albumsFetched)} albums so far`, last };
+    if (status.status === 'error') {
+      return status.error.code === 'unreachable'
+        ? { kind: 'offline', icon: 'cloud-off', text: 'Offline: can’t reach the server. Your library is still here.', last }
+        : { kind: 'error', icon: 'triangle-alert', text: 'The last sync stopped. See why in Server settings.', last };
+    }
+    return last ? { kind: 'synced', icon: 'check', text: `Synced ${last}`, last: '' } : { kind: 'never', icon: 'info', text: 'Not synced yet', last: '' };
+  });
+
+  /* The tooltip: after 600 ms of hover, at once on keyboard focus, never while the popover is open. */
+  let tip = $state<HTMLDivElement>();
+  let tipTimer: ReturnType<typeof setTimeout> | undefined;
+  function showTip() {
+    if (open || !tip || !button || tip.matches(':popover-open')) return;
+    tip.showPopover();
+    const box = button.getBoundingClientRect();
+    tip.style.left = `${Math.max(8, Math.min(box.left, innerWidth - tip.offsetWidth - 8))}px`;
+    tip.style.top = `${box.bottom + 6}px`;
+  }
+  function hideTip() {
+    clearTimeout(tipTimer);
+    if (tip?.matches(':popover-open')) tip.hidePopover();
+  }
+  const hover = (event: PointerEvent) => { if (event.pointerType === 'mouse') { clearTimeout(tipTimer); tipTimer = setTimeout(showTip, 600); } };
+  let quiet = false;
+  const focused = () => { if (!quiet && button?.matches(':focus-visible')) showTip(); };
+  $effect(() => hideTip);
+
   const items = () => [...(pop?.querySelectorAll<HTMLButtonElement>('.pp-menu__item') ?? [])];
 
   async function show() {
     if (!active || !pop || !button) return;
+    hideTip();
     renaming = false;
     failure = '';
     open = true;
@@ -46,7 +86,10 @@
     if (pop?.matches(':popover-open')) pop.hidePopover();
     open = false;
     renaming = false;
+    // Focus coming back from the popover is not a request for the tooltip.
+    quiet = true;
     if (restoreFocus && inside) button?.focus({ preventScroll: true });
+    quiet = false;
   }
 
   $effect(() => {
@@ -144,10 +187,17 @@
 </script>
 
 {#if active}
-  <button class="pp-server" bind:this={button} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? `${uid}-pop` : undefined}
-    title="{active.name}: {active.username} at {host(active)}" onclick={() => (open ? close() : show())}>
-    <span class="pp-status-dot" aria-hidden="true"></span><span class="pp-server__name">{active.name}</span><Icon name="chevron-down" />
+  <button class="pp-server" bind:this={button} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? `${uid}-pop` : undefined} aria-describedby="{uid}-tip"
+    onclick={() => (open ? close() : show())} onpointerenter={hover} onpointerleave={hideTip} onpointerdown={hideTip} onfocus={focused} onblur={hideTip}
+    onkeydown={(event) => { if (event.key === 'Escape' && tip?.matches(':popover-open')) { event.stopPropagation(); hideTip(); } }}>
+    <span class="pp-status-dot pp-status-dot--{health.kind}" aria-hidden="true"></span><span class="pp-server__name">{active.name}</span><Icon name="chevron-down" />
   </button>
+  <div class="pp-tooltip pp-servertip pp-app" id="{uid}-tip" bind:this={tip} popover="manual" role="tooltip">
+    <strong class="pp-servertip__line">{active.name}</strong>
+    <span class="pp-servertip__line">{active.username} at {host(active)}</span>
+    <span class="pp-servertip__state"><Icon name={health.icon} /><span>{health.text}</span></span>
+    {#if health.last}<span class="pp-servertip__line">Last synced {health.last}</span>{/if}
+  </div>
 {:else}
   <p class="pp-server pp-server--none"><span class="pp-status-dot pp-status-dot--off" aria-hidden="true"></span><span class="pp-server__name">No server</span></p>
 {/if}
