@@ -103,11 +103,19 @@ impl StreamCache {
 
 struct Disk {
     dir: PathBuf,
-    _lock: File,
+    lock: File,
     limit: u64,
     bytes: u64,
     files: HashMap<String, (SystemTime, u64)>,
     lru: BTreeSet<(SystemTime, String)>,
+}
+
+impl Drop for Disk {
+    fn drop(&mut self) {
+        // Unlock explicitly: a concurrent process launch can temporarily
+        // inherit the file description while its close-on-exec is pending.
+        let _ = self.lock.unlock();
+    }
 }
 
 impl Disk {
@@ -121,7 +129,7 @@ impl Disk {
         lock.try_lock().map_err(io::Error::from)?;
         let mut disk = Self {
             dir: dir.to_owned(),
-            _lock: lock,
+            lock,
             limit,
             bytes: 0,
             files: HashMap::new(),
