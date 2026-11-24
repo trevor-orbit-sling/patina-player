@@ -3,9 +3,10 @@
   import { clock } from '$lib/format';
 
   /* The waveform is the seek slider: arrows seek 5 s, Page keys 30 s, Home goes to the start.
-     A shared SVG gradient tints the bars up to the playhead. */
-  let { trackId, queueId = trackId, positionSecs, durationSecs, onseek, decorative = false, class: extra = '' }: {
-    trackId: string; queueId?: string; positionSecs: number; durationSecs: number; onseek?: (secs: number) => void; decorative?: boolean; class?: string;
+     A shared SVG gradient tints the bars up to the playhead. `plain` draws the same slider as a
+     4 px bar and asks for no waveform at all (Settings > Appearance > Progress bar style). */
+  let { trackId, queueId = trackId, positionSecs, durationSecs, onseek, decorative = false, plain = false, class: extra = '' }: {
+    trackId: string; queueId?: string; positionSecs: number; durationSecs: number; onseek?: (secs: number) => void; decorative?: boolean; plain?: boolean; class?: string;
   } = $props();
 
   let el = $state<HTMLDivElement>();
@@ -23,6 +24,7 @@
     let live = true;
     let received = false;
     all = null;
+    if (plain) return;
     const unsubscribe = api.player.subscribeWaveform(({ queueId, waveform }) => {
       if (id !== queueId) return;
       received = true;
@@ -113,11 +115,11 @@
 {/snippet}
 
 {#if decorative}
-  <div bind:this={el} class={['pp-wave', extra, !bars.length && 'is-loading']} style:--pp-progress={progress}>
+  <div bind:this={el} class={['pp-wave', extra, !bars.length && 'is-loading', plain && 'pp-wave--bar']} style:--pp-progress={progress}>
     {@render shape()}
   </div>
 {:else}
-  <div bind:this={el} class={['pp-wave', extra, !bars.length && 'is-loading', dragging && 'is-dragging']} role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax={Math.round(durationSecs)}
+  <div bind:this={el} class={['pp-wave', extra, !bars.length && 'is-loading', plain && 'pp-wave--bar', dragging && 'is-dragging']} role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax={Math.round(durationSecs)}
     aria-valuenow={Math.round(displayed)} aria-valuetext="{clock(displayed)} of {clock(durationSecs)}"
     style:--pp-progress={progress}
     {onpointerdown} {onpointermove} {onpointerup} onpointercancel={cancel} onlostpointercapture={cancel} {onkeydown}>

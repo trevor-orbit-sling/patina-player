@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appPrefs } from '$lib/settings/appPrefs.svelte';
   import { onMount, tick } from 'svelte';
   import { api } from '$lib/api';
   import type { RepeatMode } from '$lib/api';
@@ -71,6 +72,7 @@
     event.preventDefault();
     void api.player.setVolume(Math.min(1, Math.max(0, (ps.muted ? 0 : ps.volume) + (event.deltaY < 0 ? 0.05 : -0.05))));
   }
+  void appPrefs.load();
 </script>
 
 <section class={['pp-np', 'pp-np--over', !shell.nowPlayingInstant && 'is-animated']} aria-label="Now Playing" data-bg={track?.coverId ? 'blur' : 'solid'}>
@@ -115,7 +117,7 @@
         </div>
         <div class="pp-np__cluster">
         <div>
-          <Wave class="pp-wave--xl" trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
+          <Wave class="pp-wave--xl" plain={appPrefs.value?.progressNowPlaying === 'bar'} trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
           <div class="pp-np__times"><span class="pp-time">{clock(player.positionSecs)}</span><span class="pp-time pp-time--end">{clock(track.durationSecs)}</span></div>
         </div>
         <div class="pp-np__controls">

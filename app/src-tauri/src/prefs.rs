@@ -23,6 +23,15 @@ pub enum GainMode {
     Auto,
 }
 
+/// How a progress bar is drawn: the track's waveform, or a plain bar. Both seek the same way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProgressStyle {
+    #[default]
+    Waveform,
+    Bar,
+}
+
 /// How one server's audio is fetched. `format: None` is the original file, untouched.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -48,6 +57,9 @@ pub struct Document {
     pub gain_prevent_clipping: bool,
     /// Per server id.
     pub transcode: BTreeMap<String, Transcode>,
+    /// The transport bar's progress bar (also the mini-player's).
+    pub progress_transport: ProgressStyle,
+    pub progress_now_playing: ProgressStyle,
 }
 
 impl Default for Document {
@@ -61,6 +73,8 @@ impl Default for Document {
             gain_fallback_db: 0.0,
             gain_prevent_clipping: true,
             transcode: BTreeMap::new(),
+            progress_transport: ProgressStyle::Waveform,
+            progress_now_playing: ProgressStyle::Waveform,
         }
     }
 }
@@ -87,6 +101,12 @@ impl Document {
         }
         self.transcode.retain(|_, choice| choice.format.is_some());
         Ok(self)
+    }
+
+    /// Some progress bar shows a waveform, so tracks are analysed. With both plain, none is.
+    pub(crate) fn wants_waveform(&self) -> bool {
+        self.progress_transport == ProgressStyle::Waveform
+            || self.progress_now_playing == ProgressStyle::Waveform
     }
 
     fn gain(&self) -> pp_audio::ReplayGainSettings {
@@ -138,16 +158,21 @@ impl Prefs {
             .unwrap_or_default()
     }
 
+    pub fn wants_waveform(&self) -> bool {
+        self.document.lock().unwrap().wants_waveform()
+    }
+
     pub fn close_to_background(&self) -> bool {
         self.document.lock().unwrap().close_to_background
     }
 }
 
-/// Send the saved ReplayGain settings to the player. Called once at start-up and after each change.
+/// Send the saved ReplayGain settings, and whether waveforms are wanted at all, to the player. Called once at start-up and after each change.
 pub fn apply_gain(app: &AppHandle) {
-    let gain = app.state::<Prefs>().get().gain();
+    let prefs = app.state::<Prefs>().get();
     if let Some(control) = app.try_state::<player::Control>() {
-        control.post(player::Intent::Gain(gain));
+        control.post(player::Intent::Gain(prefs.gain()));
+        control.post(player::Intent::WaveformAnalysis(prefs.wants_waveform()));
     }
 }
 
@@ -191,7 +216,7 @@ pub async fn prefs_set(app: AppHandle, document: Document) -> Result<Document, F
             }
         }
     }
-    if next.gain() != previous.gain() {
+    if next.gain() != previous.gain() || next.wants_waveform() != previous.wants_waveform() {
         apply_gain(&app);
     }
     if next.audio_cache_mb != previous.audio_cache_mb {

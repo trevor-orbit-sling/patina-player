@@ -83,6 +83,11 @@ impl StreamCache {
         }
     }
 
+    /// Whether streams are analysed for a waveform when they finish downloading. On by default.
+    pub fn set_waveform_analysis(&self, enabled: bool) {
+        self.waveforms.set_enabled(enabled);
+    }
+
     /// Fetch a waveform using the same stable media key as StreamRequest.
     pub fn waveform(&self, key: &str) -> io::Result<Option<Waveform>> {
         self.waveforms.get(key)

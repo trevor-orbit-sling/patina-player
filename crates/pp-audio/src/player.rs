@@ -349,6 +349,7 @@ pub struct Player {
     overlap_frames: usize,
     pending_seek: Option<PendingSeek>,
     waveform_cache: Option<WaveformCache>,
+    waveform_analysis: bool,
     scrobble: ScrobbleSettings,
     failed: bool,
 }
@@ -392,6 +393,7 @@ impl Player {
             overlap_frames: 0,
             pending_seek: None,
             waveform_cache: None,
+            waveform_analysis: true,
             scrobble: ScrobbleSettings::default(),
             failed: false,
         };
@@ -738,6 +740,18 @@ impl Player {
         }
     }
 
+    /// Turn waveform analysis off (nothing is decoded for it and no cache file is written) or back
+    /// on, which analyses the current track at once. On by default.
+    pub fn set_waveform_analysis(&mut self, enabled: bool) {
+        let was = std::mem::replace(&mut self.waveform_analysis, enabled);
+        if enabled
+            && !was
+            && let Some(track) = self.current_track()
+        {
+            self.request_waveform(track);
+        }
+    }
+
     pub fn waveform(&self, track: TrackId) -> std::io::Result<Option<Waveform>> {
         match self.waveform_target(track) {
             Some((cache, key, _)) => cache.get(key),
@@ -761,7 +775,9 @@ impl Player {
     }
 
     fn request_waveform(&self, track: TrackId) {
-        if let Some((cache, key, source)) = self.waveform_target(track) {
+        if self.waveform_analysis
+            && let Some((cache, key, source)) = self.waveform_target(track)
+        {
             cache.request(key, Arc::clone(source));
         }
     }

@@ -223,7 +223,7 @@ export function createMockApi(): Api {
   /* Preferences in the mock live for the session and change nothing: there is no audio to change. */
   let prefs: AppPrefs = {
     restoreQueue: true, closeToBackground: false, audioCacheMb: 1024, gainMode: 'off', gainPreampDb: 0, gainFallbackDb: 0,
-    gainPreventClipping: true, transcode: {},
+    gainPreventClipping: true, transcode: {}, progressTransport: 'waveform', progressNowPlaying: 'waveform',
   };
   let notifications = false;
   let usage = { coverFiles: 412, coverBytes: 38_400_000, audioBytes: 512_000_000, audioLimitBytes: 1024 * 1024 * 1024 };

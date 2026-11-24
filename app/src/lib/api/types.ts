@@ -513,7 +513,13 @@ export interface AppPrefs {
   gainPreventClipping: boolean;
   /** By server id. */
   transcode: Record<Id, Transcode>;
+  /** The transport bar's progress bar, and the mini-player's. With both set to `bar` no track is analysed. */
+  progressTransport: ProgressStyle;
+  progressNowPlaying: ProgressStyle;
 }
+
+/** A progress bar drawn as the track's waveform, or plainly. The same slider either way. */
+export type ProgressStyle = 'waveform' | 'bar';
 
 export interface CacheUsage {
   coverFiles: number;

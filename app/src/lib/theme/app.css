@@ -414,6 +414,10 @@
     .pp-wave:not(.is-loading) .pp-wave__bars { animation: pp-wave-ready var(--pp-dur-pop) var(--pp-ease-out); }
   }
   @keyframes pp-wave-ready { from { opacity: 0; transform: scaleY(0.25); } }
+  /* The plain bar (Progress bar style: Bar): the same slider, a 4 px track and a round thumb. */
+  .pp-wave--bar { block-size: var(--pp-control); }
+  .pp-wave--bar.pp-wave--xl { block-size: var(--pp-control); }
+  .pp-wave--bar .pp-wave__head { inset-block: calc(50% - 7px); inline-size: 14px; margin-inline-start: -7px; background: var(--md-sys-color-primary); box-shadow: 0 0 0 2px var(--md-sys-color-surface-container); opacity: 1; }
   .pp-wave.is-loading .pp-wave__bars {
     block-size: 4px; inset-block-start: calc(50% - 2px); border-radius: var(--pp-radius-full);
     background: linear-gradient(90deg, var(--md-sys-color-primary) calc(var(--pp-progress) * 100%), var(--pp-wave-rest) 0);

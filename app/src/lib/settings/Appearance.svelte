@@ -1,6 +1,9 @@
 <script lang="ts">
   import { api } from '$lib/api';
   import ChipGroup from '$lib/components/ChipGroup.svelte';
+  import Segmented, { type Segment } from '$lib/components/Segmented.svelte';
+  import type { ProgressStyle } from '$lib/api';
+  import { appPrefs } from './appPrefs.svelte';
   import type { Option } from '$lib/components/chips';
   import Cover from '$lib/components/Cover.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -77,6 +80,11 @@
   const sample = query(() => api.library.albums({ limit: 3 }));
   let picker = $state<HTMLInputElement>();
   const failing = $derived((theme.payload?.checks ?? []).filter((check) => !check.pass).length);
+
+  /* Progress bar style lives with the app preferences, not the theme: the player reads it to decide
+     whether to analyse tracks at all. */
+  void appPrefs.load();
+  const progressStyles: Segment<ProgressStyle>[] = [{ value: 'waveform', label: 'Waveform' }, { value: 'bar', label: 'Bar' }];
 </script>
 
 {#snippet row(icon: string, label: string, help: string)}
@@ -133,6 +141,22 @@
           <button class="pp-switch" role="switch" aria-checked={s.instant} aria-label="Instant colour updates" onclick={() => set({ instant: !s.instant })}></button></div>
       </section>
 
+      {#if appPrefs.value}
+        {@const bars = appPrefs.value}
+        <section class="pp-set-group" aria-labelledby="set-progress">
+          <div class="pp-set-group__head">
+            <h2 class="pp-set-group__title" id="set-progress">Progress bar style</h2>
+            <button class="pp-btn pp-btn--quiet" onclick={() => appPrefs.set({ progressTransport: 'waveform', progressNowPlaying: 'waveform' })}>Restore defaults</button>
+          </div>
+          <div class="pp-set-row">{@render row('audio-lines', 'Transport bar', 'The bar along the bottom of the window, and the mini-player.')}<span></span>
+            <div class="progress-style"><Segmented label="Transport bar progress style" options={progressStyles} value={bars.progressTransport} onchange={(progressTransport) => appPrefs.set({ progressTransport })} /></div></div>
+          <div class="pp-set-row">{@render row('disc-3', 'Now Playing', 'The large view of the playing track.')}<span></span>
+            <div class="progress-style"><Segmented label="Now Playing progress style" options={progressStyles} value={bars.progressNowPlaying} onchange={(progressNowPlaying) => appPrefs.set({ progressNowPlaying })} /></div></div>
+          <p class="pp-set-row__help pp-set-group__msg">Both seek the same way. {bars.progressTransport === 'bar' && bars.progressNowPlaying === 'bar' ? 'With both set to Bar, tracks are no longer analysed for a waveform.' : 'Set both to Bar and tracks are not analysed for a waveform at all.'}</p>
+          {#if appPrefs.error}<p class="pp-field-msg pp-set-group__msg" role="alert"><Icon name="triangle-alert" /><span>{appPrefs.error}</span></p>{/if}
+        </section>
+      {/if}
+
       <section class="pp-set-group" aria-labelledby="set-shape">
         <div class="pp-set-group__head">
           <h2 class="pp-set-group__title" id="set-shape">Shape and type</h2>
@@ -179,6 +203,7 @@
 {/if}
 
 <style>
+  .progress-style { inline-size: 200px; max-inline-size: 100%; }
   .error { margin-block-end: var(--pp-space-4); }
   .source { font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); }
   .font-sample { margin: 0 0 var(--pp-space-4) var(--pp-space-8); color: var(--md-sys-color-on-surface-variant); font-size: var(--pp-text-m); font-variant-numeric: tabular-nums; }

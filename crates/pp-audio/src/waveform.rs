@@ -33,6 +33,8 @@ pub struct WaveformCache {
     directory: Arc<Path>,
     send: mpsc::SyncSender<Job>,
     pending: Arc<Mutex<HashSet<PathBuf>>>,
+    /// Off: `request` queues nothing, so no audio is decoded and no file is written.
+    enabled: Arc<std::sync::atomic::AtomicBool>,
 }
 
 struct Job {
@@ -64,12 +66,16 @@ impl WaveformCache {
             directory: Arc::from(directory),
             send,
             pending,
+            enabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         })
     }
 
     /// Queue cached audio for analysis without waiting for the worker. A key
     /// should include the server and media revision if those can differ.
     pub fn request(&self, key: &str, source: Arc<dyn Source>) -> bool {
+        if !self.enabled.load(std::sync::atomic::Ordering::Relaxed) {
+            return false;
+        }
         let path = self.path(key);
         let mut pending = self.pending.lock().unwrap();
         if !pending.insert(path.clone()) {
@@ -87,6 +93,13 @@ impl WaveformCache {
             return false;
         }
         true
+    }
+
+    /// Stop or resume analysis for every handle on this cache. Waveforms already saved stay
+    /// readable; a job already running finishes.
+    pub fn set_enabled(&self, enabled: bool) {
+        self.enabled
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn get(&self, key: &str) -> io::Result<Option<Waveform>> {

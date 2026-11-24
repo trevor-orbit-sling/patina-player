@@ -5,7 +5,7 @@ app/ and cargo build -p patina-player --features custom-protocol at the repo roo
 
 Run through PP_HEADLESS_AUDIO=1 app/proof/tools/headless.sh followed by
 uv run --with selenium --with pillow --with numpy python app/proof/tools/ui_now_playing.py
-and the modes seek, pcm, quality, wave, download, embedded, lyrics or diagnostics. Set PP_NP_REF
+and the modes seek, pcm, quality, wave, download, embedded, lyrics, diagnostics or progress. Set PP_NP_REF
 to target/np-fixtures/sweep-lyrics.flac (absolute path) for pcm or download. Run pcm
 and download in separate fresh profiles to keep both streams cold.
 
@@ -447,6 +447,64 @@ def diagnostics(driver):
     shot(driver, "np-merge-diagnostics.png")
 
 
+def progress_style(driver):
+    """Plan section 6: Waveform | Bar per surface; with both on Bar nothing is analysed."""
+    def prefs(**change):
+        document = call(driver, "prefs_get")
+        document.update(change)
+        js(driver, "location.href = '/settings?section=appearance'")  # the UI reads the saved value on load
+        return call(driver, "prefs_set", document=document)
+    def bars(scope):
+        return js(driver, "return document.querySelectorAll(arguments[0] + ' .pp-wave svg rect').length", scope)
+    first, second = tracks(driver, "Continuous Sine Part 1")[0], tracks(driver, "Continuous Sine Part 3")[0]
+    cache = driver.profile / "settings/cache"
+    files = lambda: {str(p.relative_to(cache)) for p in cache.rglob("*") if p.is_file() and "wave" in p.name.lower()}
+    assert call(driver, "prefs_get")["progressTransport"] == "waveform" and call(driver, "prefs_get")["progressNowPlaying"] == "waveform"
+    call(driver, "player_set_repeat", repeat="one")
+    # Both on Bar before anything has played: no waveform is made for a track that then plays.
+    prefs(progressTransport="bar", progressNowPlaying="bar")
+    wait(driver, "return document.querySelectorAll('.pp-settings [role=radiogroup][aria-label$=\"progress style\"] [role=radio][aria-checked=true]').length === 2", 10)
+    js(driver, "document.querySelector('#set-progress').scrollIntoView({block: 'center'})")
+    shot(driver, "progress-settings-bar.png")
+    before = files()
+    call(driver, "player_play_now", trackIds=[first["id"]], startIndex=0)
+    state = eventually(lambda: (s if (s := call(driver, "player_state"))["positionSecs"] > 0.5 else None))
+    queue_id = state["current"]["queueId"]
+    time.sleep(3.0)
+    assert call(driver, "player_waveform", queueId=queue_id) is None
+    assert files() == before, files() - before
+    wait(driver, "return !!document.querySelector('.pp-transport .pp-wave.pp-wave--bar[role=slider]')", 5)
+    assert bars(".pp-transport") == 0
+    shot(driver, "progress-transport-bar.png")
+    # The plain bar is the same slider: the keyboard seeks.
+    call(driver, "player_pause")
+    slider = find(driver, ".pp-transport .pp-wave[role=slider]")
+    was = call(driver, "player_state")["positionSecs"]
+    slider.send_keys(Keys.HOME)
+    eventually(lambda: call(driver, "player_state")["positionSecs"] < 0.2 and not call(driver, "player_state")["seekPending"])
+    slider.send_keys(Keys.ARROW_RIGHT)
+    moved = eventually(lambda: (s if 4.5 < (s := call(driver, "player_state"))["positionSecs"] < 5.6 else None))
+    open_now_playing(driver)
+    wait(driver, "return !!document.querySelector('.pp-np .pp-wave.pp-wave--bar[role=slider]')", 5)
+    shot(driver, "progress-np-bar.png")
+    find(driver, ".pp-np [aria-label='Back to library']").click()
+    # One back on Waveform: the playing track is analysed on demand, with no restart and no new track.
+    began = time.monotonic()
+    js(driver, "document.querySelector('.pp-settings [role=radiogroup][aria-label=\"Now Playing progress style\"] [data-value=waveform]').click()")
+    wave = eventually(lambda: call(driver, "player_waveform", queueId=queue_id), timeout=10)
+    took = time.monotonic() - began
+    assert call(driver, "prefs_get")["progressNowPlaying"] == "waveform" and call(driver, "player_state")["current"]["queueId"] == queue_id
+    assert bars(".pp-transport") == 0
+    open_now_playing(driver)
+    wait(driver, "return document.querySelectorAll('.pp-np .pp-wave svg rect').length > 20", 5)
+    time.sleep(0.25)
+    shot(driver, "progress-np-waveform-transport-bar.png")
+    find(driver, ".pp-np [aria-label='Back to library']").click()
+    prefs(progressTransport="waveform", progressNowPlaying="waveform")
+    print(f"PASS both Bar: track played 3 s with no waveform and no waveform file; plain slider seeked {was:.2f} -> 0 -> {moved['positionSecs']:.2f} s by keyboard; "
+          f"Now Playing switched to Waveform live: {len(wave['peaks'])} buckets for the same queue row in {took:.2f} s, transport still a bar", flush=True)
+
+
 if __name__ == "__main__":
     with fixture() as (driver, account):
         if "wave" in sys.argv:
@@ -465,3 +523,5 @@ if __name__ == "__main__":
             quality(driver, account)
         if "diagnostics" in sys.argv:
             diagnostics(driver)
+        if "progress" in sys.argv:
+            progress_style(driver)

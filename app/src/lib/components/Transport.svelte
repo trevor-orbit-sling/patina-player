@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appPrefs } from '$lib/settings/appPrefs.svelte';
   import { api } from '$lib/api';
   import type { RepeatMode } from '$lib/api';
   import { clock } from '$lib/format';
@@ -31,6 +32,7 @@
   }
   const nextRepeat: Record<RepeatMode, RepeatMode> = { off: 'all', all: 'one', one: 'off' };
   const repeatLabel: Record<RepeatMode, string> = { off: 'Repeat: off', all: 'Repeat: whole queue', one: 'Repeat: this track' };
+  void appPrefs.load();
 </script>
 
 <footer class="pp-transport" aria-label="Player" inert={shell.nowPlaying || shell.jumpOpen}>
@@ -60,7 +62,7 @@
     </div>
     <div class="pp-transport__seek">
       <span class="pp-time pp-time--end">{clock(player.positionSecs)}</span>
-      <Wave trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
+      <Wave plain={appPrefs.value?.progressTransport === 'bar'} trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
       <span class="pp-time">{clock(track.durationSecs)}</span>
     </div>
     <div class="pp-transport__tools" onwheel={volumeWheel}>

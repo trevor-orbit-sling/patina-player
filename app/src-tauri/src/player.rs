@@ -204,6 +204,8 @@ pub enum Intent {
     Favourite(String, bool),
     /// ReplayGain mode, preamp and the fallback for untagged audio (Settings > Playback).
     Gain(pp_audio::ReplayGainSettings),
+    /// Whether any progress bar is drawn as a waveform. When none is, analysis is skipped.
+    WaveformAnalysis(bool),
     Quality(String, Transcode),
     ReloadQuality(String),
     /// Put last session's queue back, paused, at a row and a position (Settings > General).
@@ -450,6 +452,8 @@ struct Playback {
     dirty: bool,
     stopped: bool,
     gain: pp_audio::ReplayGainSettings,
+    /// Off when every progress bar is drawn plainly (Settings > Appearance): nothing is analysed.
+    no_waveform: bool,
     last_checkpoint: Option<Instant>,
     waveform_track: Option<pp_audio::TrackId>,
     waveform_source: Option<Arc<dyn pp_audio::Source>>,
@@ -466,6 +470,7 @@ impl Playback {
             engine.audio.set_muted(self.view.muted);
             engine.audio.set_repeat(self.view.repeat.into());
             engine.audio.set_replay_gain(self.gain);
+            engine.audio.set_waveform_analysis(!self.no_waveform);
             self.engine = Some(engine);
         }
         Ok(self.engine.as_mut().expect("opened engine"))
@@ -644,6 +649,19 @@ impl Playback {
                     engine.audio.set_replay_gain(settings);
                 }
             }
+            WaveformAnalysis(enabled) => {
+                self.no_waveform = !enabled;
+                // Look again: a waveform that was not wanted a moment ago is now.
+                self.waveform_ready = false;
+                if let Some(engine) = &mut self.engine {
+                    // The stream cache starts analysis by itself when a download completes: tell it
+                    // first, so the player's request for the current track is not refused.
+                    if let Some(entry) = engine.entries.values().next() {
+                        entry.media.cache.set_waveform_analysis(enabled);
+                    }
+                    engine.audio.set_waveform_analysis(enabled);
+                }
+            }
             Quality(server, quality) => {
                 if let Some(engine) = &mut self.engine {
                     let mut sources = HashMap::new();
@@ -702,6 +720,7 @@ impl Playback {
                     engine.audio.set_muted(self.view.muted);
                     engine.audio.set_repeat(self.view.repeat.into());
                     engine.audio.set_replay_gain(self.gain);
+                    engine.audio.set_waveform_analysis(!self.no_waveform);
                     self.engine = Some(engine);
                 }
             }
@@ -867,6 +886,9 @@ impl Playback {
     }
 
     fn waveform(&self, queue_id: &str) -> Option<Waveform> {
+        if self.no_waveform {
+            return None;
+        }
         let engine = self.engine.as_ref()?;
         let id = engine.audio.current_track()?;
         let entry = engine.entries.get(&id)?;
@@ -1120,7 +1142,9 @@ async fn prepare_rows(
     .await?;
     let state = app.state::<AudioCache>();
     let cache = state.get().await?;
-    let quality = app.state::<crate::prefs::Prefs>().transcode(&id);
+    let prefs = app.state::<crate::prefs::Prefs>();
+    cache.set_waveform_analysis(prefs.wants_waveform());
+    let quality = prefs.transcode(&id);
     Ok(tracks
         .into_iter()
         .map(|row| {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { appPrefs } from '$lib/settings/appPrefs.svelte';
   import Cover from '$lib/components/Cover.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Wave from '$lib/components/Wave.svelte';
@@ -11,6 +12,7 @@
   const ps = $derived(player.state);
   const queueId = $derived(player.current?.queueId);
   const track = $derived(player.current?.track ?? null);
+  void appPrefs.load();
 </script>
 
 <svelte:head><title>{track ? `${track.title} · ${track.artist}` : 'Patina Player'}</title></svelte:head>
@@ -23,7 +25,7 @@
         <span class="pp-now__title" title={track.title}>{track.title}</span>
         <span class="pp-now__sub" title="{track.artist} · {track.album}">{track.artist} · {track.album}</span>
       </div>
-      <Wave trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
+      <Wave plain={appPrefs.value?.progressTransport === 'bar'} trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
       <div class="pp-miniplayer__controls">
         <button class="pp-icon-btn" aria-label="Previous" title="Previous" onclick={player.previous}><Icon name="skip-back" solid /></button>
         <button class="pp-play" aria-label={player.playing ? 'Pause' : 'Play'} title="{player.playing ? 'Pause' : 'Play'} (Space)" onclick={player.toggle}>
