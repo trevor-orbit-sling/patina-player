@@ -11,7 +11,7 @@ WebKitGTK 2.54.2 can deliver 180 rAF callbacks/s here. The shipping Tauri depend
 | WEBKIT_DISABLE_DMABUF_RENDERER=1 | 60.00 | DRM 180 Hz |
 | WEBKIT_DISABLE_COMPOSITING_MODE=1 | 60.00 | DRM 180 Hz |
 | WEBKIT_FORCE_VBLANK_TIMER=1 and requested throttle 180 | 62.23 | Timer 60 Hz |
-| GTK 4.1-API MiniBrowser defaults | 60.00 | Same desktop |
+| WebKitGTK 4.1 MiniBrowser defaults | 60.00 | Same desktop |
 | Same MiniBrowser with --features=!PreferPageRenderingUpdatesNear60FPS | 180.00 | Same desktop |
 
 The safe Rust probe used Tauri’s `with_webview` in a disposable copy of the shell with a direct dependency on its existing `webkit2gtk = 2.0.2`. It read the actual settings and then navigated the same view to `webkit://gpu/stdout` after measuring. The native defaults were hardware policy Always and accelerated 2D canvas enabled. The deprecated accelerated-2d-canvas property read false. The default renderer reported AMD Radeon RX 7600 XT, DMA-BUF and GPU threaded rendering. The 30 Hz and forced-timer cases were visible with focus false. The default, explicit acceleration, 180 throttle and both MiniBrowser controls were visible and focused. [Raw controls and settings](refresh-probes.json) · [Rust probe source](refresh-probe.rs.txt)
