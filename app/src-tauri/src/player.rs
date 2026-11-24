@@ -5,7 +5,8 @@ use crate::{
     server::{Accounts, Failure, blocking},
 };
 use pp_audio::{
-    DeviceOutput, DeviceSelection, Player as Audio, PlayerEvent, StreamCache, StreamRequest,
+    DeviceOutput, DeviceSelection, Player as Audio, PlayerEvent, Spectrum, StreamCache,
+    StreamRequest,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -227,10 +228,14 @@ impl Control {
     pub fn start(app: AppHandle) -> std::io::Result<Self> {
         let (tx, rx) = mpsc::channel();
         let (view, snapshot) = watch::channel(Snapshot::default());
+        let spectrum = app.state::<Spectrum>().inner().clone();
         std::thread::Builder::new()
             .name("patina-playback".into())
             .spawn(move || {
-                let mut player = Playback::default();
+                let mut player = Playback {
+                    spectrum,
+                    ..Playback::default()
+                };
                 loop {
                     match rx.recv_timeout(Duration::from_millis(5)) {
                         Ok(Request::WarmOutput) => {
@@ -349,9 +354,10 @@ struct Engine {
 }
 
 impl Engine {
-    fn open(selection: DeviceSelection) -> Result<Self, Failure> {
+    fn open(selection: DeviceSelection, spectrum: Spectrum) -> Result<Self, Failure> {
         let (mut audio, output) =
-            DeviceOutput::open(BUFFER_FRAMES, selection).map_err(output_error)?;
+            DeviceOutput::open_with_spectrum(BUFFER_FRAMES, selection, spectrum)
+                .map_err(output_error)?;
         audio.set_transport_fades(pp_audio::TransportFades {
             seek_ms: 12,
             ..Default::default()
@@ -442,6 +448,7 @@ impl Engine {
 #[derive(Default)]
 struct Playback {
     engine: Option<Engine>,
+    spectrum: Spectrum,
     view: PlayerState,
     order: Vec<String>,
     // Kept only during shuffle so the original order survives a manual track jump.
@@ -458,15 +465,19 @@ struct Playback {
 }
 
 impl Playback {
+    fn open_engine(&self, selection: DeviceSelection) -> Result<Engine, Failure> {
+        let mut engine = Engine::open(selection, self.spectrum.clone())?;
+        engine.audio.set_paused(true);
+        engine.audio.set_volume(self.view.volume);
+        engine.audio.set_muted(self.view.muted);
+        engine.audio.set_repeat(self.view.repeat.into());
+        engine.audio.set_replay_gain(self.gain);
+        Ok(engine)
+    }
+
     fn engine(&mut self) -> Result<&mut Engine, Failure> {
         if self.engine.is_none() {
-            let mut engine = Engine::open(DeviceSelection::SystemDefault)?;
-            engine.audio.set_paused(true);
-            engine.audio.set_volume(self.view.volume);
-            engine.audio.set_muted(self.view.muted);
-            engine.audio.set_repeat(self.view.repeat.into());
-            engine.audio.set_replay_gain(self.gain);
-            self.engine = Some(engine);
+            self.engine = Some(self.open_engine(DeviceSelection::SystemDefault)?);
         }
         Ok(self.engine.as_mut().expect("opened engine"))
     }
@@ -696,13 +707,7 @@ impl Playback {
                         .select(&mut engine.audio, selection)
                         .map_err(output_error)?;
                 } else {
-                    let mut engine = Engine::open(selection)?;
-                    engine.audio.set_paused(true);
-                    engine.audio.set_volume(self.view.volume);
-                    engine.audio.set_muted(self.view.muted);
-                    engine.audio.set_repeat(self.view.repeat.into());
-                    engine.audio.set_replay_gain(self.gain);
-                    self.engine = Some(engine);
+                    self.engine = Some(self.open_engine(selection)?);
                 }
             }
             Favourite(track_id, favourite) => {
@@ -979,6 +984,10 @@ impl Playback {
             next_cover = next_id.and_then(|id| engine.entries[&id].public.track.cover_id.clone());
         }
         let old = sender.borrow();
+        if old.state.status != self.view.status {
+            self.spectrum
+                .set_playing(self.view.status == Status::Playing);
+        }
         let queue_changed = old.state.queue_revision != self.view.queue_revision;
         let session_ids = if queue_changed {
             Some(self.queue().into_iter().map(|row| row.track.id).collect())
