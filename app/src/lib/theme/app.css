@@ -65,17 +65,17 @@
   .pp-sidebar__foot { flex: none; padding: var(--pp-space-2); display: grid; gap: var(--pp-space-1); }
   .pp-content { display: grid; grid-template-rows: var(--pp-headerbar) minmax(0, 1fr); min-inline-size: 0; min-block-size: 0; }
   .pp-headerbar {
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 420px) minmax(0, 1fr);
+    display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(180px, 420px) minmax(max-content, 1fr);
     align-items: center; gap: var(--pp-space-2); padding-inline: var(--pp-space-2);
   }
   .pp-headerbar__start, .pp-headerbar__end { display: flex; align-items: center; gap: var(--pp-space-1); }
   .pp-headerbar__end { justify-content: flex-end; }
-  .pp-main { min-block-size: 0; overflow-y: auto; padding: var(--pp-space-2) var(--pp-space-5) var(--pp-space-5); position: relative; }
+  .pp-main { container: ppmain / inline-size; min-block-size: 0; overflow-y: auto; padding: var(--pp-space-2) var(--pp-space-5) var(--pp-space-5); position: relative; }
   .pp-main--flush { padding: 0; overflow: hidden; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
 
   /* Queue: docked column from 1200px, slides over the browser below that */
   .pp-queue {
-    inline-size: var(--pp-queue); display: grid; grid-template-rows: auto minmax(0, 1fr); min-block-size: 0;
+    inline-size: var(--pp-queue); display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-block-size: 0;
     background: var(--md-sys-color-surface-container-low);
   }
   .pp-window[data-queue="closed"] .pp-queue { display: none; }
@@ -535,6 +535,8 @@
   .pp-check__badge { display: inline-flex; gap: 4px; align-items: center; font-size: var(--pp-text-xs); font-weight: 650; min-inline-size: 5.5ch; }
   .pp-check__badge.is-fail { color: var(--md-sys-color-error); }
   @container ppwin (max-width: 1099px) { .pp-settings { grid-template-columns: minmax(0, 1fr) 264px; gap: var(--pp-space-4); } }
+  /* App only: with the queue docked the browser can be narrower than the window suggests. */
+  @container ppmain (max-width: 719px) { .pp-settings { grid-template-columns: minmax(0, 1fr) 248px; gap: var(--pp-space-4); } }
 
   /* ---------- Feedback: banner, toast, empty, skeleton, tooltip ---------- */
   .pp-banner { display: flex; align-items: center; gap: var(--pp-space-3); padding: var(--pp-space-2) var(--pp-space-3); border-radius: var(--pp-radius-s); background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }

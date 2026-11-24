@@ -1,3 +1,7 @@
+"""Full-screen capture through the desktop screenshot portal (works on GNOME Wayland). Needs the system python for gi.
+
+Usage: /usr/bin/python3 portal_shot.py OUT.png [timeout-seconds]
+"""
 import sys, gi, shutil, urllib.parse
 gi.require_version('Gio', '2.0')
 from gi.repository import Gio, GLib

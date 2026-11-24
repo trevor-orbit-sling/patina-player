@@ -41,7 +41,7 @@ def app(layout=None, config_dir=None, log=None, size=None):
         try:
             wait(driver, "return !!document.querySelector('.pp-transport .pp-play') && innerWidth > 0")
             if size:
-                driver.set_window_size(*size)
+                resize(driver, *size)
             time.sleep(0.4)
             yield driver
         finally:
@@ -63,6 +63,13 @@ def wait(driver, script, timeout=10.0, *args):
             return value
         time.sleep(0.05)
     raise TimeoutError(script)
+
+
+def resize(driver, width, height):
+    """Wayland resizes are asynchronous: wait until the page has the new size, then let layout settle."""
+    driver.set_window_size(width, height)
+    wait(driver, "return innerWidth === arguments[0] && innerHeight === arguments[1]", 10.0, width, height)
+    time.sleep(0.5)
 
 
 def js(driver, script, *args):

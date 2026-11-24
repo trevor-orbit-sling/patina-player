@@ -26,8 +26,8 @@
     <Icon name="search" /><span class="pp-jumpfield__label">Jump to an artist, album, track or action</span><Kbd keys="Ctrl K" />
   </button>
   <div class="pp-headerbar__end">
-    <button class="pp-icon-btn" aria-label="Queue" title="Queue (Ctrl+Q)" aria-pressed={shell.queueOpen} aria-keyshortcuts="Control+Q" onclick={(event) => shell.toggleQueue(event.detail === 0)}><Icon name="panel-right" /></button>
-    {#if !shell.queueDocked}<WindowControls buttons={shell.buttons.right} />{/if}
+    <button class="pp-icon-btn" id="pp-queue-toggle" aria-label="Queue" title="Queue (Ctrl+Q)" aria-pressed={shell.queueOpen} aria-keyshortcuts="Control+Q" onclick={(event) => shell.toggleQueue(event.detail === 0)}><Icon name="panel-right" /></button>
+    {#if !shell.queueAtCorner}<WindowControls buttons={shell.buttons.right} />{/if}
   </div>
 </header>
 

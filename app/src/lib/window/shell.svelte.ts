@@ -18,8 +18,13 @@ class Shell {
   jumpOpen = $state(false);
 
   get queueOpen() { return this.wide ? this.#queueDocked : this.#queueOver; }
-  /** Right-hand window buttons live in the queue's head when it is docked, else in the header bar. */
-  get queueDocked() { return this.wide && this.#queueDocked; }
+  /** The slide-over is out: it covers the header bar's right end, so it carries its own close button. */
+  get queueOver() { return !this.wide && this.#queueOver; }
+  /**
+   * The queue panel owns the window's top-right corner whenever it is showing, docked or slid over.
+   * The right-hand window buttons follow that corner: queue head if so, header bar if not.
+   */
+  get queueAtCorner() { return this.queueOpen; }
 
   async start(): Promise<void> {
     const dock = matchMedia(DOCK_QUERY);

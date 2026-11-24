@@ -1,4 +1,3 @@
-# Proof output is local only. The tools that make it are tracked.
+# Proof output is local only. The tools and the text logs are tracked.
 *.png
-full-*.png
-scratch/
+scratch*

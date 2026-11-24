@@ -15,9 +15,24 @@
   const index = $derived(player.state?.index ?? -1);
   const current = $derived(index >= 0 ? queue[index] : undefined);
   const upNext = $derived(index >= 0 ? [...queue.slice(index + 1), ...queue.slice(0, index)] : queue);
-  const total = $derived(queue.reduce((sum, item) => sum + item.track.durationSecs, 0));
+  const remaining = $derived(upNext.reduce((sum, item) => sum + item.track.durationSecs, 0));
   const hidden = $derived(!shell.queueOpen);
   let list = $state<HTMLDivElement>();
+  let closer = $state<HTMLButtonElement>();
+  let panel = $state<HTMLElement>();
+
+  /* As a slide-over it covers the header bar's right end, so it takes focus when it opens and gives
+     it back to the Queue button when it closes. A click outside closes it. */
+  let wasOver = false;
+  $effect(() => {
+    const over = shell.queueOver;
+    if (over && closer) closer.focus({ preventScroll: true });
+    else if (!over && wasOver && panel?.contains(document.activeElement)) document.getElementById('pp-queue-toggle')?.focus();
+    wasOver = over;
+  });
+  function outside(event: PointerEvent) {
+    if (shell.queueOver && panel && !panel.contains(event.target as Node)) shell.toggleQueue(false);
+  }
 
   function onkeydown(event: KeyboardEvent) {
     const row = (event.target as HTMLElement).closest<HTMLElement>('.pp-qrow');
@@ -49,14 +64,19 @@
   </li>
 {/snippet}
 
-<aside class="pp-queue" aria-label="Queue" inert={hidden}>
+<svelte:window onpointerdown={outside} />
+
+<aside class="pp-queue" aria-label="Queue" inert={hidden} bind:this={panel}>
   <div class="pp-queue__head" data-tauri-drag-region="deep">
     <h2 class="pp-queue__title">Queue</h2>
-    <span class="pp-queue__meta">{#if queue.length}{counted(queue.length, 'track')} · {span(total)}{/if}</span>
+    <span class="pp-queue__meta"></span>
     {#if queue.length}
       <button class="pp-icon-btn" aria-label="Clear queue" title="Clear queue" onclick={() => api.player.clearQueue()}><Icon name="trash-2" /></button>
     {/if}
-    {#if shell.queueDocked}<WindowControls buttons={shell.buttons.right} />{/if}
+    {#if shell.queueOver}
+      <button class="pp-icon-btn" bind:this={closer} aria-label="Hide queue" title="Hide queue (Esc)" onclick={(event) => shell.toggleQueue(event.detail === 0)}><Icon name="panel-right" /></button>
+    {/if}
+    {#if shell.queueAtCorner}<WindowControls buttons={shell.buttons.right} />{/if}
   </div>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="pp-queue__list" bind:this={list} {onkeydown}>
@@ -64,7 +84,7 @@
       <h3 class="pp-queue__label">Now playing</h3>
       <ul role="list">{@render row(current, true, true)}</ul>
       {#if upNext.length}
-        <h3 class="pp-queue__label">Next up</h3>
+        <h3 class="pp-queue__label next"><span>Next up</span><span class="remaining">{counted(upNext.length, 'track')} · {span(remaining)}</span></h3>
         <ul role="list">{#each upNext as item (item.queueId)}{@render row(item, false, false)}{/each}</ul>
       {/if}
     {:else}
@@ -76,3 +96,9 @@
     {/if}
   </div>
 </aside>
+
+<style>
+  /* The head also holds the window buttons, so the count and time sit on the Next up line. */
+  .next { display: flex; justify-content: space-between; gap: var(--pp-space-2); }
+  .remaining { font-weight: 400; white-space: nowrap; }
+</style>
