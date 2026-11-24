@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Run a controlled UI bake-off against a process that implements PROTOCOL.md."""
+import argparse
+import csv
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def load():
+    return float(Path('/proc/loadavg').read_text().split()[0])
+
+
+def processes(root):
+    found = []
+    for entry in Path('/proc').iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / 'stat').read_text().split()
+            pid, ppid = int(entry.name), int(stat[3])
+            if pid == root or ppid == root or ppid in {p[0] for p in found}:
+                roll = (entry / 'smaps_rollup').read_text()
+                pss = int(next(x.split()[1] for x in roll.splitlines() if x.startswith('Pss:')))
+                ticks = int(stat[13]) + int(stat[14])
+                found.append((pid, pss, ticks))
+        except (OSError, ValueError, StopIteration):
+            pass
+    return found
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--name', required=True)
+    ap.add_argument('--out', type=Path, default=Path('bench-results'))
+    ap.add_argument('--sample-seconds', type=float, default=1)
+    ap.add_argument('command', nargs=argparse.REMAINDER)
+    args = ap.parse_args()
+    if args.command and args.command[0] == '--':
+        args.command = args.command[1:]
+    if not args.command:
+        ap.error('provide an application launch command after --')
+    args.out.mkdir(parents=True, exist_ok=True)
+    sock_path = Path(os.environ.get('PP_BENCH_SOCKET', f'/tmp/pp-bench-{os.getpid()}.sock'))
+    sock_path.unlink(missing_ok=True)
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(sock_path)); server.listen(1); server.settimeout(0.2)
+    env = dict(os.environ, PP_BENCH_SOCKET=str(sock_path))
+    started = time.monotonic()
+    child = subprocess.Popen(args.command, env=env, start_new_session=True)
+    conn = None
+    deadline = started + 45
+    while time.monotonic() < deadline and child.poll() is None and conn is None:
+        try:
+            conn, _ = server.accept()
+        except socket.timeout:
+            pass
+    samples = []
+    events = []
+    if conn is None:
+        child.terminate(); raise SystemExit('app did not connect to PP_BENCH_SOCKET within 45 s')
+    stream = conn.makefile('rwb', buffering=0)
+
+    def command(name, **kw):
+        msg = json.dumps({'command': name, **kw}).encode() + b'\n'
+        stream.write(msg)
+        reply = json.loads(stream.readline())
+        if not reply.get('ok'):
+            raise RuntimeError(f'{name} failed: {reply}')
+        events.append((name, time.monotonic() - started, load()))
+
+    def measure(label, seconds):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until and child.poll() is None:
+            ps = processes(child.pid)
+            samples.append({'scenario': label, 't_seconds': time.monotonic() - started,
+                            'load': load(), 'pss_mib': sum(x[1] for x in ps) / 1024,
+                            'cpu_ticks': sum(x[2] for x in ps),
+                            'processes': ';'.join(str(x[0]) for x in ps)})
+            time.sleep(args.sample_seconds)
+
+    try:
+        command('ping')
+        # Startup is process creation to the app's first presented-state acknowledgement.
+        command('open-albums')
+        startup = events[-1][1]
+        measure('idle-albums', 15)
+        command('fling', duration_ms=10000); measure('fling', 10)
+        command('open-now-playing'); measure('now-playing-spectrum', 120)
+        command('close-now-playing')
+        for _ in range(50):
+            command('open-jump'); command('close-jump')
+            command('open-now-playing'); command('close-now-playing')
+        measure('post-cycles', 10)
+        command('quit')
+    finally:
+        try: child.wait(timeout=10)
+        except subprocess.TimeoutExpired: child.terminate(); child.wait(timeout=5)
+        conn.close(); server.close(); sock_path.unlink(missing_ok=True)
+    csv_path = args.out / f'{args.name}.csv'
+    with csv_path.open('w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=samples[0].keys()); writer.writeheader(); writer.writerows(samples)
+    loads = [s['load'] for s in samples]
+    pss = {}
+    for label in sorted({s['scenario'] for s in samples}):
+        vals = [s['pss_mib'] for s in samples if s['scenario'] == label]
+        pss[label] = round(max(vals), 1)
+    summary = {'name': args.name, 'first_frame_seconds': round(startup, 3), 'peak_pss_mib': pss,
+               'load_max': round(max(loads), 2), 'eligible_load_lt_8': max(loads) < 8,
+               'samples': len(samples), 'csv': str(csv_path)}
+    (args.out / f'{args.name}.json').write_text(json.dumps(summary, indent=2) + '\n')
+    (args.out / f'{args.name}.md').write_text('# Benchmark summary\n\n```json\n' + json.dumps(summary, indent=2) + '\n```\n')
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == '__main__':
+    main()

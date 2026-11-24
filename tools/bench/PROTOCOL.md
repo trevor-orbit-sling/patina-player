@@ -19,7 +19,8 @@ Commands:
 {"command":"quit"}
 ```
 
-`fling` scrolls the albums grid from top to bottom and back over the requested duration. Open and
+`fling` starts scrolling the albums grid from top to bottom and back for the requested duration;
+the harness samples memory and CPU during that interval. Open and
 close commands should wait until the corresponding view is presented. `next-cover` changes the
 current cover and reapplies its theme. The app should remain idle and connected when no command is
 pending. The harness may also use the protocol's optional `{"command":"ping"}` and expects a
