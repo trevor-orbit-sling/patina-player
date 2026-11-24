@@ -1,42 +1,34 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { api } from '$lib/api';
+  import type { Genre, GenreSort } from '$lib/api';
+  import Browser from '$lib/components/Browser.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import PageState from '$lib/components/PageState.svelte';
+  import { genreActions } from '$lib/components/actions';
   import { counted } from '$lib/format';
-  import { query } from '$lib/query.svelte';
+  import { genreHref } from '$lib/nav';
 
-  const genres = query(() => api.library.genres());
+  const sorts: { key: GenreSort; label: string; descending?: boolean }[] = [
+    { key: 'name', label: 'Name' }, { key: 'albumCount', label: 'Albums', descending: true }, { key: 'trackCount', label: 'Tracks', descending: true },
+  ];
+  const open = (genre: Genre) => void goto(genreHref(genre.id));
 </script>
 
-<svelte:head><title>Genres · Patina Player</title></svelte:head>
-
-<main class="pp-main" tabindex="-1">
-  <div class="pp-page-head">
-    <h1 class="pp-page-head__title">Genres</h1>
-    {#if genres.data}<span class="pp-page-head__count">{counted(genres.data.total, 'genre')}</span>{/if}
-  </div>
-  <PageState source={genres} isEmpty={(data) => data.total === 0}>
-    {#snippet loading()}
-      <div class="rows">{#each { length: 8 } as _, i (i)}<div class="pp-skel" style:block-size="var(--pp-row)"></div>{/each}</div>
-    {/snippet}
-    {#snippet empty()}
-      <div class="pp-empty"><Icon name="tags" /><p class="pp-empty__title">No genres yet</p><p>Genres come from your tracks' tags once a library has synced.</p></div>
-    {/snippet}
-    {#snippet children(data)}
-      <ul role="list" class="rows">
-        {#each data.items as genre (genre.id)}
-          <li class="pp-qrow row" title={genre.name}>
-            <span class="pp-jump__glyph" aria-hidden="true"><Icon name="tags" /></span>
-            <span class="pp-qrow__text"><span class="pp-qrow__title">{genre.name}</span></span>
-            <span class="pp-qrow__time">{counted(genre.albumCount, 'album')} · {counted(genre.trackCount, 'track')}</span>
-          </li>
-        {/each}
-      </ul>
-    {/snippet}
-  </PageState>
-</main>
-
-<style>
-  .rows { display: grid; gap: 2px; margin-block-start: var(--pp-space-3); max-inline-size: 720px; }
-  .row { block-size: var(--pp-row-2); }
-</style>
+<Browser title="Genres" noun="genre" icon="tags" settingsKey="genres" defaultView="list" {sorts} fetch={(request) => api.library.genres(request)}
+  itemLabel={(genre: Genre) => genre.name} onopen={open} onpick={open} actions={genreActions}
+  emptyText="Genres come from your tracks’ tags once a library has synced.">
+  {#snippet tile(genre: Genre)}
+    <div class="pp-tile" title={genre.name}>
+      <span class="pp-tile__glyph"><Icon name="tags" /></span>
+      <span class="pp-tile__title">{genre.name}</span>
+      <span class="pp-tile__sub">{counted(genre.albumCount, 'album')}</span>
+    </div>
+  {/snippet}
+  {#snippet row(genre: Genre)}
+    <div class="pp-qrow" title={genre.name}>
+      <span class="pp-jump__glyph" aria-hidden="true"><Icon name="tags" /></span>
+      <span class="pp-qrow__text"><span class="pp-qrow__title">{genre.name}</span></span>
+      <span class="pp-qrow__meta pp-qrow__meta--wide">{counted(genre.albumCount, 'album')} · {counted(genre.trackCount, 'track')}</span>
+    </div>
+  {/snippet}
+</Browser>

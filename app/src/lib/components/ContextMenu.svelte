@@ -49,10 +49,14 @@
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div bind:this={el} class="pp-menu pp-app" popover role="menu" aria-label={menu.request?.label ?? 'Actions'} {onkeydown} {ontoggle}>
-  {#each menu.request?.items ?? [] as item (item.label)}
-    <button class="pp-menu__item" role="menuitem" tabindex="-1" onclick={() => choose(item.run)}>
-      <Icon name={item.icon} /><span class="pp-menu__label">{item.label}</span>
-      {#if item.hint}<span class="pp-menu__hint">{item.hint}</span>{/if}
-    </button>
+  {#each menu.request?.items ?? [] as item, i (i)}
+    {#if item.separator}
+      <div class="pp-menu__sep" role="separator"></div>
+    {:else}
+      <button class={['pp-menu__item', item.danger && 'pp-menu__item--danger']} role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} tabindex="-1" onclick={() => choose(item.run)}>
+        <Icon name={item.checked ? 'check' : item.icon} /><span class="pp-menu__label">{item.label}</span>
+        {#if item.hint}<span class="pp-menu__hint">{item.hint}</span>{/if}
+      </button>
+    {/if}
   {/each}
 </div>

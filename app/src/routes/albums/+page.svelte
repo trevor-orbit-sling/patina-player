@@ -1,107 +1,54 @@
 <script lang="ts">
+  import { page } from '$app/state';
   import { api } from '$lib/api';
-  import type { AlbumSort } from '$lib/api';
-  import AlbumTile from '$lib/components/AlbumTile.svelte';
+  import type { Album, AlbumSort } from '$lib/api';
+  import Browser from '$lib/components/Browser.svelte';
   import Cover from '$lib/components/Cover.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import PageState from '$lib/components/PageState.svelte';
   import { albumActions } from '$lib/components/actions';
-  import { menu } from '$lib/components/menu.svelte';
   import { counted, span } from '$lib/format';
+  import { albumHref, artistHref } from '$lib/nav';
   import { player } from '$lib/player/player.svelte';
   import { query } from '$lib/query.svelte';
 
-  const sorts: { key: AlbumSort; label: string }[] = [
-    { key: 'recently-added', label: 'Recently added' }, { key: 'title', label: 'Title' }, { key: 'artist', label: 'Artist' }, { key: 'year', label: 'Year' },
+  const sorts: { key: AlbumSort; label: string; descending?: boolean }[] = [
+    { key: 'recently-added', label: 'Recently added', descending: true }, { key: 'title', label: 'Title' }, { key: 'artist', label: 'Artist' }, { key: 'year', label: 'Year', descending: true },
   ];
-  let sort = $state<AlbumSort>('recently-added');
-  let view = $state<'grid' | 'list'>('grid');
-  let tile = $state(160);
-  let favouritesOnly = $state(false);
-  let losslessOnly = $state(false);
-  let selected = $state('');
-
-  const albums = query(() => api.library.albums({ sort: { key: sort, descending: false } }));
-  /* Filters run in the UI only while the backend is a mock; pp-library will take them as query terms. */
-  const shown = $derived((albums.data?.items ?? []).filter((album) =>
-    (!favouritesOnly || album.favourite) && (!losslessOnly || /^(FLAC|ALAC|DSD)/.test(album.quality ?? ''))));
-  const viewKeys = (event: KeyboardEvent) => {
-    if (!event.key.startsWith('Arrow')) return;
-    event.preventDefault();
-    view = view === 'grid' ? 'list' : 'grid';
-    (event.currentTarget as HTMLElement).parentElement?.querySelector<HTMLElement>(`[data-view="${view}"]`)?.focus();
-  };
+  /* Genres link here with ?genre=<id>: the same page, narrowed, with a chip that drops the filter. */
+  const genreId = $derived(page.url.searchParams.get('genre'));
+  const genre = query(() => (genreId ? api.library.genre(genreId) : Promise.resolve(null)));
 </script>
 
-<svelte:head><title>Albums · Patina Player</title></svelte:head>
-
-<main class="pp-main" tabindex="-1">
-  <div class="pp-page-head">
-    <h1 class="pp-page-head__title">Albums</h1>
-    {#if albums.data}<span class="pp-page-head__count" role="status">{shown.length === albums.data.total ? counted(albums.data.total, 'album') : `${shown.length} of ${counted(albums.data.total, 'album')}`}</span>{/if}
-    {#if albums.data?.total}
-      <div class="pp-page-head__tools">
-        <label class="visually-hidden" for="album-sort">Sort albums by</label>
-        <select class="pp-select" id="album-sort" bind:value={sort}>{#each sorts as option (option.key)}<option value={option.key}>{option.label}</option>{/each}</select>
-        {#if view === 'grid'}
-          <input class="pp-slider" type="range" min="112" max="240" step="8" bind:value={tile} aria-label="Grid size" style:--pp-fill="{((tile - 112) / 128) * 100}%" />
-        {/if}
-        <div class="pp-seg" role="radiogroup" aria-label="View">
-          <button class="pp-seg__opt" role="radio" data-view="grid" aria-checked={view === 'grid'} aria-label="Grid" title="Grid" tabindex={view === 'grid' ? 0 : -1} onclick={() => (view = 'grid')} onkeydown={viewKeys}><Icon name="layout-grid" /></button>
-          <button class="pp-seg__opt" role="radio" data-view="list" aria-checked={view === 'list'} aria-label="List" title="List" tabindex={view === 'list' ? 0 : -1} onclick={() => (view = 'list')} onkeydown={viewKeys}><Icon name="list" /></button>
-        </div>
-      </div>
+<Browser title="Albums" noun="album" icon="disc-3" settingsKey="albums" {sorts} fetch={(request) => api.library.albums(request)}
+  fixedFilter={genreId ? { genreId } : undefined} chips={[{ key: 'favourite', label: 'Favourites' }, { key: 'lossless', label: 'Lossless' }]}
+  itemLabel={(album: Album) => `${album.title} by ${album.artist}`} onopen={(album) => void player.playAlbum(album.id)} actions={albumActions}
+  emptyText="Albums appear here once a server is connected and its library has synced.">
+  {#snippet filters()}
+    {#if genreId}
+      <a class="pp-chip is-on" href="/albums" title="Show albums of every genre"><Icon name="tags" />{genre.data?.name ?? 'One genre'}<Icon name="x" /><span class="visually-hidden">Remove genre filter</span></a>
     {/if}
-  </div>
-  {#if albums.data?.total}
-    <div class="pp-filterbar" role="group" aria-label="Filters">
-      <button class="pp-chip" aria-pressed={favouritesOnly} onclick={() => (favouritesOnly = !favouritesOnly)}><Icon name="check" class="pp-chip__check" />Favourites</button>
-      <button class="pp-chip" aria-pressed={losslessOnly} onclick={() => (losslessOnly = !losslessOnly)}><Icon name="check" class="pp-chip__check" />Lossless</button>
+  {/snippet}
+  {#snippet tile(album: Album)}
+    <div class="pp-tile" title="{album.title} · {album.artist}">
+      <span class="pp-tile__art">
+        <Cover coverId={album.coverId} />
+        <button class="pp-tile__play" tabindex="-1" aria-label="Play {album.title}" onclick={() => player.playAlbum(album.id)}><Icon name="play" solid /></button>
+        {#if album.favourite}<span class="pp-tile__badge" role="img" aria-label="Favourite"><Icon name="heart" solid /></span>{/if}
+      </span>
+      <a class="pp-tile__title" href={albumHref(album.id)} tabindex="-1" draggable="false">{album.title}</a>
+      <a class="pp-tile__sub" href={artistHref(album.artistId)} tabindex="-1" draggable="false">{album.artist}{album.year ? ` · ${album.year}` : ''}</a>
     </div>
-  {/if}
-  <PageState source={albums} isEmpty={(data) => data.total === 0}>
-    {#snippet loading()}
-      <div class="pp-grid" style:--pp-tile="{tile}px">
-        {#each { length: 12 } as _, i (i)}<div><div class="pp-skel pp-skel--cover"></div><div class="pp-skel pp-skel--line" style:inline-size="80%"></div><div class="pp-skel pp-skel--line" style:inline-size="50%"></div></div>{/each}
-      </div>
-    {/snippet}
-    {#snippet empty()}
-      <div class="pp-empty"><Icon name="disc-3" /><p class="pp-empty__title">No albums yet</p><p>Albums appear here once a server is connected and its library has synced.</p></div>
-    {/snippet}
-    {#snippet children()}
-      {#if shown.length === 0}
-        <div class="pp-empty">
-          <Icon name="list-filter" />
-          <p class="pp-empty__title">No albums match these filters</p>
-          <p>{[favouritesOnly && 'Favourites', losslessOnly && 'Lossless'].filter(Boolean).join(' · ')}</p>
-          <button class="pp-btn" onclick={() => { favouritesOnly = false; losslessOnly = false; }}>Clear filters</button>
-        </div>
-      {:else if view === 'grid'}
-        <div class="pp-grid" style:--pp-tile="{tile}px">
-          {#each shown as album (album.id)}<AlbumTile {album} showYear selected={selected === album.id} onselect={() => (selected = album.id)} />{/each}
-        </div>
-      {:else}
-        <ul role="list" class="rows">
-          {#each shown as album (album.id)}
-            <li>
-              <button class={['pp-qrow', 'row', selected === album.id && 'is-current']} title="{album.title} · {album.artist}" aria-pressed={selected === album.id}
-                onclick={(event) => (event.detail === 0 ? void player.playAlbum(album.id) : (selected = album.id))} ondblclick={() => player.playAlbum(album.id)}
-                oncontextmenu={(event) => menu.open(event, `Actions for ${album.title}`, albumActions(album))}>
-                <Cover coverId={album.coverId} class="pp-cover--s" />
-                <span class="pp-qrow__text"><span class="pp-qrow__title">{album.title}</span><span class="pp-qrow__sub">{album.artist}</span></span>
-                {#if album.year}<span class="pp-qrow__time">{album.year}</span>{/if}
-                <span class="pp-qrow__time meta">{counted(album.trackCount, 'track')}{album.durationSecs ? ` · ${span(album.durationSecs)}` : ''}</span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    {/snippet}
-  </PageState>
-</main>
-
-<style>
-  .rows { display: grid; gap: 2px; }
-  .row { inline-size: 100%; }
-  .meta { min-inline-size: 16ch; text-align: end; }
-</style>
+  {/snippet}
+  {#snippet row(album: Album)}
+    <div class="pp-qrow" title="{album.title} · {album.artist}">
+      <Cover coverId={album.coverId} class="pp-cover--s" />
+      <span class="pp-qrow__text">
+        <span class="pp-qrow__title"><a class="pp-link" href={albumHref(album.id)} tabindex="-1" draggable="false">{album.title}</a></span>
+        <span class="pp-qrow__sub"><a class="pp-link" href={artistHref(album.artistId)} tabindex="-1" draggable="false">{album.artist}</a></span>
+      </span>
+      {#if album.favourite}<span class="pp-fav" role="img" aria-label="Favourite"><Icon name="heart" solid /></span>{/if}
+      <span class="pp-qrow__meta pp-qrow__meta--year">{album.year ?? ''}</span>
+      <span class="pp-qrow__meta pp-qrow__meta--wide">{counted(album.trackCount, 'track')} · {span(album.durationSecs)}</span>
+    </div>
+  {/snippet}
+</Browser>

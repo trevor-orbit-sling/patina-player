@@ -23,6 +23,22 @@ export interface PageRequest<SortKey extends string = string> {
   /** Defaults to everything the mock has; the real backend caps it. */
   limit?: number;
   sort?: { key: SortKey; descending: boolean };
+  /** Added for 1.3. Narrows the list before paging; `total` then counts the matches. */
+  filter?: ListFilter;
+}
+
+/** Every field is optional and they combine with AND. Unknown ids match nothing. */
+export interface ListFilter {
+  /** Typed into a page's filter bar. Diacritic and case insensitive, matches any shown text. */
+  text?: string;
+  favourite?: boolean;
+  /** FLAC, ALAC, DSD and friends. */
+  lossless?: boolean;
+  genreId?: Id;
+  artistId?: Id;
+  albumId?: Id;
+  /** Tracks only. With no `sort`, the playlist's own order. */
+  playlistId?: Id;
 }
 
 export interface Album {
@@ -70,6 +86,9 @@ export interface Track {
   playCount: number;
   favourite: boolean;
   quality: string | null;
+  /** Added for album detail (1.3). Absent or `null` when the tag is missing. */
+  trackNumber?: number | null;
+  discNumber?: number | null;
 }
 
 export interface Playlist {
@@ -110,6 +129,20 @@ export interface SearchResults {
   tracks: Track[];
   playlists: Playlist[];
   genres: Genre[];
+  /** Added for Jump (1.4): the single best match across every kind, or `null` when the library has no opinion. */
+  top?: SearchHit | null;
+}
+
+export type SearchHit =
+  | { kind: 'artist'; item: Artist }
+  | { kind: 'album'; item: Album }
+  | { kind: 'track'; item: Track }
+  | { kind: 'playlist'; item: Playlist }
+  | { kind: 'genre'; item: Genre };
+
+export interface SearchOptions {
+  /** Rows per kind. Jump asks for 5. */
+  limit?: number;
 }
 
 export interface LibraryCounts {
@@ -122,23 +155,50 @@ export interface LibraryCounts {
 }
 
 export interface HomeShelf {
-  id: 'recently-added' | 'recently-played' | 'favourite-albums';
+  id: 'recently-added' | 'recently-played' | 'favourite-albums' | 'random';
   albums: Album[];
 }
 
 export type AlbumSort = 'recently-added' | 'title' | 'artist' | 'year';
 export type TrackSort = 'title' | 'artist' | 'album' | 'year' | 'playCount' | 'durationSecs';
+export type ArtistSort = 'name' | 'albumCount' | 'trackCount';
+export type GenreSort = 'name' | 'albumCount' | 'trackCount';
+export type PlaylistSort = 'name' | 'trackCount' | 'durationSecs';
+
+export interface AlbumDetail {
+  album: Album;
+  /** In disc and track order. */
+  tracks: Track[];
+}
+
+export interface ArtistDetail {
+  artist: Artist;
+  /** Newest first. */
+  albums: Album[];
+}
 
 export interface LibraryApi {
   counts(): Promise<LibraryCounts>;
   home(): Promise<HomeShelf[]>;
   albums(request?: PageRequest<AlbumSort>): Promise<Page<Album>>;
-  artists(request?: PageRequest): Promise<Page<Artist>>;
-  albumArtists(request?: PageRequest): Promise<Page<Artist>>;
-  genres(request?: PageRequest): Promise<Page<Genre>>;
+  artists(request?: PageRequest<ArtistSort>): Promise<Page<Artist>>;
+  albumArtists(request?: PageRequest<ArtistSort>): Promise<Page<Artist>>;
+  genres(request?: PageRequest<GenreSort>): Promise<Page<Genre>>;
   tracks(request?: PageRequest<TrackSort>): Promise<Page<Track>>;
-  playlists(request?: PageRequest): Promise<Page<Playlist>>;
-  search(query: string): Promise<SearchResults>;
+  playlists(request?: PageRequest<PlaylistSort>): Promise<Page<Playlist>>;
+  /** Each group comes back ranked: exact, prefix, recent use, play count, fuzzy (roadmap 1.4). */
+  search(query: string, options?: SearchOptions): Promise<SearchResults>;
+
+  /* Added for 1.3. `null` means the id is not in the library (deleted on the server since the link was made). */
+  album(albumId: Id): Promise<AlbumDetail | null>;
+  artist(artistId: Id): Promise<ArtistDetail | null>;
+  playlist(playlistId: Id): Promise<Playlist | null>;
+  genre(genreId: Id): Promise<Genre | null>;
+  /**
+   * The ids of a window of the same list `tracks(request)` pages through, for acting on a selection
+   * the UI has not loaded row by row. `offset` and `limit` mean the same as there.
+   */
+  trackIds(request?: PageRequest<TrackSort>): Promise<Id[]>;
 }
 
 export interface PlayerApi {
@@ -160,11 +220,117 @@ export interface PlayerApi {
   /** Replace the queue with these tracks and start at `startIndex`. */
   playNow(trackIds: Id[], startIndex?: number): Promise<void>;
   playNext(trackIds: Id[]): Promise<void>;
-  addToQueue(trackIds: Id[]): Promise<void>;
+  /** `beforeQueueId` (added for drag to queue): insert before that row instead of at the end. */
+  addToQueue(trackIds: Id[], beforeQueueId?: Id | null): Promise<void>;
   clearQueue(): Promise<void>;
   setFavourite(trackId: Id, favourite: boolean): Promise<void>;
   /** The tracks of an album, in order, for "play this album". */
   albumTrackIds(albumId: Id): Promise<Id[]>;
+
+  /* Added for 1.3 and 1.6. */
+  /**
+   * Replace the queue with the list `tracks(request)` pages through and start at row `startIndex`
+   * of it. The backend decides how much of a 100,000-row list it really queues.
+   */
+  playList(request: PageRequest<TrackSort>, startIndex: number): Promise<void>;
+  /** Replace the queue with a shuffle of the whole library and start playing. */
+  shuffleAll(): Promise<void>;
+  /** Move a queue row so it sits just before `beforeQueueId`, or at the end when that is `null`. */
+  moveQueueItem(queueId: Id, beforeQueueId: Id | null): Promise<void>;
+  /** Removing the playing row moves on to the next one. */
+  removeQueueItem(queueId: Id): Promise<void>;
+  /**
+   * The shape drawn in the seek bar. Until pp-audio analyses real audio (v0.2) every answer has
+   * `placeholder: true`: a stand-in that is stable per track and not a picture of the sound.
+   */
+  waveform(trackId: Id): Promise<Waveform>;
+}
+
+export interface Waveform {
+  /** Peak per slice, 0 to 1, evenly spaced over the track. The UI resamples to its own width. */
+  peaks: number[];
+  placeholder: boolean;
+}
+
+/* ---------- Server connection (roadmap 1.1) ---------- */
+
+/** One per pp-subsonic `Error` variant the sign-in form can meet. */
+export type ConnectionErrorKind =
+  | 'unreachable' | 'auth' | 'certificate' | 'tls' | 'plain-http' | 'protocol' | 'server' | 'keyring' | 'api-key-required';
+
+export interface ConnectionError {
+  kind: ConnectionErrorKind;
+  /** The field the user should fix, or `null` when no field is at fault. */
+  field: 'url' | 'username' | 'password' | null;
+  /** The server's own words when it sent any (`server` errors). Shown after ours, never instead. */
+  detail: string | null;
+  /** `certificate` only: SHA-256 of the certificate the server presented, lowercase hex. */
+  fingerprint: string | null;
+}
+
+export interface ServerExtension {
+  name: string;
+  versions: number[];
+}
+
+/** What a successful ping told us. */
+export interface ServerProbe {
+  /** For example "navidrome". */
+  serverType: string | null;
+  serverVersion: string | null;
+  /** The Subsonic API version, for example "1.16.1". */
+  apiVersion: string;
+  openSubsonic: boolean;
+  extensions: ServerExtension[];
+  authMode: 'salted-token' | 'api-key';
+}
+
+export interface ServerDraft {
+  /** Set when editing a saved server. An empty `password` then means "keep the stored one". */
+  id?: Id;
+  name: string;
+  url: string;
+  username: string;
+  /** Goes to Rust once and from there to the keyring. Never stored or echoed by the UI. */
+  password: string;
+  allowPlainHttp: boolean;
+  /** A fingerprint the user has approved for this address in the trust step. */
+  trustedFingerprint: string | null;
+}
+
+export type ConnectionResult = { ok: true; probe: ServerProbe } | { ok: false; error: ConnectionError };
+export type SaveResult = { ok: true; server: ServerAccount } | { ok: false; error: ConnectionError };
+
+/** A saved server. There is no password field on purpose. */
+export interface ServerAccount {
+  id: Id;
+  name: string;
+  url: string;
+  username: string;
+  probe: ServerProbe;
+  allowPlainHttp: boolean;
+  /** The one the library and player are using. */
+  active: boolean;
+  /** ISO 8601, or `null` before the first sync finishes. */
+  lastSyncedAt: string | null;
+}
+
+export interface ServerApi {
+  list(): Promise<ServerAccount[]>;
+  /** Pings with these details and saves nothing. */
+  test(draft: ServerDraft): Promise<ConnectionResult>;
+  /** Tests again, then stores the server and its password. The first saved server becomes active. */
+  save(draft: ServerDraft): Promise<SaveResult>;
+  remove(serverId: Id): Promise<void>;
+  setActive(serverId: Id): Promise<void>;
+}
+
+/* ---------- UI settings that outlive a restart (roadmap 1.3: per-page view settings) ---------- */
+
+/** A small JSON document per key. Rust owns where it lives; the UI owns what is in it. */
+export interface SettingsApi {
+  get<T>(key: string): Promise<T | null>;
+  set(key: string, value: unknown): Promise<void>;
 }
 
 export interface CoverApi {
@@ -181,4 +347,7 @@ export interface Api {
   library: LibraryApi;
   player: PlayerApi;
   covers: CoverApi;
+  /** Added for 1.1 and 1.3. */
+  server: ServerApi;
+  settings: SettingsApi;
 }

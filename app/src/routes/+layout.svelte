@@ -3,29 +3,44 @@
   import '$lib/theme/app.css';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { announcer } from '$lib/announce.svelte';
   import sprite from '$lib/icons/icons.svg?raw';
   import ContextMenu from '$lib/components/ContextMenu.svelte';
   import HeaderBar from '$lib/components/HeaderBar.svelte';
   import Jump from '$lib/components/Jump.svelte';
+  import NowPlaying from '$lib/components/NowPlaying.svelte';
   import QueuePanel from '$lib/components/QueuePanel.svelte';
   import Sidebar from '$lib/components/Sidebar.svelte';
   import Transport from '$lib/components/Transport.svelte';
+  import { menu } from '$lib/components/menu.svelte';
+  import DragGhost from '$lib/drag/DragGhost.svelte';
   import { player } from '$lib/player/player.svelte';
+  import { prefs } from '$lib/prefs.svelte';
+  import { installProofHook } from '$lib/proof/hook';
+  import { servers } from '$lib/signin/servers.svelte';
   import { theme } from '$lib/theme/theme.svelte';
   import { shell } from '$lib/window/shell.svelte';
-  import { page } from '$app/state';
 
   let { children } = $props();
-  /* The scroll and list spikes are whole-window test pages with their own chrome. */
-  const bare = $derived(page.url.pathname.startsWith('/spike'));
+  const path = $derived(page.url.pathname.replace(/\/$/, '') || '/');
+  /* Whole-window views with their own chrome: the scroll spikes, the first-run card, the mini-player. */
+  const bare = $derived(path.startsWith('/spike') || path === '/welcome' || path === '/mini');
+  /** Saved view settings are in hand, and we know whether a server exists: pages may render. */
+  let ready = $state(false);
 
   onMount(async () => {
     // Theme first, then show the window: nobody sees the fallback colours flash. No
     // requestAnimationFrame here: a hidden window never gets a frame.
     await theme.start();
     await getCurrentWindow().show().catch(() => {});
-    await shell.start();
+    await Promise.all([shell.start(), prefs.start(), servers.refresh()]);
+    // First run: no server saved yet, so the welcome card is the only thing to show (roadmap 1.1).
+    if (servers.loaded && !servers.error && servers.list.length === 0 && !bare) await goto('/welcome', { replaceState: true });
+    ready = true;
     await player.start();
+    installProofHook();
   });
 
   const typing = (target: EventTarget | null) =>
@@ -33,18 +48,31 @@
 
   function onkeydown(event: KeyboardEvent) {
     const key = event.key.toLowerCase();
-    if (event.ctrlKey && !event.altKey && !event.shiftKey && key === 'k') {
+    const ctrl = event.ctrlKey && !event.altKey && !event.shiftKey;
+    if (path === '/welcome' || path.startsWith('/spike')) return;
+    if (path === '/mini') {
+      if (event.key === ' ' && !typing(event.target) && !(event.target as HTMLElement | null)?.closest('button, [role="slider"]')) { event.preventDefault(); void player.toggle(); }
+      return;
+    }
+    if (ctrl && key === 'k') {
       event.preventDefault();
       shell.jumpOpen = true;
-    } else if (event.ctrlKey && !event.altKey && !event.shiftKey && key === 'q') {
+    } else if (ctrl && key === 'q') {
       event.preventDefault();
-      if (!shell.jumpOpen) shell.toggleQueue(true);
-    } else if (event.key === 'Escape' && !shell.wide && shell.queueOpen && !shell.jumpOpen && !event.defaultPrevented) {
-      shell.toggleQueue(true);
+      if (!shell.jumpOpen && !shell.nowPlaying) shell.toggleQueue(true);
+    } else if (ctrl && key === 'n') {
+      event.preventDefault();
+      if (shell.jumpOpen) return;
+      if (shell.nowPlaying) shell.closeNowPlaying(); else shell.openNowPlaying(true);
+    } else if (event.key === 'Escape' && !event.defaultPrevented && !shell.jumpOpen && !menu.request) {
+      // Innermost first: Now Playing's queue, then Now Playing, then the slide-over queue.
+      if (shell.nowPlayingQueue) shell.nowPlayingQueue = false;
+      else if (shell.nowPlaying) shell.closeNowPlaying();
+      else if (!shell.wide && shell.queueOpen) shell.toggleQueue(true);
     } else if (event.key === ' ' && !event.ctrlKey && !event.altKey && !event.defaultPrevented && !shell.jumpOpen) {
       // Space plays and pauses, unless a field or a control is using it.
       const target = event.target as HTMLElement | null;
-      if (typing(target) || target?.closest('button, a, [role="button"], [role="slider"], [role="radio"], [role="switch"], [role="tab"], [role="menuitem"]')) return;
+      if (typing(target) || target?.closest('button, a, [role="button"], [role="slider"], [role="radio"], [role="switch"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"]')) return;
       event.preventDefault();
       void player.toggle();
     }
@@ -59,23 +87,27 @@
 {@html sprite}
 
 {#if bare}
-  {@render children()}
+  {#if ready || path.startsWith('/spike')}{@render children()}{/if}
+  <ContextMenu />
 {:else}
   <div class={['pp-window', player.playing && 'is-playing', !shell.wide && shell.queueOpen && 'is-queue-over', shell.queueInstant && 'is-queue-instant']}
     data-queue={!shell.wide || shell.queueOpen ? 'open' : 'closed'} data-maximized={shell.maximized}>
-    <div class="pp-shell" inert={shell.jumpOpen}>
+    <div class="pp-shell" inert={shell.jumpOpen || shell.nowPlaying}>
       <Sidebar />
       <div class="pp-content">
         <HeaderBar />
-        {@render children()}
+        {#if ready}{@render children()}{:else}<main class="pp-main" aria-busy="true"></main>{/if}
       </div>
       <QueuePanel />
     </div>
     <Transport />
+    {#if shell.nowPlaying}<NowPlaying />{/if}
   </div>
   <Jump />
   <ContextMenu />
+  <DragGhost />
 {/if}
+<p class="visually-hidden" role="status" aria-live="polite">{announcer.message}</p>
 
 <style>
   /* Keyboard toggles of the queue do not slide (DESIGN.md, Motion). */

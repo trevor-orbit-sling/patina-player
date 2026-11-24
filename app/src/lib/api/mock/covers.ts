@@ -7,6 +7,8 @@ const urls = new Map<Id, string>(
 );
 
 export const hasCover = (id: Id) => urls.has(id);
+/** Generated albums share the sample's covers: there are only so many PNGs worth inlining. */
+export const GENERATED_COVERS: Id[] = [...urls.keys()].sort();
 
 export const covers: CoverApi = {
   url: (id) => urls.get(id) ?? '',

@@ -3,6 +3,7 @@
   import type { RepeatMode } from '$lib/api';
   import { clock } from '$lib/format';
   import { player } from '$lib/player/player.svelte';
+  import { shell } from '$lib/window/shell.svelte';
   import { trackActions } from './actions';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
@@ -12,19 +13,28 @@
   const ps = $derived(player.state);
   const track = $derived(player.current?.track ?? null);
   const volume = $derived(Math.round((ps?.muted ? 0 : (ps?.volume ?? 0)) * 100));
+  /* Scrolling over the volume controls changes the volume (roadmap 1.6). */
+  function volumeWheel(event: WheelEvent) {
+    if (!ps || !event.deltaY) return;
+    event.preventDefault();
+    void api.player.setVolume(Math.min(1, Math.max(0, (ps.muted ? 0 : ps.volume) + (event.deltaY < 0 ? 0.05 : -0.05))));
+  }
   const nextRepeat: Record<RepeatMode, RepeatMode> = { off: 'all', all: 'one', one: 'off' };
   const repeatLabel: Record<RepeatMode, string> = { off: 'Repeat: off', all: 'Repeat: whole queue', one: 'Repeat: this track' };
 </script>
 
-<footer class="pp-transport" aria-label="Player">
+<footer class="pp-transport" aria-label="Player" inert={shell.nowPlaying || shell.jumpOpen}>
   {#if track && ps}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="pp-transport__track" oncontextmenu={(event) => menu.open(event, `Actions for ${track.title}`, trackActions([track.id]))}>
-      <Cover coverId={track.coverId} label="Cover of {track.album}" class="pp-cover--m" />
-      <div class="pp-transport__meta">
-        <span class="pp-now__title" title={track.title}>{track.title}</span>
-        <span class="pp-now__sub" title="{track.artist} · {track.album}">{track.artist} · {track.album}</span>
-      </div>
+    <div class="pp-transport__track" oncontextmenu={(event) => menu.open(event, `Actions for ${track.title}`, trackActions([track.id], undefined, track))}>
+      <button class="pp-transport__open" aria-label="Open Now Playing: {track.title} by {track.artist}" title="Now Playing (Ctrl+N)" aria-keyshortcuts="Control+N" aria-haspopup="dialog"
+        onclick={(event) => shell.openNowPlaying(event.detail === 0)}>
+        <Cover coverId={track.coverId} class="pp-cover--m" />
+        <span class="pp-transport__meta">
+          <span class="pp-now__title" title={track.title}>{track.title}</span>
+          <span class="pp-now__sub" title="{track.artist} · {track.album}">{track.artist} · {track.album}</span>
+        </span>
+      </button>
       <button class="pp-icon-btn" aria-label="Favourite" title={track.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={track.favourite}
         onclick={() => api.player.setFavourite(track.id, !track.favourite)}><Icon name="heart" solid={track.favourite} /></button>
     </div>
@@ -43,7 +53,7 @@
       <Wave trackId={track.id} positionSecs={ps.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
       <span class="pp-time">{clock(track.durationSecs)}</span>
     </div>
-    <div class="pp-transport__tools">
+    <div class="pp-transport__tools" onwheel={volumeWheel}>
       <button class="pp-icon-btn" aria-label={ps.muted ? 'Unmute' : 'Mute'} title={ps.muted ? 'Unmute' : 'Mute'} aria-pressed={ps.muted} onclick={() => api.player.setMuted(!ps.muted)}>
         <Icon name={ps.muted || ps.volume === 0 ? 'volume-x' : 'volume-2'} />
       </button>
