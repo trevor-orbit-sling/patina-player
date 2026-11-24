@@ -121,11 +121,12 @@ def update_aur(version: str, source_tar: Path, deb: Path) -> None:
         srcinfo.write_text("\n".join(result) + "\n")
 
 
-def copy_one(pattern: str, stage: Path) -> Path:
+def copy_one(pattern: str, stage: Path, name: str) -> Path:
+    """Copy the single bundle matching pattern into stage under a space-free name."""
     matches = sorted(ROOT.glob(pattern))
     if len(matches) != 1 or not matches[0].is_file():
         raise SystemExit(f"Expected exactly one bundle matching {pattern}; found {len(matches)}")
-    target = stage / matches[0].name
+    target = stage / name
     shutil.copy2(matches[0], target)
     return target
 
@@ -146,9 +147,9 @@ def main() -> None:
     stage = ROOT / "dist" / version
     stage.mkdir(parents=True, exist_ok=True)
     artifacts = [
-        copy_one("target/release/bundle/appimage/*.AppImage", stage),
-        copy_one("target/release/bundle/deb/*.deb", stage),
-        copy_one("target/release/bundle/rpm/*.rpm", stage),
+        copy_one("target/release/bundle/appimage/*.AppImage", stage, f"patina-player-{version}-x86_64.AppImage"),
+        copy_one("target/release/bundle/deb/*.deb", stage, f"patina-player_{version}_amd64.deb"),
+        copy_one("target/release/bundle/rpm/*.rpm", stage, f"patina-player-{version}-1.x86_64.rpm"),
     ]
     source_tar = stage / f"patina-player-{version}.tar.gz"
     make_source_tarball(version, source_tar)

@@ -14,7 +14,7 @@ provides=('patina-player')
 conflicts=('patina-player')
 # Release placeholders: replace URL, version and checksum together before publication.
 _upstream_version="${pkgver//_/-}"
-_release_url="$url/releases/download/v$_upstream_version/Patina%20Player_${_upstream_version}_amd64.deb"
+_release_url="$url/releases/download/v$_upstream_version/patina-player_${_upstream_version}_amd64.deb"
 source=("patina-player-$pkgver.deb::$_release_url"
         "LICENSE::$url/raw/refs/tags/v$_upstream_version/LICENSE")
 sha256sums=('a251a8336b1dc8cd3fb32ae6e5ba7910a5c39f8f21bf97df702908e043f4d865' '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986')
