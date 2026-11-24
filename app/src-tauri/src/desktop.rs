@@ -174,8 +174,20 @@ pub fn window_event(window: &Window, event: &WindowEvent) {
             state.x = Some(pos.x);
             state.y = Some(pos.y);
         }
-        WindowEvent::CloseRequested { .. } => {
+        WindowEvent::CloseRequested { api, .. } => {
             let _ = settings.save_window(&state);
+            // Settings > General: with music playing, closing the window only hides it. Launching
+            // Patina again, or the desktop's media controls, brings it back.
+            let playing = window.try_state::<Control>().is_some_and(|control| {
+                control.view().borrow().state.status == crate::player::Status::Playing
+            });
+            let background = window
+                .try_state::<crate::prefs::Prefs>()
+                .is_some_and(|prefs| prefs.close_to_background());
+            if playing && background {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         }
         _ => {}
     }

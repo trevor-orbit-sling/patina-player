@@ -1,0 +1,8 @@
+Keyboard walk, states and worst-case data in the release window: /home/trevor/Development/worktrees/patina-player-p1-ui/target/release/patina-player
+
+
+Browse pages in light, dark and black (screenshots)
+PASS  Light: surface rgb(255, 248, 244) -> ui/mode-light-*.png
+PASS  Dark: surface rgb(24, 18, 12) -> ui/mode-dark-*.png
+PASS  Black: surface rgb(0, 0, 0) -> ui/mode-black-*.png
+INFO  0 failures

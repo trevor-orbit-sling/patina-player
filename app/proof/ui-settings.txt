@@ -1,0 +1,29 @@
+Settings > General and Playback on the real backend, local Navidrome only: target/release/patina-player
+
+PASS  signed in to the fixture through server_save and synced: {'artists': 2003, 'albums': 8003, 'playlists': 0, 'tracks': 100006, 'genres': 9, 'albumArtists': 2003}
+INFO  NO AUDIO OUTPUT in the headless session (Message: Could not open the selected audio output.). Everything below that needs sound to actually play is reported as NOT TESTED, not as passed.
+
+Settings > General
+PASS  defaults from the backend: {'closeToBackground': False, 'transcode': {}, 'gainPreampDb': 0, 'gainMode': 'off', 'audioCacheMb': 1024, 'gainFallbackDb': 0, 'gainPreventClipping': True, 'restoreQueue': False}
+PASS  controls shown (no language row): ['Pick up where you stopped', 'Notify when the track changes', 'Keep playing when the window is closed', 'Audio kept on disk', 'In use now']
+PASS  two switches flipped: prefs.json now has closeToBackground True, restoreQueue True
+PASS  track-change notifications: True -> False -> back on (desktop.json)
+PASS  cache limit to 2 GB: stored 2048 MB, the cache reports a limit of 2,147,483,648 bytes
+PASS  cover cache as the backend counts it (0 fetched from the fixture, 2 stand-ins): {'audioBytes': 0, 'coverBytes': 4016, 'coverFiles': 2, 'audioLimitBytes': 2147483648}
+PASS  “In use now 0 MB of 2.0 GB audio · 0 MB in 2 covers”; Clear cache asks first (“Clears cached covers and audio. Your library, playlists and settings stay; covers and audio download again as you need them.”), then: {'audioBytes': 0, 'coverBytes': 0, 'coverFiles': 0, 'audioLimitBytes': 2147483648}. Left in the cover folder, untouched: ['keep-me.txt', 'someone-elses-folder'] (a stray file and a folder planted by this script: the clear only removes files the cache itself named)
+PASS  the library and settings are still there: 100,006 tracks
+
+Settings > Playback
+PASS  output devices listed by the backend: ['System default', 'Discard all samples (playback) or generate zero samples (capture)', 'PipeWire Sound Server', 'PulseAudio Sound Server', 'HDA ATI HDMI, HDMI 0', 'HDA ATI HDMI, HDMI 1', 'HDA ATI HDMI, HDMI 2', 'HDA ATI HDMI, HDMI 3', 'HD-Audio Generic, ALC897 Analog', 'HD-Audio Generic, ALC897 Analog', 'HD-Audio Generic, ALC897 Analog', 'HD-Audio Generic, ALC897 Analog', 'HD-Audio Generic, ALC897 Analog', 'HD-Audio Generic, ALC897 Analog', 'HD-Audio Generic, ALC897 Analog', 'HD-Audio Generic, ALC897 Analog', 'HD-Audio Generic, ALC897 Digital', 'HDA ATI HDMI, HDMI 0', 'HDA ATI HDMI, HDMI 0', 'HDA ATI HDMI, HDMI 1', 'HDA ATI HDMI, HDMI 1', 'HDA ATI HDMI, HDMI 2', 'HDA ATI HDMI, HDMI 2', 'HDA ATI HDMI, HDMI 3', 'HDA ATI HDMI, HDMI 3', 'HD-Audio Generic, ALC897 Analog', 'HD-Audio Generic, ALC897 Analog', 'HD-Audio Generic, ALC897 Digital', 'HD-Audio Generic, ALC897 Digital']
+PASS  ReplayGain: mode album, preamp 3.5 dB, untagged -6.0 dB, prevent clipping True (stored and sent to the player; what it sounds like cannot be checked in a headless session)
+PASS  transcoding for this server stored as {'9e29b3f37d5ee794a61e51fd5ac8015db84e0805489576cb0a4a1c22f69ca38b': {'format': 'opus', 'maxBitRate': 128}}
+INFO  NOT TESTED: that a track then really plays through the Opus stream, and that ReplayGain changes the level. Both need an audio output.
+PASS  back to “Original file”: the server's entry is removed
+PASS  no uncaught errors: []
+
+Pick up where you stopped: close the app, start it again (a saved session of 3 tracks, row 2, 42 s)
+INFO  NOT TESTED: the restore itself. With no audio output the player cannot open, so the queue stayed empty (0 tracks) and the app carried on without an error on screen: []
+PASS  a restore that cannot happen does not block start-up or show an error
+INFO  NOT COVERED HERE: “Keep playing when the window is closed” is stored (checked above) but its effect on a real window close is not driven by this script: closing the window ends the WebDriver session.
+INFO  profile left in place: /tmp/pp-ui-settings-e3qdxzvw
+INFO  0 failures

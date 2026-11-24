@@ -1,73 +1,83 @@
 /**
- * Mock backend: the design page's sample library and a player that only keeps time.
+ * Mock backend: a generated 100,000-track library (./library.ts) and a player that only keeps time.
  * It stands in for pp-library and pp-audio until their Tauri commands exist. No network.
  */
-import type {
-  Api, Id, LibraryApi, Page, PageRequest, PlayerApi, PlayerState, QueueItem, RepeatMode, Track,
-} from '../types';
+import type { Api, AppPrefs, Id, LibraryApi, PlayerApi, PlayerState, PrefsApi, QueueItem, RepeatMode, Track, Waveform } from '../types';
 import { covers } from './covers';
-import { ALBUMS, ARTISTS, GENRES, PLAYLISTS, SHELVES, START_QUEUE, TRACKS } from './data';
+import { START_QUEUE, lib, queries, search, shelves, trackAt } from './library';
 import { scenario } from './scenario';
+import { server } from './server';
+import { settings } from './settings';
 
-const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+/** Most a mock queue holds when a whole list is played. A real backend picks its own figure. */
+const QUEUE_CAP = 500;
 
+/**
+ * Every library answer arrives on a later task, like a real IPC reply would. A list that only works
+ * when its rows arrive in the same turn it asked for them would pass here and fail on Rust.
+ */
 async function respond<T>(make: () => T): Promise<T> {
-  if (scenario === 'slow') await new Promise((done) => setTimeout(done, 1500));
+  await new Promise((done) => setTimeout(done, scenario === 'slow' ? 1500 : 1));
   if (scenario === 'error') throw new Error("Can't read the library. The sample data was told to fail.");
   return make();
 }
 
-function page<T>(all: T[], request: PageRequest = {}): Page<T> {
-  const offset = request.offset ?? 0;
-  return { items: all.slice(offset, offset + (request.limit ?? all.length)), offset, total: all.length };
-}
+const library: LibraryApi = {
+  counts: () => respond(() => {
+    const { albums, artists, genres, tracks, playlists } = lib();
+    return { albums: albums.length, artists: artists.length, albumArtists: artists.length, genres: genres.length, tracks: tracks.length, playlists: playlists.length };
+  }),
+  home: () => respond(shelves),
+  albums: (request) => respond(() => queries.albums(request)),
+  artists: (request) => respond(() => queries.artists(request)),
+  albumArtists: (request) => respond(() => queries.artists(request)),
+  genres: (request) => respond(() => queries.genres(request)),
+  tracks: (request) => respond(() => queries.tracks(request)),
+  playlists: (request) => respond(() => queries.playlists(request)),
+  trackIds: (request) => respond(() => queries.trackIds(request)),
+  /* Search answers in the same task: Jump's budget is 30 ms from keystroke to rows. */
+  async search(query, options) {
+    if (scenario === 'error') throw new Error("Can't search the library. The sample data was told to fail.");
+    return search(query, options?.limit);
+  },
+  album: (albumId) => respond(() => {
+    const { albums, albumIndex, albumTracks, tracks } = lib();
+    const album = albums[albumIndex.get(albumId) ?? -1];
+    return album ? { album, tracks: albumTracks.get(albumId)!.map((at) => tracks[at]) } : null;
+  }),
+  artist: (artistId) => respond(() => {
+    const { artists, albums } = lib();
+    const artist = artists.find((entry) => entry.id === artistId);
+    if (!artist) return null;
+    return { artist, albums: albums.filter((album) => album.artistId === artistId).sort((a, b) => (b.year ?? 0) - (a.year ?? 0)) };
+  }),
+  playlist: (playlistId) => respond(() => lib().playlists.find((playlist) => playlist.id === playlistId) ?? null),
+  genre: (genreId) => respond(() => lib().genres.find((genre) => genre.id === genreId) ?? null),
+};
 
-function sorted<T>(all: T[], sort: PageRequest['sort'], read: (item: T, key: string) => string | number | null): T[] {
-  if (!sort) return all;
-  const direction = sort.descending ? -1 : 1;
-  return [...all].sort((a, b) => {
-    const [x, y] = [read(a, sort.key), read(b, sort.key)];
-    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1; // unknowns last
-    return direction * (typeof x === 'number' && typeof y === 'number' ? x - y : collator.compare(String(x), String(y)));
+/** A stand-in shape, stable per track. Not a picture of the sound (see `Waveform.placeholder`). */
+function placeholderPeaks(seed: string): number[] {
+  let a = 2166136261;
+  for (const ch of seed) a = Math.imul(a ^ ch.codePointAt(0)!, 16777619);
+  const random = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const [f1, f2, phase] = [2 + random() * 3, 7 + random() * 9, random() * 6];
+  return Array.from({ length: 480 }, (_, i) => {
+    const x = i / 480;
+    const envelope = Math.min(1, x * 14, (1 - x) * 9);
+    const body = 0.42 + 0.26 * Math.sin(x * Math.PI * f1 + phase) + 0.14 * Math.sin(x * Math.PI * f2);
+    return Math.max(0.06, Math.min(1, envelope * (body + (random() - 0.5) * 0.5)));
   });
 }
 
-const library: LibraryApi = {
-  counts: () => respond(() => ({
-    albums: ALBUMS.length, artists: ARTISTS.length, albumArtists: ARTISTS.length,
-    genres: GENRES.length, tracks: TRACKS.length, playlists: PLAYLISTS.length,
-  })),
-  home: () => respond(() => (Object.keys(SHELVES) as (keyof typeof SHELVES)[])
-    .map((id) => ({ id, albums: SHELVES[id]() }))
-    .filter((shelf) => shelf.albums.length > 0)),
-  albums: (request) => respond(() => page(
-    sorted(ALBUMS, request?.sort?.key === 'recently-added' ? undefined : request?.sort, (a, key) => a[key as 'title' | 'artist' | 'year']),
-    request,
-  )),
-  artists: (request) => respond(() => page(sorted(ARTISTS, { key: 'name', descending: false }, (a) => a.name), request)),
-  albumArtists: (request) => respond(() => page(sorted(ARTISTS, { key: 'name', descending: false }, (a) => a.name), request)),
-  genres: (request) => respond(() => page(sorted(GENRES, { key: 'name', descending: false }, (g) => g.name), request)),
-  tracks: (request) => respond(() => page(sorted(TRACKS, request?.sort, (t, key) => t[key as keyof Track] as string | number | null), request)),
-  playlists: (request) => respond(() => page(PLAYLISTS, request)),
-  search: (query) => respond(() => {
-    const q = query.trim().toLowerCase();
-    const has = (text: string) => q !== '' && text.toLowerCase().includes(q);
-    return {
-      query,
-      artists: ARTISTS.filter((a) => has(a.name)),
-      albums: ALBUMS.filter((a) => has(a.title) || has(a.artist)),
-      tracks: TRACKS.filter((t) => has(t.title) || has(t.artist)),
-      playlists: PLAYLISTS.filter((p) => has(p.name)),
-      genres: GENRES.filter((g) => has(g.name)),
-    };
-  }),
-};
-
 function createPlayer(): PlayerApi {
-  const trackById = new Map(TRACKS.map((track) => [track.id, track]));
   let serial = 0;
   const row = (track: Track): QueueItem => ({ queueId: `q${++serial}`, track });
-  const rows = (ids: Id[]) => ids.map((id) => trackById.get(id)).filter((t): t is Track => t !== undefined).map(row);
+  const rows = (ids: Id[]) => ids.map(trackAt).filter((t): t is Track => t !== undefined).map(row);
 
   let queue: QueueItem[] = rows(START_QUEUE);
   let state: PlayerState = {
@@ -85,6 +95,17 @@ function createPlayer(): PlayerApi {
     set({ index: wrapped, current: queue[wrapped], positionSecs: 0, status });
   };
   const queueChanged = (patch: Partial<PlayerState> = {}) => set({ ...patch, queueRevision: state.queueRevision + 1 });
+  /** After the queue's order changed under the playing row: find it again by its own id. */
+  const reindex = () => queueChanged({ index: state.current ? queue.findIndex((item) => item.queueId === state.current!.queueId) : -1 });
+  const replace = (next: QueueItem[], startIndex: number) => {
+    queue = next;
+    state = { ...state, queueRevision: state.queueRevision + 1 };
+    goTo(startIndex, 'playing');
+  };
+  const insert = (items: QueueItem[], at: number) => {
+    queue = [...queue.slice(0, at), ...items, ...queue.slice(at)];
+    if (state.current) reindex(); else { state = { ...state, queueRevision: state.queueRevision + 1 }; goTo(0, 'paused'); }
+  };
 
   // Keeps time only. There is no audio in the mock.
   setInterval(() => {
@@ -95,6 +116,8 @@ function createPlayer(): PlayerApi {
     if (state.index === queue.length - 1 && state.repeat === 'off') return set({ status: 'paused', positionSecs: 0 });
     goTo(state.index + 1);
   }, 1000);
+
+  const waveforms = new Map<Id, Waveform>();
 
   return {
     state: async () => state,
@@ -118,34 +141,93 @@ function createPlayer(): PlayerApi {
       const index = queue.findIndex((item) => item.queueId === queueId);
       if (index >= 0) goTo(index, 'playing');
     },
-    playNow: async (trackIds, startIndex = 0) => {
-      queue = rows(trackIds);
-      state = { ...state, queueRevision: state.queueRevision + 1 };
-      goTo(startIndex, 'playing');
-    },
-    playNext: async (trackIds) => {
-      queue = [...queue.slice(0, state.index + 1), ...rows(trackIds), ...queue.slice(state.index + 1)];
-      if (state.current) queueChanged(); else { state = { ...state, queueRevision: state.queueRevision + 1 }; goTo(0, 'paused'); }
-    },
-    addToQueue: async (trackIds) => {
-      queue = [...queue, ...rows(trackIds)];
-      if (state.current) queueChanged(); else { state = { ...state, queueRevision: state.queueRevision + 1 }; goTo(0, 'paused'); }
+    playNow: async (trackIds, startIndex = 0) => replace(rows(trackIds), startIndex),
+    playNext: async (trackIds) => insert(rows(trackIds), state.index + 1),
+    addToQueue: async (trackIds, beforeQueueId) => {
+      const at = beforeQueueId ? queue.findIndex((item) => item.queueId === beforeQueueId) : -1;
+      insert(rows(trackIds), at >= 0 ? at : queue.length);
     },
     clearQueue: async () => {
       queue = [];
       queueChanged({ status: 'stopped', current: null, index: -1, positionSecs: 0 });
     },
     setFavourite: async (trackId, favourite) => {
-      const track = trackById.get(trackId);
+      const track = trackAt(trackId);
       if (!track) return;
       track.favourite = favourite;
       queue = queue.map((item) => (item.track.id === trackId ? { ...item, track: { ...track } } : item));
       queueChanged(state.current?.track.id === trackId ? { current: { ...state.current, track: { ...track } } } : {});
     },
-    albumTrackIds: async (albumId) => TRACKS.filter((track) => track.albumId === albumId).map((track) => track.id),
+    albumTrackIds: async (albumId) => (lib().albumTracks.get(albumId) ?? []).map((at) => `t${at}`),
+    playList: async (request, startIndex) => {
+      const order = queries.trackOrder(request);
+      if (!order.length) return;
+      /* A window around the chosen row: a little before it so Previous works, the rest after. */
+      const start = Math.max(0, Math.min(startIndex - 20, order.length - QUEUE_CAP));
+      const { tracks } = lib();
+      replace(Array.from(order.slice(start, start + QUEUE_CAP), (at) => row(tracks[at])), Math.max(0, startIndex - start));
+    },
+    shuffleAll: async () => {
+      const { tracks } = lib();
+      if (!tracks.length) return;
+      const chosen = new Set<number>();
+      while (chosen.size < Math.min(QUEUE_CAP, tracks.length)) chosen.add(Math.floor(Math.random() * tracks.length));
+      replace([...chosen].map((at) => row(tracks[at])), 0);
+    },
+    moveQueueItem: async (queueId, beforeQueueId) => {
+      const moving = queue.find((item) => item.queueId === queueId);
+      if (!moving || queueId === beforeQueueId) return;
+      const rest = queue.filter((item) => item.queueId !== queueId);
+      const at = beforeQueueId ? rest.findIndex((item) => item.queueId === beforeQueueId) : -1;
+      rest.splice(at >= 0 ? at : rest.length, 0, moving);
+      queue = rest;
+      reindex();
+    },
+    removeQueueItem: async (queueId) => {
+      const at = queue.findIndex((item) => item.queueId === queueId);
+      if (at < 0) return;
+      queue = queue.filter((item) => item.queueId !== queueId);
+      if (state.current?.queueId !== queueId) return reindex();
+      state = { ...state, queueRevision: state.queueRevision + 1 };
+      goTo(Math.min(at, queue.length - 1), queue.length ? state.status : 'stopped');
+    },
+    async waveform(trackId) {
+      let wave = waveforms.get(trackId);
+      if (!wave) {
+        if (waveforms.size > 64) waveforms.clear();
+        waveforms.set(trackId, (wave = { peaks: placeholderPeaks(trackId), placeholder: true }));
+      }
+      return wave;
+    },
   };
 }
 
 export function createMockApi(): Api {
-  return { library, player: createPlayer(), covers };
+  /* The real library has its search index on disk. The mock builds its own shortly after start-up,
+     so the first keystroke in Jump is not the one that pays for it. */
+  if (typeof window !== 'undefined') setTimeout(() => search('warm up'), 400);
+  const player = createPlayer();
+  /* Preferences in the mock live for the session and change nothing: there is no audio to change. */
+  let prefs: AppPrefs = {
+    restoreQueue: false, closeToBackground: false, audioCacheMb: 1024, gainMode: 'off', gainPreampDb: 0, gainFallbackDb: 0,
+    gainPreventClipping: true, transcode: {},
+  };
+  let notifications = true;
+  let usage = { coverFiles: 412, coverBytes: 38_400_000, audioBytes: 512_000_000, audioLimitBytes: 1024 * 1024 * 1024 };
+  const prefsApi: PrefsApi = {
+    get: async () => prefs,
+    set: async (next) => {
+      prefs = { ...next, audioCacheMb: Math.min(65_536, Math.max(64, Math.round(next.audioCacheMb))) };
+      usage = { ...usage, audioLimitBytes: prefs.audioCacheMb * 1024 * 1024, audioBytes: Math.min(usage.audioBytes, prefs.audioCacheMb * 1024 * 1024) };
+      return prefs;
+    },
+    cacheUsage: async () => usage,
+    clearCache: async () => (usage = { ...usage, coverFiles: 0, coverBytes: 0, audioBytes: 0 }),
+    notifications: async () => notifications,
+    setNotifications: async (enabled) => { notifications = enabled; },
+    outputDevices: async () => [{ id: null, name: 'System default' }, { id: 'mock-usb', name: 'Scarlett 2i2 USB (sample)' }],
+    setOutputDevice: async () => {},
+    restoreQueue: async (trackIds, index) => { await player.playNow(trackIds, index); await player.pause(); },
+  };
+  return { library, player, covers, server, settings, prefs: prefsApi };
 }

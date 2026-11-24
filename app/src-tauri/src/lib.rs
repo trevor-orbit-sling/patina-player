@@ -2,6 +2,7 @@ mod covers;
 mod desktop;
 mod library;
 mod player;
+mod prefs;
 mod server;
 mod settings;
 mod spike_list;
@@ -66,7 +67,9 @@ pub fn run() {
             app.manage(accounts);
             app.manage(mirror);
             app.manage(covers::Cache::new(&cache));
-            app.manage(player::AudioCache::new(cache));
+            let prefs = prefs::Prefs::load(&dir);
+            app.manage(player::AudioCache::new(cache, prefs.get().audio_cache_mb));
+            app.manage(prefs);
             app.manage(MockMode::default());
             app.manage(theme::ThemeState::load(
                 Some(&dir),
@@ -81,6 +84,7 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 app.state::<desktop::Settings>().restore(&window);
             }
+            prefs::apply_gain(app.handle());
 
             desktop::watch_portal(app.handle().clone());
             if let Some(current) = pp_desktop::omarchy_current_dir() {
@@ -126,6 +130,8 @@ pub fn run() {
             server::server_list,
             server::server_remove,
             server::server_set_active,
+            server::server_writes,
+            server::server_set_writes,
             server::library_sync_status,
             settings::settings_get,
             settings::settings_set,
@@ -173,6 +179,11 @@ pub fn run() {
             player::player_output_devices,
             player::player_set_output_device,
             covers::cover_bytes,
+            player::player_restore,
+            prefs::prefs_get,
+            prefs::prefs_set,
+            prefs::cache_usage,
+            prefs::cache_clear,
             spike_list::spike_list_page,
             spike_list::spike_list_save
         ])

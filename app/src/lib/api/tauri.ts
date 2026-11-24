@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { createSubscriber } from 'svelte/reactivity';
 import type {
   Album, Api, Artist, BackendFailure, DesktopApi, Genre, Id, LibraryApi, PageRequest, PlaybackPosition,
-  PlayerApi, PlayerState, Playlist, SearchResults, SyncStatus, Track, TrackSort,
+  PlayerApi, PlayerState, Playlist, SearchResults, ServerWrites, SyncStatus, Track, TrackSort,
 } from './types';
 
 type ConnectionErrorKind =
@@ -89,6 +89,8 @@ export interface TauriApi extends Api {
     sync(): Promise<void>;
     syncStatus(): Promise<SyncStatus>;
     subscribeSync(listener: (status: SyncStatus) => void): () => void;
+    writes(id: Id): Promise<ServerWrites>;
+    setWrites(id: Id, writes: ServerWrites): Promise<void>;
   };
   settings: {
     get<T>(key: string): Promise<T | null>;
@@ -223,10 +225,23 @@ export function createTauriApi(): TauriApi {
       sync: () => invoke('library_sync'),
       syncStatus: () => invoke('library_sync_status'),
       subscribeSync: (listener) => subscribe<SyncStatus>('library:sync', listener),
+      writes: (id) => invoke('server_writes', { id }),
+      setWrites: (id, writes) => invoke('server_set_writes', { id, writes }),
     },
     settings: {
       get: <T>(key: string) => invoke<T | null>('settings_get', { key }),
       set: (key, value) => invoke('settings_set', { key, value }),
+    },
+    prefs: {
+      get: () => invoke('prefs_get'),
+      set: (document) => invoke('prefs_set', { document }),
+      cacheUsage: () => invoke('cache_usage'),
+      clearCache: () => invoke('cache_clear'),
+      notifications: async () => (await invoke<{ notifications: boolean }>('desktop_preferences')).notifications,
+      setNotifications: (enabled) => invoke('desktop_set_notifications', { enabled }),
+      outputDevices: () => invoke('player_output_devices'),
+      setOutputDevice: (deviceId) => invoke('player_set_output_device', { deviceId }),
+      restoreQueue: (trackIds, index, positionSecs) => invoke('player_restore', { trackIds, index, positionSecs }),
     },
     desktop: {
       preferences: () => invoke('desktop_preferences'),

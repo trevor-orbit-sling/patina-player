@@ -9,21 +9,14 @@
 
   const shelves = query(() => api.library.home());
   const titles: Record<HomeShelf['id'], string> = {
-    'recently-added': 'Recently added', 'recently-played': 'Recently played', 'favourite-albums': 'Favourite albums',
+    'recently-added': 'Recently added', 'recently-played': 'Recently played', 'favourite-albums': 'Favourite albums', random: 'Random picks',
   };
   let selected = $state('');
 
-  async function shuffleAll() {
-    const tracks = (await api.library.tracks()).items.map((track) => track.id);
-    for (let i = tracks.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [tracks[i], tracks[j]] = [tracks[j], tracks[i]];
-    }
-    await player.playNow(tracks);
-  }
   const scrollShelf = (event: MouseEvent, direction: 1 | -1) => {
     const row = (event.currentTarget as HTMLElement).closest('.pp-shelf')?.querySelector('.pp-shelf__row');
-    row?.scrollBy({ left: direction * row.clientWidth * 0.8, behavior: 'smooth' });
+    // A keyboard press jumps; a pointer press glides (DESIGN.md: nothing started from the keyboard animates).
+    row?.scrollBy({ left: direction * row.clientWidth * 0.8, behavior: event.detail === 0 ? 'instant' : 'smooth' });
   };
 </script>
 
@@ -34,7 +27,7 @@
     <h1 class="pp-page-head__title">Home</h1>
     {#if shelves.data?.length}
       <div class="pp-page-head__tools">
-        <button class="pp-btn pp-btn--primary" onclick={shuffleAll}><Icon name="shuffle" />Shuffle all</button>
+        <button class="pp-btn pp-btn--primary" onclick={() => player.shuffleAll()}><Icon name="shuffle" />Shuffle all</button>
       </div>
     {/if}
   </div>
@@ -52,6 +45,7 @@
         <Icon name="disc-3" />
         <p class="pp-empty__title">Your library is empty</p>
         <p>Albums you add, play and favourite show up here once a server is connected.</p>
+        <a class="pp-btn" href="/settings?section=server">Open server settings</a>
       </div>
     {/snippet}
     {#snippet children(data)}

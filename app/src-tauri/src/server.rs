@@ -303,6 +303,11 @@ impl Accounts {
             "CREATE TABLE IF NOT EXISTS patina_accounts (
             id TEXT PRIMARY KEY REFERENCES servers ON DELETE CASCADE,
             name TEXT NOT NULL, active INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS patina_account_writes (
+            id TEXT PRIMARY KEY REFERENCES servers ON DELETE CASCADE,
+            scrobble INTEGER NOT NULL DEFAULT 0, favourites INTEGER NOT NULL DEFAULT 0,
+            playlists INTEGER NOT NULL DEFAULT 0, play_queue INTEGER NOT NULL DEFAULT 0
         ) WITHOUT ROWID;",
         )?;
         let mut profiles = Vec::new();
@@ -454,6 +459,88 @@ impl Accounts {
         }
         Ok(profile.into())
     }
+}
+
+/// What Patina may change on one server. Everything is off until the user turns it on:
+/// a player that edits a shared library without being asked is not acceptable.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Writes {
+    /// Report plays (scrobble, play counts). Stored; nothing sends them yet.
+    pub scrobble: bool,
+    /// Star and unstar on the server when a favourite changes here.
+    pub favourites: bool,
+    /// Create and edit playlists. Stored; nothing sends them yet.
+    pub playlists: bool,
+    /// Save the play queue for other clients. Stored; nothing sends it yet.
+    pub play_queue: bool,
+}
+
+fn read_writes(db: &Connection, id: &str) -> rusqlite::Result<Writes> {
+    let found = db.query_row(
+        "SELECT scrobble,favourites,playlists,play_queue FROM patina_account_writes WHERE id=?",
+        [id],
+        |row| {
+            Ok(Writes {
+                scrobble: row.get(0)?,
+                favourites: row.get(1)?,
+                playlists: row.get(2)?,
+                play_queue: row.get(3)?,
+            })
+        },
+    );
+    match found {
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(Writes::default()),
+        other => other,
+    }
+}
+
+impl Accounts {
+    /// The active server's write permissions, read fresh from disk.
+    pub async fn writes(&self) -> Result<Writes, Failure> {
+        let id = self.id().ok_or_else(signed_out)?;
+        let db = self.db.clone();
+        blocking(move || Ok(read_writes(&account_db(&db)?, &id)?)).await
+    }
+
+    /// A client for the active server that is allowed to write. Callers check [`Writes`] first.
+    pub async fn write_client(&self) -> Result<Client, Failure> {
+        let mut server = self.active().ok_or_else(signed_out)?.server;
+        server.options.write_policy = pp_subsonic::WritePolicy::Allow;
+        let store = self.credentials.clone();
+        blocking(move || server.reconnect(&*store).map_err(Into::into)).await
+    }
+}
+
+#[tauri::command]
+pub async fn server_writes(state: State<'_, Accounts>, id: String) -> Result<Writes, Failure> {
+    let db = state.db.clone();
+    blocking(move || Ok(read_writes(&account_db(&db)?, &id)?)).await
+}
+
+#[tauri::command]
+pub async fn server_set_writes(
+    state: State<'_, Accounts>,
+    id: String,
+    writes: Writes,
+) -> Result<(), Failure> {
+    if state.profile(&id).is_none() {
+        return Err(Failure::new(
+            "account",
+            "That music server is no longer configured.",
+        ));
+    }
+    let db = state.db.clone();
+    blocking(move || {
+        account_db(&db)?.execute(
+            "INSERT INTO patina_account_writes(id,scrobble,favourites,playlists,play_queue)
+            VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET scrobble=excluded.scrobble,
+            favourites=excluded.favourites,playlists=excluded.playlists,play_queue=excluded.play_queue",
+            params![id, writes.scrobble, writes.favourites, writes.playlists, writes.play_queue],
+        )?;
+        Ok(())
+    })
+    .await
 }
 
 fn account_db(path: &Path) -> rusqlite::Result<Connection> {
