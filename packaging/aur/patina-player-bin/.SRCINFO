@@ -1,6 +1,6 @@
 pkgbase = patina-player-bin
 	pkgdesc = Desktop Subsonic and Navidrome music player (prebuilt)
-	pkgver = 0.1.0_rc1
+	pkgver = 0.1.0
 	pkgrel = 1
 	url = https://github.com/trevor-orbit-sling/patina-player
 	arch = x86_64
@@ -22,9 +22,9 @@ pkgbase = patina-player-bin
 	provides = patina-player
 	conflicts = patina-player
 	options = !debug
-	source = patina-player-0.1.0_rc1.deb::https://github.com/trevor-orbit-sling/patina-player/releases/download/v0.1.0-rc1/patina-player_0.1.0-rc1_amd64.deb
-	source = LICENSE::https://github.com/trevor-orbit-sling/patina-player/raw/refs/tags/v0.1.0-rc1/LICENSE
-	sha256sums = a251a8336b1dc8cd3fb32ae6e5ba7910a5c39f8f21bf97df702908e043f4d865
+	source = patina-player-0.1.0.deb::https://github.com/trevor-orbit-sling/patina-player/releases/download/v0.1.0/patina-player_0.1.0_amd64.deb
+	source = LICENSE::https://github.com/trevor-orbit-sling/patina-player/raw/refs/tags/v0.1.0/LICENSE
+	sha256sums = f32fad52f76409eeeb633c5910cc144081604f25443a9b613a2a8d6532aab62c
 	sha256sums = 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986
 
 pkgname = patina-player-bin

@@ -179,13 +179,27 @@ def main() -> None:
     config.mkdir(parents=True, exist_ok=True)
     secret_key = config / "minisign.key"
     public_key = ROOT / "packaging/minisign.pub"
-    if not shutil.which("minisign"):
-        raise SystemExit("minisign is required; install it and rerun just release VERSION")
-    if not secret_key.exists() or not public_key.exists():
+    if shutil.which("minisign"):
+        generate = ["minisign", "-G", "-s", str(secret_key), "-p", str(public_key), "-W"]
+        sign = ["minisign", "-S", "-s", str(secret_key), "-m", str(sums)]
+        verify = ["minisign", "-V", "-p", str(public_key), "-m", str(sums)]
+    elif shutil.which("podman") and secret_key.exists() and public_key.exists():
+        # No host minisign: run Fedora's minisign in a throwaway container; key mounted read-only.
+        base = ["podman", "run", "--rm", "-v", f"{secret_key}:/k/minisign.key:ro,Z", "-v", f"{public_key}:/k/minisign.pub:ro,Z",
+                "-v", f"{sums.parent}:/d:Z", "registry.fedoraproject.org/fedora:latest", "sh", "-c"]
+        tool = "dnf -q -y install minisign >/dev/null && "
+        generate = None
+        sign = base + [tool + "minisign -S -s /k/minisign.key -m /d/SHA256SUMS && minisign -V -p /k/minisign.pub -m /d/SHA256SUMS"]
+        verify = None
+    else:
+        raise SystemExit("minisign (or podman with an existing key) is required; install it and rerun just release VERSION")
+    if generate and (not secret_key.exists() or not public_key.exists()):
         secret_key.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["minisign", "-G", "-s", str(secret_key), "-p", str(public_key), "-W"], check=True, cwd=ROOT)
+        subprocess.run(generate, check=True, cwd=ROOT)
         secret_key.chmod(0o600)
-    subprocess.run(["minisign", "-S", "-s", str(secret_key), "-m", str(sums)], check=True, cwd=ROOT)
+    subprocess.run(sign, check=True, cwd=ROOT)
+    if verify:
+        subprocess.run(verify, check=True, cwd=ROOT)
 
     for recipe_dir in ("packaging/aur/patina-player", "packaging/aur/patina-player-bin"):
         recipe = ROOT / recipe_dir

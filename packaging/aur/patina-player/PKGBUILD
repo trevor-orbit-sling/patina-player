@@ -11,8 +11,8 @@ license=('GPL-3.0-or-later')
 depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'libpipewire' 'dbus'
          'libsoup3' 'hicolor-icon-theme' 'glibc' 'glib2' 'gdk-pixbuf2' 'libgcc' 'cairo')
 makedepends=('rustup' 'nodejs' 'pnpm' 'pkgconf' 'openssl' 'curl' 'clang')
-source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v0.1.0-rc1/patina-player-0.1.0-rc1.tar.gz")
-sha256sums=('225437a2e172c76bcaa604f6722e583bd607fcd51c0c5ef625b9d9bfaa47c445')
+source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v0.1.0/patina-player-0.1.0.tar.gz")
+sha256sums=('efa430154e72e3921f308896b84a95f64111243caa0b6a89ac4aecbcc11cefb6')
 
 prepare() {
   cd "$srcdir/$pkgname-${pkgver//_/-}"

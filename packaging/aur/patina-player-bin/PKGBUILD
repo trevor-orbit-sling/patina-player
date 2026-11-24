@@ -17,7 +17,7 @@ _upstream_version="${pkgver//_/-}"
 _release_url="$url/releases/download/v$_upstream_version/patina-player_${_upstream_version}_amd64.deb"
 source=("patina-player-$pkgver.deb::$_release_url"
         "LICENSE::$url/raw/refs/tags/v$_upstream_version/LICENSE")
-sha256sums=('a251a8336b1dc8cd3fb32ae6e5ba7910a5c39f8f21bf97df702908e043f4d865' '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986')
+sha256sums=('f32fad52f76409eeeb633c5910cc144081604f25443a9b613a2a8d6532aab62c' '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986')
 package() {
   cd "$srcdir"
   ar x "patina-player-$pkgver.deb"
