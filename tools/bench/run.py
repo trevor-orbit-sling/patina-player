@@ -111,11 +111,16 @@ def main():
     with csv_path.open('w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=samples[0].keys()); writer.writeheader(); writer.writerows(samples)
     loads = [s['load'] for s in samples]
-    pss = {}
+    metrics = {}
     for label in sorted({s['scenario'] for s in samples}):
-        vals = [s['pss_mib'] for s in samples if s['scenario'] == label]
-        pss[label] = round(max(vals), 1)
-    summary = {'name': args.name, 'first_frame_seconds': round(startup, 3), 'peak_pss_mib': pss,
+        rows = [s for s in samples if s['scenario'] == label]
+        vals = [s['pss_mib'] for s in rows]
+        cpus = [s['cpu_percent'] for s in rows]
+        metrics[label] = {'peak_pss_mib': round(max(vals), 1),
+                          'mean_cpu_percent': round(sum(cpus) / len(cpus), 2),
+                          'peak_cpu_percent': round(max(cpus), 2),
+                          'load_max': round(max(s['load'] for s in rows), 2)}
+    summary = {'name': args.name, 'first_frame_seconds': round(startup, 3), 'scenarios': metrics,
                'load_max': round(max(loads), 2), 'eligible_load_lt_8': max(loads) < 8,
                'samples': len(samples), 'csv': str(csv_path)}
     (args.out / f'{args.name}.json').write_text(json.dumps(summary, indent=2) + '\n')
