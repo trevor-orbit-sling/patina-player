@@ -51,9 +51,11 @@ pub fn watch_omarchy(current: PathBuf) -> notify::Result<mpsc::Receiver<Option<O
     let mut watcher = notify::recommended_watcher(events_tx)?;
     watcher.watch(&current, RecursiveMode::Recursive)?;
     let (tx, rx) = mpsc::channel();
+    // Read the starting palette before returning, so a switch that lands before the
+    // thread is scheduled is still seen as a change.
+    let mut last = read_omarchy_palette(&current);
     thread::spawn(move || {
         let _watcher = watcher;
-        let mut last = read_omarchy_palette(&current);
         while events_rx.recv().is_ok() {
             thread::sleep(Duration::from_millis(150));
             while events_rx.try_recv().is_ok() {}
