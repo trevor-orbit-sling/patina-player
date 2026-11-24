@@ -309,6 +309,7 @@ pub struct ScanStatus {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ArtistInfo {
+    #[serde(deserialize_with = "empty_if_null")]
     pub biography: String,
     pub music_brainz_id: Option<String>,
     pub last_fm_url: Option<String>,
@@ -321,10 +322,15 @@ pub struct ArtistInfo {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AlbumInfo {
+    #[serde(deserialize_with = "empty_if_null")]
     pub notes: String,
     pub music_brainz_id: Option<String>,
     pub last_fm_url: Option<String>,
     pub small_image_url: Option<String>,
     pub medium_image_url: Option<String>,
     pub large_image_url: Option<String>,
+}
+
+fn empty_if_null<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }

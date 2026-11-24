@@ -358,7 +358,7 @@ async fn info_endpoints_decode_optional_metadata_and_parameters() {
                 r#"{"artistInfo2":{"biography":"Hello &amp; goodbye","similarArtist":[{"id":"b","name":"B"}]}}"#
             } else if url.starts_with("/rest/getAlbumInfo2.view?") {
                 assert!(url.contains("id=album"));
-                r#"{"albumInfo":{}}"#
+                r#"{"albumInfo":{"notes":null}}"#
             } else if url.starts_with("/rest/getTopSongs.view?") {
                 assert!(url.contains("artist=A+B") && url.contains("count=3"));
                 r#"{"topSongs":{"song":[{"id":"t","title":"Track"}]}}"#
@@ -386,5 +386,36 @@ async fn info_endpoints_decode_optional_metadata_and_parameters() {
     assert_eq!(client.get_album_info2("album").await.unwrap().notes, "");
     assert_eq!(client.get_top_songs("A B", 3).await.unwrap()[0].id, "t");
     assert!(client.get_similar_songs2("t", 2).await.unwrap().is_empty());
+    worker.join().unwrap();
+}
+
+#[tokio::test]
+async fn info_image_download_resizes_and_rejects_non_images() {
+    let image = image::DynamicImage::new_rgb8(640, 480);
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let bytes = png.into_inner();
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.server_addr());
+    let worker = std::thread::spawn(move || {
+        for (i, request) in server.incoming_requests().take(2).enumerate() {
+            let body = if i == 0 {
+                bytes.clone()
+            } else {
+                b"<svg onload=evil>".to_vec()
+            };
+            request
+                .respond(tiny_http::Response::from_data(body))
+                .unwrap();
+        }
+    });
+    let client = local(&address, "test", AuthMode::SaltedToken, None);
+    let resized = client
+        .info_image(&format!("{address}/image"))
+        .await
+        .unwrap();
+    let decoded = image::load_from_memory(&resized).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (320, 240));
+    assert!(client.info_image(&format!("{address}/bad")).await.is_err());
     worker.join().unwrap();
 }
