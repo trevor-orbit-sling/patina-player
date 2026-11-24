@@ -1,5 +1,5 @@
 """Run only under headless.sh with isolated XDG dirs and the local Navidrome."""
-import json, os, subprocess, time, urllib.request
+import json, os, subprocess, time, urllib.request, zipfile
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.common.options import ArgOptions
@@ -13,6 +13,12 @@ for name in ('config', 'cache', 'state', 'data'):
 os.environ['PATINA_CONFIG_DIR'] = str(root / 'config' / 'app')
 os.environ['PATINA_LOG'] = 'debug'
 binary = Path(os.environ['PP_BINARY']).resolve()
+keyring_output = open(root / 'keyring.txt', 'w')
+keyring = subprocess.Popen(['/usr/libexec/oo7-daemon', '--login'], env=os.environ, stdin=subprocess.PIPE, stdout=keyring_output, stderr=subprocess.STDOUT)
+keyring.stdin.write(b'proof-only-keyring\n')
+keyring.stdin.close()
+time.sleep(1.5)
+assert keyring.poll() is None, 'private keyring failed to start'
 output = open(root / 'driver.txt', 'w')
 server = subprocess.Popen(['tauri-driver'], env=os.environ, stdout=output, stderr=subprocess.STDOUT)
 try:
@@ -35,6 +41,13 @@ try:
         result = invoke('server_test', {'input': {'url':'http://127.0.0.1:4533', 'username':'admin', 'password':'patina-dev-only', 'allowPlainHttp':True}})
         assert 'ok' in result, result
         print('server_test:', json.dumps(result))
+        result = invoke('server_save', {'input': {'name':'Local proof', 'url':'http://127.0.0.1:4533', 'username':'admin', 'password':'patina-dev-only', 'allowPlainHttp':True}})
+        assert 'ok' in result, result
+        for _ in range(90):
+            state = invoke('library_sync_status', {}).get('ok', {})
+            if state.get('status') in ('Complete', 'Error', 'complete', 'error'): break
+            time.sleep(1)
+        print('sync_status:', json.dumps(state))
         marker = 'http://127.0.0.1:4533/rest/ping.view?u=admin&t=proof-token-91b&s=proof-salt-82c&p=patina-dev-only&apiKey=proof-api-key&c=patina-player'
         driver.execute_script('console.warn(arguments[0]); Promise.reject(new Error(arguments[0]));', marker)
         time.sleep(1)
@@ -44,6 +57,12 @@ try:
         result = invoke('debug_bundle_export', {'path':str(bundle)})
         assert 'ok' in result, result
         print('bundle:', bundle)
+        with zipfile.ZipFile(bundle) as archive:
+            data = b'\n'.join(archive.read(n) for n in archive.namelist())
+            for secret in (b'patina-dev-only', b'proof-token-91b', b'proof-salt-82c', b'proof-api-key'):
+                hits = data.count(secret)
+                print(secret.decode(), 'hits:', hits)
+                assert hits == 0
         driver.save_screenshot(str(root / 'window.png'))
     finally:
         driver.quit()
@@ -51,3 +70,6 @@ finally:
     server.terminate()
     server.wait(timeout=10)
     output.close()
+    keyring.terminate()
+    keyring.wait(timeout=10)
+    keyring_output.close()

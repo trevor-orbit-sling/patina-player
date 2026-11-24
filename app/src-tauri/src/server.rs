@@ -350,7 +350,12 @@ impl Accounts {
             db,
             profiles: RwLock::new(profiles),
             client: Mutex::new(None),
-            sync: RwLock::default(),
+            sync: RwLock::new(SyncSlot {
+                last: std::fs::read(dir.join("last-sync.json"))
+                    .ok()
+                    .and_then(|data| serde_json::from_slice(&data).ok()),
+                ..SyncSlot::default()
+            }),
             sync_gate: Mutex::new(()),
             operations: Mutex::new(()),
             credentials,
@@ -847,7 +852,13 @@ pub async fn library_sync(app: AppHandle) -> Result<(), Failure> {
 }
 
 pub fn diagnostics_last_sync(state: &Accounts) -> Option<serde_json::Value> {
-    state.sync.read().unwrap().last.clone()
+    let id = state.id()?;
+    let mut last = state.sync.read().unwrap().last.clone()?;
+    if last["serverId"].as_str() != Some(&id) {
+        return None;
+    }
+    last.as_object_mut()?.remove("serverId");
+    Some(last)
 }
 
 #[tauri::command]

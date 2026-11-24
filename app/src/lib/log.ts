@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 function describe(value: unknown): string {
-  if (value instanceof Error) return value.stack || value.message;
+  if (value instanceof Error) return [value.message, value.stack].filter(Boolean).join('\n');
   if (typeof value === 'string') return value;
   try { return JSON.stringify(value) ?? String(value); }
   catch { return String(value); }
