@@ -42,6 +42,9 @@ try:
     driver.get('http://tauri.localhost/?mock=demo')
     driver.execute_script("sessionStorage.setItem('pp-proof','1'); location.href='/?mock=demo'")
     time.sleep(3)
+    shots = root / 'tools' / 'bench' / 'screenshots'
+    shots.mkdir(exist_ok=True)
+    driver.save_screenshot(str(shots / 'tauri-albums.png'))
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.connect(os.environ['PP_BENCH_SOCKET'])
     stream = sock.makefile('rwb', buffering=0)
@@ -55,8 +58,11 @@ try:
             elif name == 'fling':
                 driver.execute_script("const e=document.querySelector('.pp-main'); if(e){e.scrollTop=0; const t=performance.now()+arguments[0]; function f(){e.scrollTop=e.scrollHeight; requestAnimationFrame(()=>{e.scrollTop=0;if(performance.now()<t)f()})} f()}", request.get('duration_ms',10000))
             elif name == 'open-now-playing':
-                driver.execute_script("const e=document.querySelector('.pp-transport [data-act=track], .pp-transport [aria-label*=track i]'); if(e)e.click(); else document.querySelector('.pp-grid__tile')?.click()")
+                driver.execute_script("document.querySelector('.pp-transport__open')?.click()")
                 time.sleep(.4)
+                if not driver.execute_script("return !!document.querySelector('.pp-np')"):
+                    raise RuntimeError('Now Playing did not open')
+                driver.save_screenshot(str(shots / 'tauri-now-playing.png'))
             elif name == 'close-now-playing':
                 driver.execute_script("document.querySelector('.pp-np [aria-label=\"Back to library\"]')?.click()")
             elif name == 'open-jump': driver.execute_script("document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}))")
