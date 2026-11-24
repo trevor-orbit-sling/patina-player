@@ -12,7 +12,7 @@ handler. MPRIS property setters are requests, not state changes; publish the acc
 
 On startup, the shell should parse `--play-pause`, `--next`, `--previous`, or `--show`, call
 `forward` for an existing instance, and exit after successful forwarding. If there is no owner,
-it may start the primary instance and apply that intent locally. `Desktop::start` claims both
+it may start the primary instance and apply that intent locally. `Desktop::start` claims the MPRIS and private `.Instance` D-Bus
 names without queueing; only one primary can own them.
 
 `notify_track` replaces the previously returned notification ID and suppresses calls inside

@@ -10,6 +10,8 @@ use zbus::{
 };
 
 pub const APP_ID: &str = "io.github.trevororbitsling.PatinaPlayer";
+// GTK owns APP_ID when its application ID is enabled; use a separate name for forwarding.
+const INSTANCE_NAME: &str = "io.github.trevororbitsling.PatinaPlayer.Instance";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const MPRIS_NAME: &str = "org.mpris.MediaPlayer2.PatinaPlayer";
 
@@ -290,7 +292,7 @@ impl Desktop {
     pub fn start(control: Arc<dyn PlayerControl>, initial: PlayerState) -> zbus::Result<Self> {
         let state = Arc::new(RwLock::new(initial));
         let connection = Builder::session()?
-            .name(APP_ID)?
+            .name(INSTANCE_NAME)?
             .name(MPRIS_NAME)?
             .serve_at(
                 PATH,
@@ -397,7 +399,7 @@ pub fn forward(command: &str) -> zbus::Result<()> {
     let connection = Connection::session()?;
     let proxy = Proxy::new(
         &connection,
-        APP_ID,
+        INSTANCE_NAME,
         "/io/github/trevororbitsling/PatinaPlayer",
         APP_ID,
     )?;
