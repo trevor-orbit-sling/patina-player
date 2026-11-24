@@ -7,7 +7,7 @@
 //! Fresh-install defaults follow roadmap decision 5: colours follow the playing cover (Material),
 //! and the verdigris seed is used when nothing is playing.
 
-use crate::desktop::{DesktopHints, DesktopHintsProvider};
+use crate::desktop::DesktopHints;
 use pp_theme::{Contrast, Extraction, Mode, Spec, Tokens, Variant};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -16,7 +16,7 @@ use std::{
     sync::Mutex,
     time::Instant,
 };
-use tauri::{Emitter, ipc::InvokeBody};
+use tauri::{Emitter, Manager, ipc::InvokeBody};
 
 /// Broadcast to every window whenever the tokens change.
 pub const THEME_EVENT: &str = "theme:changed";
@@ -40,6 +40,8 @@ pub enum ThemeMode {
 pub enum ColourSource {
     /// The desktop accent colour.
     System,
+    /// The active Omarchy palette.
+    Omarchy,
     #[default]
     Custom,
     /// An imported fixed scheme. No importer yet (Phase 2), so this resolves like `Custom`.
@@ -233,6 +235,13 @@ struct Cover {
 }
 
 impl Cover {
+    fn new(bytes: Vec<u8>) -> Self {
+        Self {
+            bytes,
+            seeds: [None, None, None],
+        }
+    }
+
     fn seed(&mut self, method: Extraction) -> Result<u32, String> {
         let slot = &mut self.seeds[method as usize];
         slot.get_or_insert_with(|| {
@@ -247,6 +256,7 @@ struct Inner {
     file: Option<PathBuf>,
     hints: DesktopHints,
     system_dark: bool,
+    omarchy: Option<pp_desktop::OmarchyPalette>,
     cover: Option<Cover>,
     rev: u64,
 }
@@ -256,7 +266,7 @@ pub struct ThemeState(Mutex<Inner>);
 
 impl ThemeState {
     /// Load settings from `dir/theme.json`. A missing or unreadable file means a fresh install.
-    pub fn load(dir: Option<&Path>, provider: &dyn DesktopHintsProvider) -> Self {
+    pub fn load(dir: Option<&Path>, hints: DesktopHints) -> Self {
         let file = dir.map(|dir| dir.join(SETTINGS_FILE));
         let settings = file
             .as_deref()
@@ -264,15 +274,48 @@ impl ThemeState {
             .and_then(|bytes| serde_json::from_slice::<ThemeSettings>(&bytes).ok())
             .unwrap_or_default()
             .sanitised();
-        let hints = provider.hints();
         Self(Mutex::new(Inner {
             settings,
             file,
             system_dark: hints.prefers_dark.unwrap_or(true),
+            omarchy: pp_desktop::omarchy_current_dir()
+                .and_then(|dir| pp_desktop::read_omarchy_palette(&dir)),
             hints,
             cover: None,
             rev: 0,
         }))
+    }
+
+    pub fn update_hints(&self, app: &tauri::AppHandle, hints: DesktopHints) {
+        let mut inner = self.lock();
+        if hints == inner.hints {
+            return;
+        }
+        inner.hints = hints;
+        inner.rev += 1;
+        broadcast(app, &inner.payload());
+    }
+
+    pub fn update_omarchy(
+        &self,
+        app: &tauri::AppHandle,
+        palette: Option<pp_desktop::OmarchyPalette>,
+    ) {
+        let mut inner = self.lock();
+        if inner.omarchy != palette {
+            inner.omarchy = palette;
+            inner.rev += 1;
+            broadcast(app, &inner.payload());
+        }
+    }
+
+    pub fn playing_cover(&self, app: &tauri::AppHandle, bytes: Option<Vec<u8>>) {
+        if let Ok(payload) = self.update(|inner| {
+            inner.cover = bytes.map(Cover::new);
+            Ok(())
+        }) {
+            broadcast(app, &payload);
+        }
     }
 
     pub fn button_layout(&self) -> String {
@@ -300,12 +343,19 @@ impl ThemeState {
 
 impl Inner {
     fn mode(&self) -> Mode {
+        let system_dark = if self.settings.source == ColourSource::Omarchy {
+            self.omarchy
+                .map(|p| luminance(&hex(p.background)) < luminance(&hex(p.foreground)))
+                .unwrap_or(self.hints.prefers_dark.unwrap_or(self.system_dark))
+        } else {
+            self.hints.prefers_dark.unwrap_or(self.system_dark)
+        };
         match self.settings.mode {
             ThemeMode::Light => Mode::Light,
             ThemeMode::Dark => Mode::Dark,
             ThemeMode::Black => Mode::Black,
-            ThemeMode::SystemLightDark if self.system_dark => Mode::Dark,
-            ThemeMode::SystemLightBlack if self.system_dark => Mode::Black,
+            ThemeMode::SystemLightDark if system_dark => Mode::Dark,
+            ThemeMode::SystemLightBlack if system_dark => Mode::Black,
             ThemeMode::SystemLightDark | ThemeMode::SystemLightBlack => Mode::Light,
         }
     }
@@ -313,6 +363,7 @@ impl Inner {
     fn base_seed(&self) -> u32 {
         match self.settings.source {
             ColourSource::System => self.hints.accent.unwrap_or(VERDIGRIS),
+            ColourSource::Omarchy => self.omarchy.map_or(VERDIGRIS, |p| p.accent),
             ColourSource::Custom | ColourSource::Theme => {
                 parse_hex(&self.settings.seed).unwrap_or(VERDIGRIS)
             }
@@ -543,14 +594,14 @@ pub fn theme_cover(
     state: tauri::State<'_, ThemeState>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<ThemePayload, String> {
+    if !app.state::<crate::MockMode>().enabled() {
+        return Ok(state.lock().payload());
+    }
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("theme_cover takes the image bytes as a raw body".into());
     };
     let payload = state.update(|inner| {
-        inner.cover = (!bytes.is_empty()).then(|| Cover {
-            bytes: bytes.clone(),
-            seeds: [None, None, None],
-        });
+        inner.cover = (!bytes.is_empty()).then(|| Cover::new(bytes.clone()));
         Ok(())
     })?;
     broadcast(&app, &payload);
@@ -596,20 +647,14 @@ pub fn theme_applied(
 mod tests {
     use super::*;
 
-    struct Fixed(DesktopHints);
-    impl DesktopHintsProvider for Fixed {
-        fn hints(&self) -> DesktopHints {
-            self.0.clone()
-        }
-    }
     fn state(dir: Option<&Path>) -> ThemeState {
         ThemeState::load(
             dir,
-            &Fixed(DesktopHints {
+            DesktopHints {
                 accent: Some(0xff35_84e4),
                 prefers_dark: Some(true),
                 ..DesktopHints::default()
-            }),
+            },
         )
     }
     fn role<'a>(payload: &'a ThemePayload, name: &str) -> &'a str {
@@ -691,6 +736,7 @@ mod tests {
                 .update(|inner| {
                     inner.settings.mode = mode;
                     inner.system_dark = dark;
+                    inner.hints.prefers_dark = None;
                     Ok(())
                 })
                 .unwrap()
@@ -699,6 +745,13 @@ mod tests {
         assert_eq!(resolve(ThemeMode::SystemLightDark, true).mode, "dark");
         assert_eq!(resolve(ThemeMode::SystemLightBlack, true).mode, "black");
         assert_eq!(resolve(ThemeMode::SystemLightBlack, false).mode, "light");
+        let portal = state
+            .update(|inner| {
+                inner.hints.prefers_dark = Some(true);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(portal.mode, "black");
         let black = resolve(ThemeMode::Black, false);
         assert_eq!(role(&black, "surface"), "#000000");
         assert_eq!(role(&black, "background"), "#000000");
@@ -852,6 +905,40 @@ mod tests {
         fs::write(dir.join(SETTINGS_FILE), b"{ nonsense").unwrap();
         assert_eq!(state(Some(&dir)).lock().settings, ThemeSettings::default());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn omarchy_seed_and_system_mode_follow_palette() {
+        let state = state(None);
+        let payload = state
+            .update(|inner| {
+                inner.settings.source = ColourSource::Omarchy;
+                inner.settings.mode = ThemeMode::SystemLightDark;
+                inner.settings.now_playing = NowPlayingSource::Disabled;
+                inner.omarchy = Some(pp_desktop::OmarchyPalette {
+                    accent: 0xff1e66f5,
+                    background: 0xffeff1f5,
+                    foreground: 0xff4c4f69,
+                });
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!((payload.seed.as_str(), payload.mode), ("#1e66f5", "light"));
+        let payload = state
+            .update(|inner| {
+                inner.omarchy = Some(pp_desktop::OmarchyPalette {
+                    accent: 0xff7aa2f7,
+                    background: 0xff1a1b26,
+                    foreground: 0xffa9b1d6,
+                });
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!((payload.seed.as_str(), payload.mode), ("#7aa2f7", "dark"));
+        assert_eq!(
+            serde_json::to_string(&ColourSource::Omarchy).unwrap(),
+            "\"omarchy\""
+        );
     }
 
     #[test]

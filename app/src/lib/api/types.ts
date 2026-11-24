@@ -9,6 +9,38 @@
  * server may not have are `null`, never an empty string. Lists are always paged.
  */
 
+export interface BackendFailure {
+  code: string;
+  message: string;
+  fingerprint: string | null;
+}
+
+export interface SyncProgress {
+  albumsSeen: number;
+  albumsFetched: number;
+  tracksFetched: number;
+  tracksCompared: number;
+}
+
+export type SyncStatus =
+  | { status: 'idle' }
+  | { status: 'running'; progress: SyncProgress }
+  | { status: 'complete'; progress: SyncProgress; finishedAt: number }
+  | { status: 'error'; error: BackendFailure };
+
+export interface DesktopApi {
+  preferences(): Promise<{ notifications: boolean }>;
+  setNotifications(enabled: boolean): Promise<void>;
+  panelWidths(): Promise<{ sidebar: number; queue: number }>;
+  setPanelWidths(sidebar: number, queue: number): Promise<void>;
+  subscribeButtonLayout(listener: (layout: string) => void): () => void;
+}
+
+export interface PlaybackPosition {
+  queueId: Id | null;
+  positionSecs: number;
+}
+
 export type Id = string;
 
 /** One window of a longer list. `total` is the size of the whole list, not of `items`. */

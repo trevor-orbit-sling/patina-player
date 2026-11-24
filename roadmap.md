@@ -156,6 +156,8 @@ Design guidance:
 
 ## Phase 1: v0.1 Daily driver
 
+Progress: 1.1, 1.2, 1.5, 1.7, 1.8 backends merged; app shell merged. Title bar manually checked by Trevor on his live GNOME desktop (drag, maximise, resize, minimise, close) on 2026-11-24.
+
 ### 1.1 Server connection
 
 Goal: connect to one or more Subsonic servers safely.
@@ -425,6 +427,27 @@ Definition of done:
 Proof method:
 - Install logs and `appstreamcli validate` output; screenshot of the app launched from each.
 
+### 1.10 Omarchy (Arch + Hyprland) support
+
+Goal: Patina Player installs and feels at home on Omarchy (Arch Linux, Hyprland tiling compositor).
+
+User stories:
+- As an Omarchy user, I want to install from the AUR and have the app fit my tiling setup and theme, so that it feels native there too.
+
+Behavior:
+- AUR packages: `patina-player-bin` (from the release tarball/AppImage contents) and `patina-player` (builds from source). PKGBUILDs live in `packaging/aur/`; publishing to the AUR needs Trevor's approval.
+- Hyprland: detect a tiling compositor (XDG_CURRENT_DESKTOP / HYPRLAND_INSTANCE_SIGNATURE); hide the minimise/maximise/close buttons there (the compositor owns window management) while keeping the header bar; no assumptions about window size or position; correct Wayland app id so Hyprland window rules can target `io.github.trevororbitsling.PatinaPlayer`.
+- Theme: an optional "Omarchy theme" colour source that seeds the palette from the active Omarchy theme and follows it when the user switches theme.
+- Media keys work through MPRIS (Omarchy binds them via playerctl).
+
+Definition of done:
+- Both PKGBUILDs build and install cleanly in an Arch Linux container (`makepkg -si`, `namcap` clean), and the app launches there under a headless compositor.
+- On Hyprland the window shows no window buttons and tiles, floats and fullscreens correctly.
+- `playerctl` controls the app on Hyprland.
+
+Proof method:
+- Arch container build/install logs and namcap output; Hyprland headless or nested session screenshots/logs; Trevor's manual check on an Omarchy machine if he has one.
+
 ---
 
 ## Phase 2: v0.2 Make it yours
@@ -567,6 +590,7 @@ Design guidance:
 2. **Platforms:** Linux only.
 3. **Real server writes:** off until Trevor enables them per server. Development uses the local Navidrome container.
 4. **Design:** DESIGN.md + master.html approved by Trevor (2026-11-24). Integrated, themed title bar.
+6. **Omarchy:** supported release target with an "Omarchy theme" colour source (Trevor, 2026-11-24). Trevor will get an Omarchy machine for the final hands-on check.
 5. **Fresh-install colours:** follow the playing cover by default (now playing colour source = Material); verdigris seed when nothing is playing.
 
 ## Open Decisions

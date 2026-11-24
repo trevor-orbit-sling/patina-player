@@ -23,3 +23,7 @@ navidrome-down:
 
 install-test:
 	./scripts/install-test.sh
+
+# Run the app in development mode (opens a window)
+run:
+    cd app && pnpm tauri dev

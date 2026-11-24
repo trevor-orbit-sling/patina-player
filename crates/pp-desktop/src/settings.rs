@@ -115,3 +115,36 @@ pub fn watch_desktop_settings() -> zbus::Result<mpsc::Receiver<DesktopSettings>>
     });
     Ok(rx)
 }
+
+/// Whether the session belongs to a compositor that owns window management.
+pub fn is_tiling_session() -> bool {
+    is_tiling_environment(
+        std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
+        std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some(),
+        std::env::var_os("SWAYSOCK").is_some(),
+    )
+}
+
+fn is_tiling_environment(desktop: Option<&str>, hyprland: bool, sway: bool) -> bool {
+    hyprland
+        || sway
+        || desktop.unwrap_or("").split(':').any(|name| {
+            ["hyprland", "sway", "niri", "river"]
+                .iter()
+                .any(|tiler| name.eq_ignore_ascii_case(tiler))
+        })
+}
+
+#[cfg(test)]
+mod tiling_tests {
+    use super::*;
+    #[test]
+    fn detects_tiling_desktops_and_signatures() {
+        for desktop in ["Hyprland", "sway", "niri", "river", "GNOME:Hyprland"] {
+            assert!(is_tiling_environment(Some(desktop), false, false));
+        }
+        assert!(is_tiling_environment(None, true, false));
+        assert!(is_tiling_environment(None, false, true));
+        assert!(!is_tiling_environment(Some("GNOME"), false, false));
+    }
+}
