@@ -14,6 +14,8 @@ from selenium.webdriver.common.options import ArgOptions
 from selenium.webdriver.common.by import By
 
 assert os.environ.get('PP_HEADLESS') == '1'
+if os.getloadavg()[0] >= 8:
+    raise SystemExit(f'load {os.getloadavg()[0]:.2f} is at or above the proof limit of 8')
 root = Path(__file__).resolve().parents[3]
 label = sys.argv[1]
 assert label in ('before', 'after')
@@ -64,7 +66,7 @@ stop = threading.Event()
 start = time.monotonic()
 def sample():
     with open(out/'pss.csv', 'w', newline='', buffering=1) as f:
-        writer = csv.writer(f); writer.writerow(['elapsed_s','phase','pid','process','pss_kib','swap_pss_kib','memory_some_avg10'])
+        writer = csv.writer(f); writer.writerow(['elapsed_s','phase','pid','process','pss_kib','swap_pss_kib','memory_some_avg10','load_1m'])
         while not stop.is_set():
             procs = {}
             for p in Path('/proc').iterdir():
@@ -85,13 +87,14 @@ def sample():
                 if not new: break
                 selected |= new
             elapsed = round(time.monotonic()-start, 2)
+            load = os.getloadavg()[0]
             pressure = Path('/proc/pressure/memory').read_text().split('avg10=')[1].split()[0]
             for pid in sorted(selected):
                 try:
                     lines = (Path('/proc')/str(pid)/'smaps_rollup').read_text().splitlines()
                     pss = next(int(line.split()[1]) for line in lines if line.startswith('Pss:'))
                     swapped = next(int(line.split()[1]) for line in lines if line.startswith('SwapPss:'))
-                    writer.writerow([elapsed, phase[0], pid, procs[pid][1], pss, swapped, pressure])
+                    writer.writerow([elapsed, phase[0], pid, procs[pid][1], pss, swapped, pressure, load])
                 except (OSError, StopIteration, KeyError): pass
             stop.wait(5)
 thread = threading.Thread(target=sample, daemon=True); thread.start()
