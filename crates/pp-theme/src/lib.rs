@@ -3,7 +3,8 @@
 
 use image::{ImageFormat, ImageReader, imageops::FilterType};
 use material_colors::{
-    color::Argb,
+    color::Rgb,
+    dynamic_color::{Platform, SpecVersion},
     hct::Hct,
     quantize::{Quantizer, QuantizerCelebi},
     scheme::{Scheme, variant::*},
@@ -76,7 +77,6 @@ pub enum Extraction {
 }
 #[derive(Debug)]
 pub enum Error {
-    UnsupportedSpec,
     Image(image::ImageError),
     UnsupportedImage,
     NoOpaquePixels,
@@ -94,7 +94,7 @@ impl From<image::ImageError> for Error {
     }
 }
 
-/// Generate the 2021 Material roles. V2025 is reserved and fails explicitly.
+/// Generate Material 2021 or 2025 roles for the phone platform.
 pub fn generate(
     seed: u32,
     variant: Variant,
@@ -102,22 +102,43 @@ pub fn generate(
     contrast: Contrast,
     mode: Mode,
 ) -> Result<Tokens, Error> {
-    if spec == Spec::V2025 {
-        return Err(Error::UnsupportedSpec);
-    }
-    let hct: Hct = Argb::from_u32(seed | 0xff00_0000).into();
+    let version = match spec {
+        Spec::V2021 => SpecVersion::Spec2021,
+        Spec::V2025 => SpecVersion::Spec2025,
+    };
+    let hct: Hct = Rgb::from_u32(seed).into();
     let dark = mode != Mode::Light;
     let c = Some(contrast.value());
     let dynamic = match variant {
-        Variant::TonalSpot => SchemeTonalSpot::new(hct, dark, c).scheme,
-        Variant::Neutral => SchemeNeutral::new(hct, dark, c).scheme,
-        Variant::Vibrant => SchemeVibrant::new(hct, dark, c).scheme,
-        Variant::Expressive => SchemeExpressive::new(hct, dark, c).scheme,
-        Variant::Rainbow => SchemeRainbow::new(hct, dark, c).scheme,
-        Variant::FruitSalad => SchemeFruitSalad::new(hct, dark, c).scheme,
-        Variant::Monochrome => SchemeMonochrome::new(hct, dark, c).scheme,
-        Variant::Fidelity => SchemeFidelity::new(hct, dark, c).scheme,
-        Variant::Content => SchemeContent::new(hct, dark, c).scheme,
+        Variant::TonalSpot => {
+            SchemeTonalSpot::with_spec(hct, dark, c, version, Platform::Phone).scheme
+        }
+        Variant::Neutral => SchemeNeutral::with_spec(hct, dark, c, version, Platform::Phone).scheme,
+        Variant::Vibrant => SchemeVibrant::with_spec(hct, dark, c, version, Platform::Phone).scheme,
+        Variant::Expressive => {
+            SchemeExpressive::with_spec(hct, dark, c, version, Platform::Phone).scheme
+        }
+        Variant::Rainbow => SchemeRainbow::with_spec(hct, dark, c, version, Platform::Phone).scheme,
+        Variant::FruitSalad => {
+            SchemeFruitSalad::with_spec(hct, dark, c, version, Platform::Phone).scheme
+        }
+        Variant::Monochrome => {
+            SchemeMonochrome::with_spec(hct, dark, c, version, Platform::Phone).scheme
+        }
+        Variant::Fidelity => {
+            SchemeFidelity::with_spec(hct, dark, c, version, Platform::Phone).scheme
+        }
+        Variant::Content => SchemeContent::with_spec(hct, dark, c, version, Platform::Phone).scheme,
+    };
+    let extra = if dynamic.spec_version == SpecVersion::Spec2025 {
+        vec![
+            ("primary-dim", dynamic.primary_dim()),
+            ("secondary-dim", dynamic.secondary_dim()),
+            ("tertiary-dim", dynamic.tertiary_dim()),
+            ("error-dim", dynamic.error_dim()),
+        ]
+    } else {
+        Vec::new()
     };
     let scheme = Scheme::from(dynamic);
     let mut tokens: Tokens = scheme
@@ -125,10 +146,16 @@ pub fn generate(
         .map(|(name, color)| {
             (
                 format!("--md-sys-color-{}", name.replace('_', "-")),
-                color.to_hex_with_pound(),
+                format!("#{}", color.as_hex()),
             )
         })
         .collect();
+    for (name, color) in extra {
+        tokens.insert(
+            format!("--md-sys-color-{name}"),
+            format!("#{}", color.as_hex()),
+        );
+    }
     if mode == Mode::Black {
         apply_black(&mut tokens);
     }
@@ -144,7 +171,11 @@ pub fn fixed_scheme(tokens: Tokens, mode: Mode) -> Result<Tokens, Error> {
         Contrast::Default,
         Mode::Light,
     )?;
-    if tokens.len() != reference.len()
+    let extra = ["primary-dim", "secondary-dim", "tertiary-dim", "error-dim"]
+        .map(|name| format!("--md-sys-color-{name}"));
+    if !(tokens.len() == reference.len()
+        || (tokens.len() == reference.len() + extra.len()
+            && extra.iter().all(|k| tokens.contains_key(k))))
         || reference.keys().any(|k| !tokens.contains_key(k))
         || tokens.values().any(|v| {
             let b = v.as_bytes();
@@ -236,10 +267,10 @@ pub fn extract(bytes: &[u8], method: Extraction) -> Result<u32, Error> {
         .decode()?
         .resize(64, 64, FilterType::Triangle)
         .to_rgba8();
-    let pixels: Vec<Argb> = image
+    let pixels: Vec<Rgb> = image
         .pixels()
         .filter(|p| p[3] >= 128)
-        .map(|p| Argb::new(255, p[0], p[1], p[2]))
+        .map(|p| Rgb::new(p[0], p[1], p[2]))
         .collect();
     if pixels.is_empty() {
         return Err(Error::NoOpaquePixels);
@@ -276,7 +307,7 @@ pub fn extract(bytes: &[u8], method: Extraction) -> Result<u32, Error> {
         }
     };
     Ok(u32::from_be_bytes([
-        chosen.alpha,
+        255,
         chosen.red,
         chosen.green,
         chosen.blue,

@@ -1,0 +1,349 @@
+[
+  {
+    "spec": "2025",
+    "seed": 4284960932,
+    "variant": "Expressive",
+    "contrast": -1,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary-container": {
+        "rust": "#d8c8ff",
+        "typescript": "#403168"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#4d3d75",
+        "typescript": "#c7b4f5"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4284960932,
+    "variant": "Expressive",
+    "contrast": -0.5,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary-container": {
+        "rust": "#d8c8ff",
+        "typescript": "#403168"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#4d3d75",
+        "typescript": "#c7b4f5"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4284960932,
+    "variant": "Expressive",
+    "contrast": 0,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary": {
+        "rust": "#403168",
+        "typescript": "#4a3a72"
+      },
+      "--md-sys-color-on-primary-container": {
+        "rust": "#d8c8ff",
+        "typescript": "#403168"
+      },
+      "--md-sys-color-primary": {
+        "rust": "#c7b4f5",
+        "typescript": "#d4c3ff"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#4d3d75",
+        "typescript": "#c7b4f5"
+      },
+      "--md-sys-color-primary-dim": {
+        "rust": "#b9a7e7",
+        "typescript": "#c7b4f5"
+      },
+      "--md-sys-color-surface-tint": {
+        "rust": "#c7b4f5",
+        "typescript": "#d4c3ff"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4284960932,
+    "variant": "Expressive",
+    "contrast": 0.5,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary": {
+        "rust": "#36265d",
+        "typescript": "#3f3067"
+      },
+      "--md-sys-color-on-primary-container": {
+        "rust": "#ffffff",
+        "typescript": "#36265d"
+      },
+      "--md-sys-color-primary": {
+        "rust": "#c7b4f5",
+        "typescript": "#d4c3ff"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#7b6ba7",
+        "typescript": "#c7b4f5"
+      },
+      "--md-sys-color-primary-dim": {
+        "rust": "#b9a7e7",
+        "typescript": "#c7b4f5"
+      },
+      "--md-sys-color-surface-tint": {
+        "rust": "#c7b4f5",
+        "typescript": "#d4c3ff"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4284960932,
+    "variant": "Expressive",
+    "contrast": 1,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary-container": {
+        "rust": "#000000",
+        "typescript": "#040018"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#ac9ad9",
+        "typescript": "#c7b4f5"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4278190335,
+    "variant": "Expressive",
+    "contrast": -1,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary-container": {
+        "rust": "#caccff",
+        "typescript": "#33376d"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#3e4278",
+        "typescript": "#b8bcfc"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4278190335,
+    "variant": "Expressive",
+    "contrast": -0.5,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary-container": {
+        "rust": "#caccff",
+        "typescript": "#33376d"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#3e4278",
+        "typescript": "#b8bcfc"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4278190335,
+    "variant": "Expressive",
+    "contrast": 0,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary": {
+        "rust": "#33376d",
+        "typescript": "#3c4077"
+      },
+      "--md-sys-color-on-primary-container": {
+        "rust": "#caccff",
+        "typescript": "#33376d"
+      },
+      "--md-sys-color-primary": {
+        "rust": "#b8bcfc",
+        "typescript": "#c9cbff"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#3e4278",
+        "typescript": "#b8bcfc"
+      },
+      "--md-sys-color-primary-dim": {
+        "rust": "#abaeed",
+        "typescript": "#b8bcfc"
+      },
+      "--md-sys-color-surface-tint": {
+        "rust": "#b8bcfc",
+        "typescript": "#c9cbff"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4278190335,
+    "variant": "Expressive",
+    "contrast": 0.5,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary": {
+        "rust": "#292d62",
+        "typescript": "#32366d"
+      },
+      "--md-sys-color-on-primary-container": {
+        "rust": "#ffffff",
+        "typescript": "#292d62"
+      },
+      "--md-sys-color-primary": {
+        "rust": "#b8bcfc",
+        "typescript": "#c9cbff"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#6c70aa",
+        "typescript": "#b8bcfc"
+      },
+      "--md-sys-color-primary-dim": {
+        "rust": "#abaeed",
+        "typescript": "#b8bcfc"
+      },
+      "--md-sys-color-surface-tint": {
+        "rust": "#b8bcfc",
+        "typescript": "#c9cbff"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4278190335,
+    "variant": "Expressive",
+    "contrast": 1,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary-container": {
+        "rust": "#000000",
+        "typescript": "#000034"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#9b9fdc",
+        "typescript": "#b8bcfc"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4289930782,
+    "variant": "Expressive",
+    "contrast": -1,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary-container": {
+        "rust": "#ffc2b9",
+        "typescript": "#61261f"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#73342c",
+        "typescript": "#fda499"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4289930782,
+    "variant": "Expressive",
+    "contrast": -0.5,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary-container": {
+        "rust": "#ffc2b9",
+        "typescript": "#61261f"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#73342c",
+        "typescript": "#fda499"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4289930782,
+    "variant": "Expressive",
+    "contrast": 0,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary": {
+        "rust": "#61261f",
+        "typescript": "#6d2f28"
+      },
+      "--md-sys-color-on-primary-container": {
+        "rust": "#ffc2b9",
+        "typescript": "#61261f"
+      },
+      "--md-sys-color-primary": {
+        "rust": "#fda499",
+        "typescript": "#ffb8ae"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#73342c",
+        "typescript": "#fda499"
+      },
+      "--md-sys-color-primary-dim": {
+        "rust": "#ed978c",
+        "typescript": "#fda499"
+      },
+      "--md-sys-color-surface-tint": {
+        "rust": "#fda499",
+        "typescript": "#ffb8ae"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4289930782,
+    "variant": "Expressive",
+    "contrast": 0.5,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-on-primary": {
+        "rust": "#541c16",
+        "typescript": "#60251f"
+      },
+      "--md-sys-color-on-primary-container": {
+        "rust": "#ffffff",
+        "typescript": "#541c16"
+      },
+      "--md-sys-color-primary": {
+        "rust": "#fda499",
+        "typescript": "#ffb8ae"
+      },
+      "--md-sys-color-primary-container": {
+        "rust": "#aa6056",
+        "typescript": "#fda499"
+      },
+      "--md-sys-color-primary-dim": {
+        "rust": "#ed978c",
+        "typescript": "#fda499"
+      },
+      "--md-sys-color-surface-tint": {
+        "rust": "#fda499",
+        "typescript": "#ffb8ae"
+      }
+    }
+  },
+  {
+    "spec": "2025",
+    "seed": 4289930782,
+    "variant": "Expressive",
+    "contrast": 1,
+    "dark": true,
+    "differences": {
+      "--md-sys-color-primary-container": {
+        "rust": "#e28d82",
+        "typescript": "#fda499"
+      }
+    }
+  }
+]

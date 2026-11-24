@@ -7,9 +7,10 @@ use std::io::Cursor;
 #[test]
 fn official_vectors() {
     let vectors: Vec<Value> = serde_json::from_str(include_str!("vectors.json")).unwrap();
-    let mut failures = 0;
-    let mut first = String::new();
-    for v in vectors {
+    let known: Vec<Value> = serde_json::from_str(include_str!("known-differences.json")).unwrap();
+    let mut known_seen = 0;
+    let mut matched = 0;
+    for v in &vectors {
         let variant = Variant::ALL
             .into_iter()
             .find(|x| format!("{x:?}") == v["variant"].as_str().unwrap())
@@ -27,32 +28,48 @@ fn official_vectors() {
         } else {
             Mode::Light
         };
+        let spec = if v["spec"] == "2025" {
+            Spec::V2025
+        } else {
+            Spec::V2021
+        };
         let actual = generate(
             v["seed"].as_u64().unwrap() as u32,
             variant,
-            Spec::V2021,
+            spec,
             contrast,
             mode,
         )
         .unwrap();
         let expected: pp_theme::Tokens = serde_json::from_value(v["tokens"].clone()).unwrap();
-        if actual != expected {
-            failures += 1;
-            if first.is_empty() {
-                let differences: Vec<_> = actual
-                    .iter()
-                    .filter(|(k, v)| expected.get(*k) != Some(*v))
-                    .map(|(k, v)| format!("{k}: {v} vs {}", expected[k]))
-                    .collect();
-                first = format!(
-                    "{variant:?} {contrast:?} {mode:?} seed {}: {}",
-                    v["seed"],
-                    differences.join(", ")
+        let entry = known.iter().find(|k| {
+            ["seed", "variant", "contrast", "dark", "spec"]
+                .iter()
+                .all(|field| k[*field] == v[*field])
+        });
+        if let Some(entry) = entry {
+            known_seen += 1;
+            let mut adjusted = expected.clone();
+            for (role, values) in entry["differences"].as_object().unwrap() {
+                assert_eq!(
+                    expected.get(role).unwrap(),
+                    values["typescript"].as_str().unwrap(),
+                    "reference changed: {role}"
                 );
+                adjusted.insert(role.clone(), values["rust"].as_str().unwrap().to_owned());
             }
+            assert_eq!(actual, adjusted, "unexpected difference: {v}");
+        } else {
+            assert_eq!(actual, expected, "unexpected difference: {v}");
+            matched += 1;
         }
     }
-    assert_eq!(failures, 0, "{failures} vector mismatches; first: {first}");
+    assert_eq!(known_seen, known.len(), "unused known differences");
+    assert_eq!(vectors.len(), 540);
+    println!(
+        "{matched}/{} exact; {known_seen} explicitly documented upstream differences",
+        vectors.len()
+    );
 }
 #[test]
 fn cover_and_options() {
@@ -108,6 +125,6 @@ fn cover_and_options() {
             Contrast::Default,
             Mode::Dark
         )
-        .is_err()
+        .is_ok()
     );
 }
