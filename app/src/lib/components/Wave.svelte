@@ -11,14 +11,15 @@
   let el = $state<HTMLDivElement>();
   let width = $state(0);
   let drag = $state<{ pointer: number; queueId: string; seconds: number } | null>(null);
-  const dragging = $derived(drag?.queueId === queueId);
+  const identity = $derived(queueId);
+  const dragging = $derived(drag?.queueId === identity);
   const displayed = $derived(dragging && drag ? drag.seconds : positionSecs);
   const progress = $derived(durationSecs > 0 ? Math.min(1, displayed / durationSecs) : 0);
 
   /* Until analysis finishes, the same slider renders a plain progress bar. */
   let all = $state.raw<number[] | null>(null);
   $effect(() => {
-    const id = queueId;
+    const id = identity;
     let live = true;
     let received = false;
     all = null;
@@ -62,7 +63,7 @@
   function onpointerdown(event: PointerEvent) {
     if (event.button !== 0 || drag || durationSecs <= 0) return;
     el!.setPointerCapture(event.pointerId);
-    drag = { pointer: event.pointerId, queueId, seconds: pointerSeconds(event) };
+    drag = { pointer: event.pointerId, queueId: identity, seconds: pointerSeconds(event) };
   }
   function onpointermove(event: PointerEvent) {
     if (dragging && drag?.pointer === event.pointerId) drag.seconds = pointerSeconds(event);

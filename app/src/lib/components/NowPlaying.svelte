@@ -22,6 +22,7 @@
    * Opened with the pointer it rises in 220 ms; from the keyboard it is simply there.
    */
   const ps = $derived(player.state);
+  const queueId = $derived(player.current?.queueId);
   const item = $derived(player.current);
   const track = $derived(item?.track ?? null);
   const queue = $derived(player.queue);
@@ -88,8 +89,8 @@
   {#if track && ps}
     <div class="pp-np__body" inert={shell.nowPlayingQueue}>
       <div class="pp-np__art">
-        {#if lyricsOpen && ps.current}
-          <Lyrics queueId={ps.current.queueId} />
+        {#if lyricsOpen && queueId}
+          <Lyrics {queueId} />
         {:else}
           <button class="pp-btn pp-btn--quiet" aria-label="Show lyrics for {track.title}" onclick={openLyrics}>
             <Cover coverId={track.coverId} label="Cover of {track.album}" />
@@ -104,7 +105,7 @@
           <div class="pp-np__quality"><QualityControl /></div>
         </div>
         <div>
-          <Wave class="pp-wave--xl" trackId={track.id} queueId={ps.current?.queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
+          <Wave class="pp-wave--xl" trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
           <div class="pp-np__times"><span class="pp-time">{clock(player.positionSecs)}</span><span class="pp-time pp-time--end">{clock(track.durationSecs)}</span></div>
         </div>
         <div class="pp-np__controls">

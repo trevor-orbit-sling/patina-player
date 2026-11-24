@@ -9,6 +9,7 @@
      that shows it is desktop integration's job. It fills whatever window it is given, down to
      about 320 by 96, and the whole surface drags the window. */
   const ps = $derived(player.state);
+  const queueId = $derived(player.current?.queueId);
   const track = $derived(player.current?.track ?? null);
 </script>
 
@@ -22,7 +23,7 @@
         <span class="pp-now__title" title={track.title}>{track.title}</span>
         <span class="pp-now__sub" title="{track.artist} · {track.album}">{track.artist} · {track.album}</span>
       </div>
-      <Wave trackId={track.id} queueId={ps.current?.queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
+      <Wave trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
       <div class="pp-miniplayer__controls">
         <button class="pp-icon-btn" aria-label="Previous" title="Previous" onclick={player.previous}><Icon name="skip-back" solid /></button>
         <button class="pp-play" aria-label={player.playing ? 'Pause' : 'Play'} title="{player.playing ? 'Pause' : 'Play'} (Space)" onclick={player.toggle}>

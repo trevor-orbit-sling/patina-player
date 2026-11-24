@@ -5,6 +5,7 @@
   import { player } from '$lib/player/player.svelte';
 
   let { queueId }: { queueId: string } = $props();
+  const identity = $derived(queueId);
   let lyrics = $state.raw<TrackLyrics | null>(null);
   let loading = $state(true);
   let loadError = $state(false);
@@ -19,7 +20,7 @@
   const offset = $derived((lyrics?.offsetMs ?? 0) + (lyrics?.adjustmentMs ?? 0));
 
   $effect(() => {
-    const id = queueId;
+    const id = identity;
     void reload;
     const request = { live: true };
     lyrics = null;
@@ -85,11 +86,11 @@
 
   async function adjust(delta: number) {
     if (!lyrics || saving) return;
-    const id = queueId;
+    const id = identity;
     saving = true;
     try {
       const adjustmentMs = await api.player.adjustLyrics(id, delta);
-      if (queueId === id && lyrics) lyrics = { ...lyrics, adjustmentMs };
+      if (identity === id && lyrics) lyrics = { ...lyrics, adjustmentMs };
       saveError = false;
     } catch {
       saveError = true;

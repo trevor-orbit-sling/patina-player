@@ -13,6 +13,7 @@
   import Wave from './Wave.svelte';
 
   const ps = $derived(player.state);
+  const queueId = $derived(player.current?.queueId);
   const track = $derived(player.current?.track ?? null);
   const volume = $derived(Math.round((ps?.muted ? 0 : (ps?.volume ?? 0)) * 100));
   let lyricsPanel = $state<HTMLDivElement>();
@@ -59,7 +60,7 @@
     </div>
     <div class="pp-transport__seek">
       <span class="pp-time pp-time--end">{clock(player.positionSecs)}</span>
-      <Wave trackId={track.id} queueId={ps.current?.queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
+      <Wave trackId={track.id} {queueId} positionSecs={player.positionSecs} durationSecs={track.durationSecs} onseek={player.seek} />
       <span class="pp-time">{clock(track.durationSecs)}</span>
     </div>
     <div class="pp-transport__tools" onwheel={volumeWheel}>
@@ -68,7 +69,7 @@
         aria-controls="transport-lyrics" popovertarget="transport-lyrics"><Icon name="mic-vocal" /></button>
       <div id="transport-lyrics" popover="auto" class="lyrics-panel" bind:this={lyricsPanel}
         ontoggle={(event) => lyricsOpen = event.newState === 'open'}>
-        {#if lyricsOpen && ps.current}<Lyrics queueId={ps.current.queueId} />{/if}
+        {#if lyricsOpen && queueId}<Lyrics {queueId} />{/if}
       </div>
       <button class="pp-icon-btn" aria-label={ps.muted ? 'Unmute' : 'Mute'} title={ps.muted ? 'Unmute' : 'Mute'} aria-pressed={ps.muted} onclick={() => api.player.setMuted(!ps.muted)}>
         <Icon name={ps.muted || ps.volume === 0 ? 'volume-x' : 'volume-2'} />
