@@ -147,7 +147,8 @@ try:
         js(d, "sessionStorage.setItem('pp-proof','1'); location.reload()")
         wait(d, "return !!window.__ppProof && location.pathname === '/welcome'", 30)
         for _ in range(15):
-            if (out/'pss.csv').stat().st_size > 90: break
+            with (out/'pss.csv').open() as samples:
+                if sum(1 for _ in samples) > 1: break
             time.sleep(1)
         else: raise RuntimeError('PSS sampler did not find the app process')
         button(d, 'Connect a server')
