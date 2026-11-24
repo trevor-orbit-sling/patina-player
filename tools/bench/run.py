@@ -52,6 +52,7 @@ def main():
     while load() >= 8 and time.monotonic() - wait_started < args.load_wait_seconds:
         time.sleep(3)
     preflight_end = load()
+    preflight_waited = time.monotonic() - wait_started
     sock_path = Path(os.environ.get('PP_BENCH_SOCKET', f'/tmp/pp-bench-{os.getpid()}.sock'))
     metrics_path = args.out / f'{args.name}-metrics.json'
     sock_path.unlink(missing_ok=True)
@@ -125,6 +126,7 @@ def main():
         vals = [s['pss_mib'] for s in rows]
         cpus = [s['cpu_percent'] for s in rows]
         metrics[label] = {'peak_pss_mib': round(max(vals), 1),
+                          'stable_pss_mib': round(sorted(vals[-5:])[len(vals[-5:]) // 2], 1),
                           'mean_cpu_percent': round(sum(cpus) / len(cpus), 2),
                           'peak_cpu_percent': round(max(cpus), 2),
                           'load_max': round(max(s['load'] for s in rows), 2)}
@@ -135,7 +137,7 @@ def main():
     aggregate_load_max = max([s['load'] for s in samples] + [e[2] for e in events])
     summary = {'name': args.name, 'headless_mode_requested': os.environ.get('PP_HEADLESS_SIZE', '1920x1200'),
                'load_preflight': {'start': round(preflight_start, 2), 'end': round(preflight_end, 2),
-                                  'waited_seconds': round(time.monotonic() - wait_started, 1)},
+                                  'waited_seconds': round(preflight_waited, 1)},
                'first_frame_seconds': round(startup, 3), 'first_frame_load': startup_load, 'scenarios': metrics,
                'toolkit_metrics': toolkit_metrics,
                'load_max': round(aggregate_load_max, 2), 'eligible_load_lt_8': aggregate_load_max < 8,
