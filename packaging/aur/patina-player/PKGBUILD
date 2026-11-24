@@ -15,11 +15,11 @@ prepare() {
   cd "$srcdir/$pkgname-$pkgver"
   rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)" --profile minimal
   cd app
-  pnpm install --frozen-lockfile
+  pnpm dlx pnpm@10.33.4 install --frozen-lockfile
 }
 build() {
   cd "$srcdir/$pkgname-$pkgver/app"
-  pnpm build
+  pnpm dlx pnpm@10.33.4 build
   cd ..
   cargo build --release --locked -p patina-player --features custom-protocol
 }
