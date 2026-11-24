@@ -216,7 +216,7 @@ base palette live. The theme mode and now playing colour settings still apply.
 - No control that exists only on hover. Touchpads and keyboards cannot find it.
 - No animation on Jump or on anything started from the keyboard.
 - No pills for chips or buttons, and no radius outside the scale. `[check]`
-- No bundled fonts, remote fonts, remote images or scripts. Strict CSP. `[check]`
+- No remote fonts, remote images or scripts. Strict CSP. Fonts are bundled locally (see §9). `[check]`
 - No borders between panels. Tone steps do that job.
 - No second accent. `tertiary` is for the info banner only.
 - No uppercase tracked labels, gradient text, glow or glass.
@@ -257,6 +257,14 @@ base palette live. The theme mode and now playing colour settings still apply.
   after a failed sync. Do not bring back a permanent status line.
 - 2026-11-24 The About tab is labelled "About", not "About & diagnostics": seven tabs must fit on
   one line with the queue docked at 1280 px. Flagged for Trevor.
+
+- **2026-11-24 — Bundled fonts allowed.** Trevor asked for popular Google Fonts. 20 OFL/Apache
+  fonts ship in the app and load only when chosen; system font stays the default. Remote fonts
+  remain banned.
+- **2026-11-24 — Immersive lyrics over a blurred cover.** A background treatment of the cover in
+  Now Playing, with a token scrim for 4.5:1. Glass on chrome stays banned.
+- **2026-11-24 — Quality chip names the stream** ("FLAC 16/44.1", "Opus 192"), not the setting
+  ("Original"). Plan: `design/plans/2026-11-24-quality-and-lyrics.md`.
 
 ## 10. Where it lives in code
 
