@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.trevororbitsling.PatinaPlayer</id>
+  <name>Patina Player</name>
+  <summary>A desktop music player for Subsonic servers</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.trevororbitsling">
+    <name>Trevor Anderson</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <description>
+    <p>Patina Player browses and plays music from Subsonic-compatible servers such as Navidrome. Inspired by Symfonium.</p>
+  </description>
+  <launchable type="desktop-id">patina-player.desktop</launchable>
+  <url type="homepage">https://github.com/trevor-orbit-sling/patina-player</url>
+  <provides>
+    <binary>patina-player</binary>
+  </provides>
+</component>
