@@ -15,9 +15,9 @@ use crate::stream_info::StreamMeasurement;
 use crate::track::OpenTrack;
 use crate::transition::{Envelope, Overlap, Transport};
 use crate::{
-    AudioSpec, CrossfadeSettings, DeviceId, DeviceProfile, DspSettings, Error, PlayerEvent,
-    PlayerState, QueueItem, QueueSnapshot, Repeat, ReplayGainSettings, Result, ScrobbleSettings,
-    Shuffle, Source, TrackId, TransportFades, Waveform, WaveformCache,
+    AudioSpec, CrossfadeSettings, DeviceId, DeviceProfile, Download, DspSettings, Error,
+    PlayerEvent, PlayerState, QueueItem, QueueSnapshot, Repeat, ReplayGainSettings, Result,
+    ScrobbleSettings, Shuffle, Source, TrackId, TransportFades, Waveform, WaveformCache,
 };
 
 pub(crate) const MAX_CHANNELS: usize = 8;
@@ -285,6 +285,34 @@ enum SeekOpen {
     Ready(Box<OpenTrack>),
 }
 
+struct DownloadSlot {
+    track: TrackId,
+    source: Arc<dyn Source>,
+    download: Option<Download>,
+}
+
+impl DownloadSlot {
+    fn matches(&self, track: TrackId, source: &Arc<dyn Source>) -> bool {
+        self.track == track && Arc::ptr_eq(&self.source, source)
+    }
+
+    fn start(track: TrackId, source: Arc<dyn Source>) -> Self {
+        let download = source.start_download().unwrap_or_else(|error| {
+            tracing::debug!(%error, "could not start audio background download");
+            None
+        });
+        Self {
+            track,
+            source,
+            download,
+        }
+    }
+
+    fn finished(&self) -> bool {
+        self.download.as_ref().is_none_or(Download::is_finished)
+    }
+}
+
 /// Drives decoding and queueing on a control or worker thread. Pump regularly
 /// (every few milliseconds during playback). Source I/O may block this thread.
 /// Output runs independently and publishes rendered progress without locking.
@@ -298,6 +326,8 @@ pub struct Player {
     current: Option<(TrackId, OpenTrack)>,
     prefetch: Option<(TrackId, JoinHandle<Result<OpenTrack>>)>,
     loading: Option<(TrackId, JoinHandle<Result<OpenTrack>>)>,
+    current_download: Option<DownloadSlot>,
+    next_download: Option<DownloadSlot>,
     converter: Option<Converter>,
     spans: VecDeque<Span>,
     timeline: VecDeque<Playback>,
@@ -339,6 +369,8 @@ impl Player {
             current: None,
             prefetch: None,
             loading: None,
+            current_download: None,
+            next_download: None,
             converter: None,
             spans: VecDeque::new(),
             timeline: VecDeque::new(),
@@ -973,6 +1005,7 @@ impl Player {
             self.last_position_event = None;
             self.emit(PlayerEvent::SeekFailed(error.to_string()));
         }
+        self.sync_downloads();
         self.refresh_state();
         if let Some(position) = self.position() {
             let now = Instant::now();
@@ -1128,6 +1161,15 @@ impl Player {
     }
 
     fn start_at(&mut self, track: Option<TrackId>) {
+        // Preserve an in-flight prefetch if the user skips directly to it.
+        self.current_download = self.next_download.take().filter(|slot| {
+            track == Some(slot.track)
+                && self
+                    .queue
+                    .items
+                    .get(&slot.track)
+                    .is_some_and(|item| slot.matches(slot.track, &item.source))
+        });
         self.reset(track.map(|track| Restart {
             track,
             time: Duration::ZERO,
@@ -1411,7 +1453,10 @@ impl Player {
             .as_ref()
             .map_or(Duration::ZERO, |restart| restart.time);
         if seek == Duration::ZERO && self.prefetch.as_ref().is_some_and(|(id, _)| *id == index) {
-            return take_open(&mut self.prefetch);
+            match take_open(&mut self.prefetch) {
+                Ok(open) => return Ok(open),
+                Err(error) => tracing::debug!(%error, "opening the upcoming track during playback"),
+            }
         }
 
         let source = self
@@ -1431,6 +1476,50 @@ impl Player {
             return take_open(&mut self.loading);
         }
         OpenTrack::open(Arc::clone(source), self.pipeline.spec, seek).map(Some)
+    }
+
+    fn sync_downloads(&mut self) {
+        let Some(track) = self.current_track().filter(|_| !self.failed) else {
+            self.current_download = None;
+            self.next_download = None;
+            return;
+        };
+        let active = self.active_source(track).cloned();
+        if let Some(source) = active
+            && !self
+                .current_download
+                .as_ref()
+                .is_some_and(|slot| slot.matches(track, &source))
+        {
+            self.current_download = self
+                .next_download
+                .take()
+                .filter(|slot| slot.matches(track, &source))
+                .or_else(|| Some(DownloadSlot::start(track, source)));
+        }
+        let next = self.queue.successor(track).filter(|&next| next != track);
+        if self.next_download.as_ref().is_some_and(|slot| {
+            Some(slot.track) != next
+                || !slot.matches(slot.track, &self.queue.items[&slot.track].source)
+        }) {
+            self.next_download = None;
+        }
+        // Keep the decoder warm-up for gapless playback. Bulk prefetch gets the
+        // connection only after the current bulk transfer has finished.
+        if self.next_download.is_none()
+            && self
+                .current_download
+                .as_ref()
+                .is_some_and(DownloadSlot::finished)
+            && let Some(next) = next
+            && self
+                .prefetch
+                .as_ref()
+                .is_some_and(|(id, job)| *id == next && job.is_finished())
+        {
+            let source = Arc::clone(&self.queue.items[&next].source);
+            self.next_download = Some(DownloadSlot::start(next, source));
+        }
     }
 
     fn prefetch_next(&mut self) -> Result<()> {

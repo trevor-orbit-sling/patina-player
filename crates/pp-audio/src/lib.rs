@@ -53,7 +53,7 @@ pub use output::{DeviceId, DeviceOutput, DeviceSelection, OutputDevice};
 pub use player::{Output, Player, Position};
 pub use profile::DeviceProfile;
 pub use queue::{QueueItem, QueueSnapshot, Repeat, Shuffle, TrackId};
-pub use source::{LocalFile, Source, SourceReader};
+pub use source::{Download, LocalFile, Source, SourceReader};
 pub use stream_info::StreamInfo;
 pub use transition::{CrossfadeCurve, CrossfadeSettings, TransportFades};
 pub use waveform::{Waveform, WaveformBucket, WaveformCache};
