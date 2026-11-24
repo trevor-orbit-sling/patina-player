@@ -75,7 +75,7 @@ export const server: ServerApi = {
     if (!result.ok) return result;
     const existing = servers.find((entry) => entry.id === draft.id);
     const account: ServerAccount = {
-      id: existing?.id ?? `s${Date.now().toString(36)}`, name: draft.name.trim() || new URL(draft.url.trim()).hostname,
+      id: existing?.id ?? `s${Date.now().toString(36)}`, name: draft.name.trim() || new URL(draft.url.trim()).host,
       url: draft.url.trim(), username: draft.username.trim(), probe: result.probe, allowPlainHttp: draft.allowPlainHttp,
       active: existing?.active ?? servers.length === 0, lastSyncedAt: existing?.lastSyncedAt ?? null,
     };
@@ -91,6 +91,14 @@ export const server: ServerApi = {
   async setActive(serverId) {
     servers = servers.map((entry) => ({ ...entry, active: entry.id === serverId }));
     store();
+  },
+  async rename(serverId, name) {
+    const existing = servers.find((entry) => entry.id === serverId);
+    if (!existing) throw new Error('That music server is no longer configured.');
+    const renamed = { ...existing, name: name.trim().replace(/\s+/g, ' ').slice(0, 80).trim() || new URL(existing.url).host };
+    servers = servers.map((entry) => (entry.id === serverId ? renamed : entry));
+    store();
+    return renamed;
   },
   /* A pretend sync: counts climb for about three seconds, then it is complete. */
   async sync() {

@@ -355,6 +355,8 @@ export interface ServerApi {
   save(draft: ServerDraft): Promise<SaveResult>;
   remove(serverId: Id): Promise<void>;
   setActive(serverId: Id): Promise<void>;
+  /** Rename a saved server. An empty name puts its host name back (music.example.net). Nothing is sent to the server. */
+  rename(serverId: Id, name: string): Promise<ServerAccount>;
 
   /* Added for onboarding and Settings > Server. */
   /** Start syncing the active server's library. Returns at once; progress arrives through `subscribeSync`. */
@@ -411,7 +413,48 @@ export interface Api {
   settings: SettingsApi;
   /** Added for Settings > General and Playback. */
   prefs: PrefsApi;
+  /** Added for Settings > About & diagnostics and the developer overlay. */
+  diagnostics: DiagnosticsApi;
 }
+
+/* ---------- Diagnostics (Settings > About & diagnostics, the developer overlay) ---------- */
+
+/**
+ * What the app knows about itself, for a bug report. The backend fills in what it can: every group
+ * is optional and the UI says "Not reported" for the rest. Nothing in here is a credential: no
+ * password, token, salt or API key, and no server address.
+ */
+export interface DiagnosticsSnapshot {
+  app?: { version?: string | null; commit?: string | null; debugBuild?: boolean };
+  runtime?: { webkitGtk?: string | null; gtk?: string | null };
+  server?: {
+    name?: string | null; serverType?: string | null; serverVersion?: string | null; apiVersion?: string | null;
+    openSubsonic?: boolean; extensions?: { name: string; versions: number[] }[];
+  } | null;
+  /** The last sync. `error` is the real error text, not a summary. `finishedAt` is ISO 8601. */
+  sync?: { status?: 'idle' | 'running' | 'complete' | 'error'; finishedAt?: string | null; error?: string | null } | null;
+  cache?: Partial<CacheUsage> | null;
+  /** The app's own process and its WebKit processes. PSS shares shared pages out fairly, so the total is honest. */
+  memory?: { totalPssBytes?: number; processes?: { pid: number; name: string; rssBytes: number; pssBytes: number }[] } | null;
+  audio?: {
+    output?: string | null;
+    /** `null` while nothing is playing. */
+    stream?: { codec?: string | null; sampleRate?: number | null; bitDepth?: number | null; channels?: number | null; bitRateKbps?: number | null } | null;
+  } | null;
+  logDir?: string | null;
+}
+
+export interface DiagnosticsApi {
+  snapshot(): Promise<DiagnosticsSnapshot>;
+  /** The newest `lines` lines of the log, oldest first, already redacted by the backend. */
+  logTail(lines: number): Promise<string[]>;
+  openLogFolder(): Promise<void>;
+  /** Write a zip of the logs and the redacted diagnostics to `path`. */
+  exportBundle(path: string): Promise<void>;
+  /** Where "Export a debug bundle" offers to save: the Downloads folder, with a dated file name. */
+  defaultBundlePath(): Promise<string>;
+}
+
 
 /* ---------- App preferences (Settings > General, Settings > Playback) ---------- */
 

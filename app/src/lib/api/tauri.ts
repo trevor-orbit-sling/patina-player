@@ -1,8 +1,8 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '$lib/debug/ipc';
 import { listen } from '@tauri-apps/api/event';
 import { createSubscriber } from 'svelte/reactivity';
 import type {
-  Album, Api, Artist, BackendFailure, DesktopApi, Genre, Id, LibraryApi, PageRequest, PlaybackPosition,
+  Album, Api, Artist, BackendFailure, DesktopApi, DiagnosticsSnapshot, Genre, Id, LibraryApi, PageRequest, PlaybackPosition,
   PlayerApi, PlayerState, Playlist, SearchResults, ServerWrites, SyncStatus, Track, TrackSort,
 } from './types';
 
@@ -86,6 +86,7 @@ export interface TauriApi extends Api {
     save(draft: ServerDraft): Promise<SaveResult>;
     remove(id: Id): Promise<void>;
     setActive(id: Id): Promise<void>;
+    rename(id: Id, name: string): Promise<ServerAccount>;
     sync(): Promise<void>;
     syncStatus(): Promise<SyncStatus>;
     subscribeSync(listener: (status: SyncStatus) => void): () => void;
@@ -149,6 +150,12 @@ async function save(draft: ServerDraft): Promise<SaveResult> {
   } catch (error) {
     return { ok: false, error: connectionError(error) };
   }
+}
+
+/** patina-player-debug-20261124-1912.zip: sorts by date, and two exports a minute apart do not collide. */
+export function bundleName(now = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `patina-player-debug-${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.zip`;
 }
 
 export function createTauriApi(): TauriApi {
@@ -222,6 +229,7 @@ export function createTauriApi(): TauriApi {
       save,
       remove: (id) => invoke('server_remove', { id }),
       setActive: (id) => invoke('server_set_active', { id }),
+      rename: (id, name) => invoke('server_rename', { id, name }),
       sync: () => invoke('library_sync'),
       syncStatus: () => invoke('library_sync_status'),
       subscribeSync: (listener) => subscribe<SyncStatus>('library:sync', listener),
@@ -242,6 +250,16 @@ export function createTauriApi(): TauriApi {
       outputDevices: () => invoke('player_output_devices'),
       setOutputDevice: (deviceId) => invoke('player_set_output_device', { deviceId }),
       restoreQueue: (trackIds, index, positionSecs) => invoke('player_restore', { trackIds, index, positionSecs }),
+    },
+    diagnostics: {
+      snapshot: () => invoke<DiagnosticsSnapshot>('diagnostics_snapshot'),
+      logTail: (lines) => invoke<string[]>('log_tail', { lines }),
+      openLogFolder: () => invoke('log_open_folder'),
+      exportBundle: (path) => invoke('debug_bundle_export', { path }),
+      defaultBundlePath: async () => {
+        const { downloadDir, join } = await import('@tauri-apps/api/path');
+        return join(await downloadDir(), bundleName());
+      },
     },
     desktop: {
       preferences: () => invoke('desktop_preferences'),
