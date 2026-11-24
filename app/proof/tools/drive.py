@@ -1,0 +1,105 @@
+"""Drive the real Patina Player window (WebKitGTK inside Tauri) over WebDriver.
+
+tauri-driver starts the app binary under WebKitWebDriver, so every script here runs against the
+same engine and the same build a user gets. Nothing here uses Chromium.
+
+Usage from another script:
+    with app(layout="appmenu:minimize,maximize,close") as d: ...
+"""
+import contextlib, os, shutil, subprocess, sys, tempfile, time, urllib.request
+from pathlib import Path
+
+from selenium import webdriver
+from selenium.webdriver.common.options import ArgOptions
+
+ROOT = Path(__file__).resolve().parents[3]
+PROOF = Path(__file__).resolve().parents[1]
+BINARY = Path(os.environ.get("PP_BINARY", ROOT / "target/debug/patina-player"))
+
+
+@contextlib.contextmanager
+def app(layout=None, config_dir=None, log=None, size=None):
+    scratch = Path(config_dir or tempfile.mkdtemp(prefix="pp-proof-config-"))
+    timing = PROOF / "scratch-timing.log"
+    timing.unlink(missing_ok=True)
+    env = dict(os.environ, PATINA_CONFIG_DIR=str(scratch), PATINA_LOG_THEME=str(timing))
+    if layout:
+        env["PATINA_BUTTON_LAYOUT"] = layout
+    out = open(log or PROOF / "scratch-driver.log", "w")
+    server = subprocess.Popen(["tauri-driver"], env=env, stdout=out, stderr=subprocess.STDOUT)
+    try:
+        for _ in range(50):
+            try:
+                urllib.request.urlopen("http://127.0.0.1:4444/status", timeout=0.5)
+                break
+            except Exception:
+                time.sleep(0.1)
+        options = ArgOptions()
+        options.set_capability("browserName", "wry")
+        options.set_capability("tauri:options", {"application": str(BINARY)})
+        driver = webdriver.Remote(command_executor="http://127.0.0.1:4444", options=options)
+        try:
+            wait(driver, "return !!document.querySelector('.pp-transport .pp-play') && innerWidth > 0")
+            if size:
+                driver.set_window_size(*size)
+            time.sleep(0.4)
+            yield driver
+        finally:
+            with contextlib.suppress(Exception):
+                driver.quit()
+    finally:
+        server.terminate()
+        server.wait(timeout=5)
+        out.close()
+        if not config_dir:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+
+def wait(driver, script, timeout=10.0, *args):
+    end = time.time() + timeout
+    while time.time() < end:
+        value = driver.execute_script(script, *args)
+        if value:
+            return value
+        time.sleep(0.05)
+    raise TimeoutError(script)
+
+
+def js(driver, script, *args):
+    return driver.execute_script(script, *args)
+
+
+def click(driver, selector):
+    """A real WebDriver click: pointer events at the element's centre, not element.click()."""
+    from selenium.webdriver.common.by import By
+    driver.find_element(By.CSS_SELECTOR, selector).click()
+
+
+def goto(driver, path):
+    js(driver, "document.querySelector(`.pp-sidebar a[href='${arguments[0]}']`).click()", path)
+    time.sleep(0.25)
+
+
+def role(driver, name):
+    return js(driver, "return getComputedStyle(document.documentElement).getPropertyValue('--md-sys-color-' + arguments[0]).trim()", name)
+
+
+def settle(driver, ms=450):
+    """Let the 320 ms colour cross-fade finish before reading or shooting."""
+    time.sleep(ms / 1000)
+
+
+def shot(driver, name):
+    """The webview's own render of the window (WebKitGTK). With decorations off this is the whole window."""
+    path = PROOF / name
+    driver.save_screenshot(str(path))
+    return path
+
+
+if __name__ == "__main__":
+    with app() as d:
+        print("title:", d.title)
+        print("mode:", js(d, "return document.documentElement.dataset.ppMode"), "primary:", role(d, "primary"))
+        print("ua:", js(d, "return navigator.userAgent"))
+        print(shot(d, "smoke.png"))
+        time.sleep(float(sys.argv[1]) if len(sys.argv) > 1 else 0)

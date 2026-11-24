@@ -1,156 +1,76 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { api } from '$lib/api';
+  import type { HomeShelf } from '$lib/api';
+  import AlbumTile from '$lib/components/AlbumTile.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+  import PageState from '$lib/components/PageState.svelte';
+  import { player } from '$lib/player/player.svelte';
+  import { query } from '$lib/query.svelte';
 
-  let name = $state("");
-  let greetMsg = $state("");
+  const shelves = query(() => api.library.home());
+  const titles: Record<HomeShelf['id'], string> = {
+    'recently-added': 'Recently added', 'recently-played': 'Recently played', 'favourite-albums': 'Favourite albums',
+  };
+  let selected = $state('');
 
-  async function greet(event: Event) {
-    event.preventDefault();
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsg = await invoke("greet", { name });
+  async function shuffleAll() {
+    const tracks = (await api.library.tracks()).items.map((track) => track.id);
+    for (let i = tracks.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [tracks[i], tracks[j]] = [tracks[j], tracks[i]];
+    }
+    await player.playNow(tracks);
   }
+  const scrollShelf = (event: MouseEvent, direction: 1 | -1) => {
+    const row = (event.currentTarget as HTMLElement).closest('.pp-shelf')?.querySelector('.pp-shelf__row');
+    row?.scrollBy({ left: direction * row.clientWidth * 0.8, behavior: 'smooth' });
+  };
 </script>
 
-<main class="container">
-  <h1>Welcome to Tauri + Svelte</h1>
+<svelte:head><title>Home · Patina Player</title></svelte:head>
 
-  <div class="row">
-    <a href="https://vite.dev" target="_blank">
-      <img src="/vite.svg" class="logo vite" alt="Vite Logo" />
-    </a>
-    <a href="https://tauri.app" target="_blank">
-      <img src="/tauri.svg" class="logo tauri" alt="Tauri Logo" />
-    </a>
-    <a href="https://svelte.dev" target="_blank">
-      <img src="/svelte.svg" class="logo svelte-kit" alt="SvelteKit Logo" />
-    </a>
+<main class="pp-main" tabindex="-1">
+  <div class="pp-page-head">
+    <h1 class="pp-page-head__title">Home</h1>
+    {#if shelves.data?.length}
+      <div class="pp-page-head__tools">
+        <button class="pp-btn pp-btn--primary" onclick={shuffleAll}><Icon name="shuffle" />Shuffle all</button>
+      </div>
+    {/if}
   </div>
-  <p>Click on the Tauri, Vite, and SvelteKit logos to learn more.</p>
-
-  <form class="row" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
-  </form>
-  <p>{greetMsg}</p>
+  <PageState source={shelves} isEmpty={(data) => data.length === 0}>
+    {#snippet loading()}
+      <section class="pp-shelf">
+        <div class="pp-skel pp-skel--line" style:inline-size="160px"></div>
+        <div class="pp-shelf__row" style:margin-block-start="var(--pp-space-3)">
+          {#each { length: 7 } as _, i (i)}<div><div class="pp-skel pp-skel--cover"></div><div class="pp-skel pp-skel--line" style:inline-size="80%"></div><div class="pp-skel pp-skel--line" style:inline-size="50%"></div></div>{/each}
+        </div>
+      </section>
+    {/snippet}
+    {#snippet empty()}
+      <div class="pp-empty">
+        <Icon name="disc-3" />
+        <p class="pp-empty__title">Your library is empty</p>
+        <p>Albums you add, play and favourite show up here once a server is connected.</p>
+      </div>
+    {/snippet}
+    {#snippet children(data)}
+      {#each data as shelf (shelf.id)}
+        <section class="pp-shelf" aria-labelledby="shelf-{shelf.id}">
+          <div class="pp-shelf__head">
+            <h2 class="pp-shelf__title" id="shelf-{shelf.id}">{titles[shelf.id]}</h2>
+            <div class="pp-shelf__tools">
+              <button class="pp-icon-btn" aria-label="Scroll {titles[shelf.id]} back" title="Scroll back" onclick={(event) => scrollShelf(event, -1)}><Icon name="chevron-left" /></button>
+              <button class="pp-icon-btn" aria-label="Scroll {titles[shelf.id]} forward" title="Scroll forward" onclick={(event) => scrollShelf(event, 1)}><Icon name="chevron-right" /></button>
+            </div>
+          </div>
+          <div class="pp-shelf__row">
+            {#each shelf.albums as album (album.id)}
+              <AlbumTile {album} selected={selected === `${shelf.id}/${album.id}`} onselect={() => (selected = `${shelf.id}/${album.id}`)} />
+            {/each}
+          </div>
+        </section>
+      {/each}
+    {/snippet}
+  </PageState>
 </main>
-
-<style>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
-
-.logo.svelte-kit:hover {
-  filter: drop-shadow(0 0 2em #ff3e00);
-}
-
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
-
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
-
-  a:hover {
-    color: #24c8db;
-  }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-  button:active {
-    background-color: #0f0f0f69;
-  }
-}
-
-</style>

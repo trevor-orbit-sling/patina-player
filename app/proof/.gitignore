@@ -1,0 +1,4 @@
+# Proof output is local only. The tools that make it are tracked.
+*.png
+full-*.png
+scratch/
