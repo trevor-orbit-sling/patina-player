@@ -40,6 +40,8 @@ pub enum ThemeMode {
 pub enum ColourSource {
     /// The desktop accent colour.
     System,
+    /// The active Omarchy palette.
+    Omarchy,
     #[default]
     Custom,
     /// An imported fixed scheme. No importer yet (Phase 2), so this resolves like `Custom`.
@@ -254,6 +256,7 @@ struct Inner {
     file: Option<PathBuf>,
     hints: DesktopHints,
     system_dark: bool,
+    omarchy: Option<pp_desktop::OmarchyPalette>,
     cover: Option<Cover>,
     rev: u64,
 }
@@ -275,6 +278,8 @@ impl ThemeState {
             settings,
             file,
             system_dark: hints.prefers_dark.unwrap_or(true),
+            omarchy: pp_desktop::omarchy_current_dir()
+                .and_then(|dir| pp_desktop::read_omarchy_palette(&dir)),
             hints,
             cover: None,
             rev: 0,
@@ -289,6 +294,19 @@ impl ThemeState {
         inner.hints = hints;
         inner.rev += 1;
         broadcast(app, &inner.payload());
+    }
+
+    pub fn update_omarchy(
+        &self,
+        app: &tauri::AppHandle,
+        palette: Option<pp_desktop::OmarchyPalette>,
+    ) {
+        let mut inner = self.lock();
+        if inner.omarchy != palette {
+            inner.omarchy = palette;
+            inner.rev += 1;
+            broadcast(app, &inner.payload());
+        }
     }
 
     pub fn playing_cover(&self, app: &tauri::AppHandle, bytes: Option<Vec<u8>>) {
@@ -325,7 +343,13 @@ impl ThemeState {
 
 impl Inner {
     fn mode(&self) -> Mode {
-        let system_dark = self.hints.prefers_dark.unwrap_or(self.system_dark);
+        let system_dark = if self.settings.source == ColourSource::Omarchy {
+            self.omarchy
+                .map(|p| luminance(&hex(p.background)) < luminance(&hex(p.foreground)))
+                .unwrap_or(self.hints.prefers_dark.unwrap_or(self.system_dark))
+        } else {
+            self.hints.prefers_dark.unwrap_or(self.system_dark)
+        };
         match self.settings.mode {
             ThemeMode::Light => Mode::Light,
             ThemeMode::Dark => Mode::Dark,
@@ -339,6 +363,7 @@ impl Inner {
     fn base_seed(&self) -> u32 {
         match self.settings.source {
             ColourSource::System => self.hints.accent.unwrap_or(VERDIGRIS),
+            ColourSource::Omarchy => self.omarchy.map_or(VERDIGRIS, |p| p.accent),
             ColourSource::Custom | ColourSource::Theme => {
                 parse_hex(&self.settings.seed).unwrap_or(VERDIGRIS)
             }
@@ -880,6 +905,40 @@ mod tests {
         fs::write(dir.join(SETTINGS_FILE), b"{ nonsense").unwrap();
         assert_eq!(state(Some(&dir)).lock().settings, ThemeSettings::default());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn omarchy_seed_and_system_mode_follow_palette() {
+        let state = state(None);
+        let payload = state
+            .update(|inner| {
+                inner.settings.source = ColourSource::Omarchy;
+                inner.settings.mode = ThemeMode::SystemLightDark;
+                inner.settings.now_playing = NowPlayingSource::Disabled;
+                inner.omarchy = Some(pp_desktop::OmarchyPalette {
+                    accent: 0xff1e66f5,
+                    background: 0xffeff1f5,
+                    foreground: 0xff4c4f69,
+                });
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!((payload.seed.as_str(), payload.mode), ("#1e66f5", "light"));
+        let payload = state
+            .update(|inner| {
+                inner.omarchy = Some(pp_desktop::OmarchyPalette {
+                    accent: 0xff7aa2f7,
+                    background: 0xff1a1b26,
+                    foreground: 0xffa9b1d6,
+                });
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!((payload.seed.as_str(), payload.mode), ("#7aa2f7", "dark"));
+        assert_eq!(
+            serde_json::to_string(&ColourSource::Omarchy).unwrap(),
+            "\"omarchy\""
+        );
     }
 
     #[test]

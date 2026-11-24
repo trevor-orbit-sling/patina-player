@@ -27,10 +27,14 @@ pub struct DesktopHints {
 impl Default for DesktopHints {
     fn default() -> Self {
         Self {
-            button_layout: std::env::var("PATINA_BUTTON_LAYOUT")
-                .ok()
-                .filter(|layout| layout.contains(':'))
-                .unwrap_or_else(|| "appmenu:close".into()),
+            button_layout: if pp_desktop::is_tiling_session() {
+                ":".into()
+            } else {
+                std::env::var("PATINA_BUTTON_LAYOUT")
+                    .ok()
+                    .filter(|layout| layout.contains(':'))
+                    .unwrap_or_else(|| "appmenu:close".into())
+            },
             accent: None,
             prefers_dark: None,
         }
@@ -40,7 +44,8 @@ impl Default for DesktopHints {
 impl From<DesktopSettings> for DesktopHints {
     fn from(settings: DesktopSettings) -> Self {
         let mut hints = Self::default();
-        if std::env::var_os("PATINA_BUTTON_LAYOUT").is_none()
+        if !pp_desktop::is_tiling_session()
+            && std::env::var_os("PATINA_BUTTON_LAYOUT").is_none()
             && let Some(layout) = settings.button_layout.filter(|layout| layout.contains(':'))
         {
             hints.button_layout = layout;

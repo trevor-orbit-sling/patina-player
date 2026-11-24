@@ -83,6 +83,21 @@ pub fn run() {
             }
 
             desktop::watch_portal(app.handle().clone());
+            if let Some(current) = pp_desktop::omarchy_current_dir() {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    if let Ok(changes) = pp_desktop::watch_omarchy(current.clone()) {
+                        handle
+                            .state::<theme::ThemeState>()
+                            .update_omarchy(&handle, pp_desktop::read_omarchy_palette(&current));
+                        for palette in changes {
+                            handle
+                                .state::<theme::ThemeState>()
+                                .update_omarchy(&handle, palette);
+                        }
+                    }
+                });
+            }
 
             // Give the UI time to paint the first theme, with a fallback for webview failures.
             let handle = app.handle().clone();
