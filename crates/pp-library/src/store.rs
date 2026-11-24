@@ -174,9 +174,8 @@ impl<'a, 'db> Batch<'a, 'db> {
     }
     pub fn album(&mut self, mut a: Album, rev: &[u8]) -> Result<()> {
         let tracks = std::mem::take(&mut a.song);
-        if a.song_count.is_some_and(|n| n != tracks.len() as i64) {
-            return Err(Error::Inconsistent("incomplete album detail"));
-        }
+        // Servers often report a songCount that disagrees with the songs they return
+        // (missing files, partial scans). Keep the songs we were given; never abort the sync.
         let artist = names(&a.artists, a.artist.as_deref());
         let row = self.item(
             "album",

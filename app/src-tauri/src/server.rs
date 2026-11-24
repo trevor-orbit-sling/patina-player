@@ -67,7 +67,12 @@ impl From<pp_library::Error> for Failure {
         match error {
             pp_library::Error::Protocol(error) => error.into(),
             pp_library::Error::Busy => Self::new("busy", "A library sync is already running."),
-            _ => Self::new("library", "Could not read or update the local library."),
+            pp_library::Error::Inconsistent(why) => Self::new("library", format!("The server's answer did not add up: {why}.")),
+            pp_library::Error::Cancelled => Self::new("cancelled", "The sync was cancelled."),
+            other => {
+                eprintln!("patina-player: library error: {other:?}");
+                Self::new("library", format!("Could not read or update the local library ({other})."))
+            }
         }
     }
 }
