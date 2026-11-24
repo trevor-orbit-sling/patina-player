@@ -15,6 +15,7 @@
   import Sidebar from '$lib/components/Sidebar.svelte';
   import Transport from '$lib/components/Transport.svelte';
   import { menu } from '$lib/components/menu.svelte';
+  import DevOverlay from '$lib/debug/Overlay.svelte';
   import DragGhost from '$lib/drag/DragGhost.svelte';
   import { player } from '$lib/player/player.svelte';
   import { prefs } from '$lib/prefs.svelte';
@@ -114,6 +115,7 @@
   <ContextMenu />
   <DragGhost />
 {/if}
+<DevOverlay />
 <p class="visually-hidden" role="status" aria-live="polite">{announcer.message}</p>
 
 <style>
