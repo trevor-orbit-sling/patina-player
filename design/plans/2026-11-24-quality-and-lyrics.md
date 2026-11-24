@@ -162,6 +162,28 @@ Proof: captured frames at a sine sweep show the peak moving through bands in ord
 WebKit with spectrum on vs off (load < 8); no frames drawn while hidden/paused (counter);
 screenshots in light, dark and black with two covers; reduced-motion run.
 
+## 5. Now Playing balance (added 2026-11-24)
+
+Trevor: "it's unbalanced" (screenshot at 1744×921: cover 860 px inside a wider rounded panel, info
+column ~520 px floating mid-height with empty space above, below and to its right).
+
+Fix (S2 layout, DESIGN.md §3):
+- One centred composition: cover + info column as a group, centred horizontally in the window,
+  with a 48 px gap. Cover edge = min(available height, 46% of the window width); the info column
+  is the same height as the cover and between 0.8× and 1× the cover's width (min 360, max 640).
+- No panel behind the cover: the cover is the object (radius l, the one floating shadow). Covers
+  that are not square keep their ratio inside the square slot, centred, no card.
+- Vertical rhythm inside the info column, filling the cover height: top-aligned with the cover's
+  top edge: title, album, artist, quality chip; middle: waveform with times, transport, volume row;
+  bottom-aligned with the cover's bottom edge: the spectrum band (section 4), then "Next up".
+  Nothing floats mid-height with empty bands.
+- The context line ("Track 2 of 4 in the queue") aligns to the composition, not the window.
+- Narrow windows (< 1100 px): cover above, info below, still one centred column, spectrum under the
+  waveform.
+- Proof: screenshots at 1000×700, 1440×900, 1744×921 (Trevor's size) and 2560×1080 (his ultrawide
+  at 3440×1440 scale), light/dark/black, square and non-square covers; measure equal outer margins
+  left/right of the group (±8 px).
+
 ## Worst case (S5.2)
 
 Lines of 200+ characters wrap, never truncate; CJK and RTL lines; 400-line lyrics; lyrics with
