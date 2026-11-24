@@ -1,5 +1,5 @@
 """Run only under headless.sh with isolated XDG dirs and the local Navidrome."""
-import fcntl, json, os, subprocess, time, urllib.request, zipfile
+import fcntl, json, os, socket, subprocess, time, urllib.request, zipfile
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.common.options import ArgOptions
@@ -22,17 +22,24 @@ keyring.stdin.close()
 time.sleep(1.5)
 assert keyring.poll() is None, 'private keyring failed to start'
 output = open(root / 'driver.txt', 'w')
-server = subprocess.Popen(['tauri-driver'], env=os.environ, stdout=output, stderr=subprocess.STDOUT)
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+port, native_port = free_port(), free_port()
+while native_port == port: native_port = free_port()
+server = subprocess.Popen(['tauri-driver', '--port', str(port), '--native-port', str(native_port)], env=os.environ, stdout=output, stderr=subprocess.STDOUT)
 try:
     for _ in range(100):
         try:
-            urllib.request.urlopen('http://127.0.0.1:4444/status', timeout=.5)
+            assert server.poll() is None, 'private tauri-driver exited'
+            urllib.request.urlopen(f'http://127.0.0.1:{port}/status', timeout=.5)
             break
-        except Exception: time.sleep(.1)
+        except (OSError, urllib.error.URLError): time.sleep(.1)
     options = ArgOptions()
     options.set_capability('browserName', 'wry')
     options.set_capability('tauri:options', {'application': str(binary)})
-    driver = webdriver.Remote(command_executor='http://127.0.0.1:4444', options=options)
+    driver = webdriver.Remote(command_executor=f'http://127.0.0.1:{port}', options=options)
     driver.set_script_timeout(120)
     try:
         for _ in range(120):
