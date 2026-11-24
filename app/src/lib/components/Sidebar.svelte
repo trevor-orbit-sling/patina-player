@@ -11,7 +11,7 @@
 
   const counts = query(() => api.library.counts());
   /* A handful here; the Playlists page has them all. */
-  const playlists = query(() => api.library.playlists({ limit: 8 }));
+  const playlists = query(() => api.library.playlists({ limit: 5 }));
   const here = $derived(page.url.pathname.replace(/\/$/, '') || '/');
   /* Detail pages light up the list they belong to. */
   const path = $derived(({ '/album': '/albums', '/artist': '/artists', '/playlist': '/playlists' } as Record<string, string>)[here] ?? here);

@@ -5,12 +5,22 @@ cache and config all point at one scratch folder under /tmp, so a run never read
 profile, and a "restart" test can reuse the folder. Nothing here deletes anything: scratch folders
 are left in place and their path is printed.
 """
-import contextlib, os, sys, tempfile, time
+import contextlib, os, subprocess, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 assert os.environ.get("PP_HEADLESS") == "1", "run this through app/proof/tools/headless.sh"
 import drive
-from drive import BINARY, PROOF, give_keyboard_focus, js, resize, settle, wait  # noqa: F401
+from drive import BINARY, PROOF, js, resize, settle, wait  # noqa: F401
+
+
+def give_keyboard_focus(d):
+    """drive.give_keyboard_focus clicks in the sidebar to focus the window. Put the app back where it was after."""
+    here = js(d, "return location.pathname + location.search")
+    focused = drive.give_keyboard_focus(d)
+    if js(d, "return location.pathname + location.search") != here:
+        js(d, "history.back()"); time.sleep(0.5)
+    js(d, "document.activeElement && document.activeElement.blur()")
+    return focused
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys  # noqa: F401
 
@@ -91,3 +101,65 @@ class Log:
         self.note(None, f"{self.failures} failures")
         self.path.write_text("\n".join(self.lines) + "\n")
         return 1 if self.failures else 0
+
+
+class Mouse:
+    """The compositor's own pointer (ui_pointer.py), steered to page coordinates by feedback: move,
+    read where the page saw the pointer, correct. This is the input a hand on a mouse produces, which
+    WebDriver's synthesised pointer is not (after a right-click WebKitWebDriver stops sending
+    pointerdown for the left button)."""
+    LEFT, RIGHT = 272, 273
+
+    def __init__(self, d):
+        self.d = d
+        self.p = subprocess.Popen(["/usr/bin/python3", str(Path(__file__).parent / "ui_pointer.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.p.stdout.readline()
+        self.track()
+
+    def track(self):
+        js(self.d, "if (!window.__ppPtrOn) { window.__ppPtrOn = 1; window.__ppPtr = null; addEventListener('pointermove', (e) => (window.__ppPtr = [e.clientX, e.clientY]), true); }")
+
+    def send(self, command):
+        self.p.stdin.write(command + "\n"); self.p.stdin.flush(); self.p.stdout.readline()
+
+    def to(self, x, y):
+        self.track()
+        for _ in range(12):
+            self.send("move 1 1"); self.send("move -1 -1"); time.sleep(0.04)
+            at = js(self.d, "return window.__ppPtr")
+            if at is None:
+                self.send("move 30 30"); continue
+            dx, dy = x - at[0], y - at[1]
+            if abs(dx) <= 1 and abs(dy) <= 1: return True
+            self.send(f"move {dx} {dy}"); time.sleep(0.04)
+        raise AssertionError(f"pointer did not reach {x},{y}: {js(self.d, 'return window.__ppPtr')}")
+
+    def centre(self, element, dx=0, dy=0):
+        r = element.rect
+        return r["x"] + r["width"] / 2 + dx, r["y"] + r["height"] / 2 + dy
+
+    def over(self, element, dx=0, dy=0):
+        self.to(*self.centre(element, dx, dy))
+
+    def down(self, button=LEFT): self.send(f"button {button} 1"); time.sleep(0.05)
+    def up(self, button=LEFT): self.send(f"button {button} 0"); time.sleep(0.05)
+
+    def click(self, element, button=LEFT, dx=0, dy=0, pause=0.25):
+        self.over(element, dx, dy); self.down(button); self.up(button); time.sleep(pause)
+
+    def double(self, element, pause=0.4):
+        self.over(element); self.down(); self.up(); self.down(); self.up(); time.sleep(pause)
+
+    def glide(self, x, y, steps=6):
+        """Move in steps, the way a drag is drawn, so the page sees the path and not just its end."""
+        at = js(self.d, "return window.__ppPtr")
+        for i in range(1, steps + 1):
+            self.to(at[0] + (x - at[0]) * i / steps, at[1] + (y - at[1]) * i / steps)
+
+    def drag(self, source, target, sdx=0, sdy=0, tdx=0, tdy=0, hold=None):
+        self.over(source, sdx, sdy); self.down()
+        self.glide(*self.centre(source, sdx + 10, sdy + 8), steps=2)
+        self.glide(*self.centre(target, tdx, tdy))
+        time.sleep(0.2)
+        if hold: hold()
+        self.up(); time.sleep(0.35)

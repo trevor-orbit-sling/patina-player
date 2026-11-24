@@ -3,21 +3,51 @@
   import Icon from './Icon.svelte';
   import { menu } from './menu.svelte';
 
-  /* A native popover: top layer, light dismiss and Esc for free. Arrow keys move, a letter jumps,
-     and focus goes back to whatever opened it. */
+  /*
+   * The one menu, in the top layer. Arrow keys move, a letter jumps, Esc closes, and focus goes back
+   * to whatever opened it.
+   *
+   * It is a manual popover and closes itself (a press outside, Esc, the window losing focus, a
+   * scroll or a resize). The browser's own light dismiss cannot be used: the menu opens on the right
+   * button's press with its corner at the pointer, the release then lands just outside its rounded
+   * corner, and light dismiss takes that for a click outside and closes the menu the moment it opens.
+   */
   let el: HTMLDivElement;
   const items = () => [...el.querySelectorAll<HTMLButtonElement>('.pp-menu__item')];
+
+  function close(restoreFocus = true) {
+    const request = menu.request;
+    if (!request) return;
+    const opener = request.opener;
+    const hadFocus = el.contains(document.activeElement) || document.activeElement === document.body;
+    if (el.matches(':popover-open')) el.hidePopover();
+    menu.request = null;
+    if (restoreFocus && hadFocus && opener?.isConnected) opener.focus({ preventScroll: true });
+  }
 
   $effect(() => {
     const request = menu.request;
     if (!request) return;
     void tick().then(() => {
-      el.showPopover();
+      if (menu.request !== request) return;
+      if (!el.matches(':popover-open')) el.showPopover();
       const box = el.getBoundingClientRect();
       el.style.left = `${Math.max(8, Math.min(request.x, innerWidth - box.width - 8))}px`;
       el.style.top = `${Math.max(8, Math.min(request.y, innerHeight - box.height - 8))}px`;
-      items()[0]?.focus();
+      items()[0]?.focus({ preventScroll: true });
     });
+    const outside = (event: Event) => { if (!el.contains(event.target as Node)) close(false); };
+    const away = () => close(false);
+    addEventListener('pointerdown', outside, true);
+    addEventListener('wheel', outside, { capture: true, passive: true });
+    addEventListener('blur', away);
+    addEventListener('resize', away);
+    return () => {
+      removeEventListener('pointerdown', outside, true);
+      removeEventListener('wheel', outside, true);
+      removeEventListener('blur', away);
+      removeEventListener('resize', away);
+    };
   });
 
   function onkeydown(event: KeyboardEvent) {
@@ -27,28 +57,28 @@
     if (to !== undefined) {
       event.preventDefault();
       all[(to + all.length) % all.length]?.focus();
-    } else if (event.key === 'Tab') {
+    } else if (event.key === 'Escape') {
+      // Ours alone: the same key must not also close whatever is under the menu.
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === 'Tab' || event.code === 'Tab') {
       event.preventDefault(); // a menu is one stop; Tab does not walk out of it
-    } else if (event.key.length === 1) {
-      all.find((item) => item.textContent?.trim().toLowerCase().startsWith(event.key.toLowerCase()))?.focus();
+    } else if (event.key.length === 1 && !event.ctrlKey && !event.altKey) {
+      const from = at + 1;
+      const letter = event.key.toLowerCase();
+      [...all.slice(from), ...all.slice(0, from)].find((item) => item.textContent?.trim().toLowerCase().startsWith(letter))?.focus();
     }
   }
 
-  function ontoggle(event: ToggleEvent) {
-    if (event.newState !== 'closed') return;
-    const opener = menu.request?.opener;
-    if (opener?.isConnected && (el.contains(document.activeElement) || document.activeElement === document.body)) opener.focus();
-    menu.request = null;
-  }
-
   function choose(run: () => void) {
-    el.hidePopover();
+    close();
     run();
   }
 </script>
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
-<div bind:this={el} class="pp-menu pp-app" popover role="menu" aria-label={menu.request?.label ?? 'Actions'} {onkeydown} {ontoggle}>
+<div bind:this={el} class="pp-menu pp-app" popover="manual" role="menu" aria-label={menu.request?.label ?? 'Actions'} {onkeydown}>
   {#each menu.request?.items ?? [] as item, i (i)}
     {#if item.separator}
       <div class="pp-menu__sep" role="separator"></div>

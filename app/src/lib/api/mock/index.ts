@@ -203,5 +203,8 @@ function createPlayer(): PlayerApi {
 }
 
 export function createMockApi(): Api {
+  /* The real library has its search index on disk. The mock builds its own shortly after start-up,
+     so the first keystroke in Jump is not the one that pays for it. */
+  if (typeof window !== 'undefined') setTimeout(() => search('warm up'), 400);
   return { library, player: createPlayer(), covers, server, settings };
 }

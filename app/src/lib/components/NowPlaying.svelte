@@ -42,8 +42,15 @@
   function toggleQueue(fromKeyboard: boolean) {
     queueInstant = fromKeyboard;
     shell.nowPlayingQueue = !shell.nowPlayingQueue;
-    void tick().then(() => (shell.nowPlayingQueue ? queueClose : queueButton)?.focus({ preventScroll: true }));
   }
+  /* The queue panel covers the bar's right end: it takes focus when it opens and hands it back to
+     its button when it closes, however it was closed (its own button, Esc, the Queue button). */
+  let queueWasOpen = false;
+  $effect(() => {
+    const open = shell.nowPlayingQueue;
+    if (open !== queueWasOpen) void tick().then(() => (open ? queueClose : queueButton)?.focus({ preventScroll: true }));
+    queueWasOpen = open;
+  });
   function volumeWheel(event: WheelEvent) {
     if (!ps || !event.deltaY) return;
     event.preventDefault();
@@ -126,6 +133,8 @@
         <span class="pp-queue__meta"></span>
         {#if queue.length}<button class="pp-icon-btn" aria-label="Clear queue" title="Clear queue" onclick={() => api.player.clearQueue()}><Icon name="trash-2" /></button>{/if}
         <button class="pp-icon-btn" bind:this={queueClose} aria-label="Hide queue" title="Hide queue (Esc)" onclick={(event) => toggleQueue(event.detail === 0)}><Icon name="panel-right" /></button>
+        <!-- The panel covers the bar's right end, so the window buttons move into its head (DESIGN.md decisions, queue slide-over). -->
+        <WindowControls buttons={shell.buttons.right} />
       </div>
       <QueueList zone="np-queue" />
     </aside>

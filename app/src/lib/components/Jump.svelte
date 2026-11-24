@@ -210,7 +210,8 @@
     else if (event.key === 'PageUp') select(Math.max(0, active - 6), true);
     else if (event.key === 'Home' && event.ctrlKey) select(0, true);
     else if (event.key === 'End' && event.ctrlKey) select(last, true);
-    else if (event.key === 'Tab') groupStep(event.shiftKey ? -1 : 1);
+    // Shift+Tab arrives from GTK as ISO_Left_Tab, which WebKit reports as key "Unidentified": go by the physical key too.
+    else if (event.key === 'Tab' || event.code === 'Tab') groupStep(event.shiftKey ? -1 : 1);
     else if (event.key === 'Enter') run(rows[active], event);
     else handled = false;
     if (handled) event.preventDefault();
@@ -280,7 +281,6 @@
   <div class="pp-jump__foot">
     <span aria-hidden="true"><Kbd keys="↵" />Open</span><span aria-hidden="true"><Kbd keys="Shift ↵" />Play now</span>
     <span aria-hidden="true"><Kbd keys="Ctrl ↵" />Play next</span><span aria-hidden="true"><Kbd keys="Alt ↵" />Add to queue</span>
-    <span aria-hidden="true"><Kbd keys="Tab" />Next group</span>
     <span class="pp-jump__count" role="status">{waiting ? '' : value.trim() ? (rows.length ? counted(rows.length, 'result') : 'No results') : ''}</span>
   </div>
 </dialog>

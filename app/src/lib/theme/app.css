@@ -698,7 +698,7 @@
   .pp-card__title { font-size: var(--pp-text-xl); font-weight: 650; letter-spacing: -0.01em; }
   .pp-card__lede { color: var(--md-sys-color-on-surface-variant); }
   .pp-form { display: grid; gap: var(--pp-space-4); }
-  .pp-form__row { display: grid; gap: var(--pp-space-1); }
+  .pp-form__row { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--pp-space-1); }
   .pp-form__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pp-space-3); }
   .pp-label { font-weight: 600; font-size: var(--pp-text-s); }
   .pp-help { font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); }

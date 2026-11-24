@@ -12,16 +12,18 @@ export const norm = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u
 
 /** 3 starts with, 2 a word starts with, 1 contains, 0.8 initials ("os" for "Open settings"), 0 no match. Keywords count for half. */
 export function scoreAction(action: JumpAction, query: string): number {
-  const q = norm(query.trim());
+  /* Punctuation is not something people type: "settings ser" must find "Open settings: Server". */
+  const words = (text: string) => norm(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const q = words(query);
   if (!q) return 0;
   const grade = (text: string) => {
     const at = text.indexOf(q);
     if (at === 0) return 3;
-    if (at > 0) return /[\s:\-]/.test(text[at - 1]) ? 2 : 1;
-    const initials = text.split(/[\s:\-]+/).map((word) => word[0] ?? '').join('');
-    return initials.startsWith(q) ? 0.8 : 0;
+    if (at > 0) return text[at - 1] === ' ' ? 2 : 1;
+    const initials = text.split(' ').map((word) => word[0] ?? '').join('');
+    return initials.startsWith(q.replace(/ /g, '')) ? 0.8 : 0;
   };
-  return Math.max(grade(norm(action.title)), grade(norm(action.keywords)) * 0.5);
+  return Math.max(grade(words(action.title)), grade(words(action.keywords)) * 0.5);
 }
 
 /** Split a title around the part the query matched, for the underline. Whole title when nothing lines up. */
