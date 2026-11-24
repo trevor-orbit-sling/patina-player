@@ -6,6 +6,14 @@ license.workspace = true
 publish = false
 
 [dependencies]
+pp-theme = { path = "../pp-theme" }
+schemars = "1.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true
