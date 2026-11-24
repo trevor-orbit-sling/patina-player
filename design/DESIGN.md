@@ -6,7 +6,7 @@
 > from the master UI page. If code and this file disagree, fix one of them in the same change.
 
 Master UI page: `design/master.html` (open the file; no server, no network) · Sources: `design/src/` ·
-Roadmap items covered: Phase 0 design guidance, 1.1, 1.3–1.8, 1.10 · Last reviewed: 2026-11-24
+Roadmap items covered: Phase 0 design guidance, 1.1, 1.3–1.8, 1.10, diagnostics · Last reviewed: 2026-11-24
 
 **Status: direction picked by the agent, not yet confirmed.** Trevor's approval goes in section 9.
 
@@ -182,6 +182,9 @@ Each is on the master page with its states pinned (`#components`) and in use in 
 | General and Playback rows | Single column up to 640 px. Put a switch, select or slider next to its label and help. Keep status messages aligned with the row text. | `#general-settings` | Separating controls from the help that describes their effect |
 | Saved server row | Show the active server as "In use". Keep connection actions on the right and the server facts beneath the identity. Truncated names and addresses carry their full text in `title`. | `#servers` | Omitting the active marker or making the full address inaccessible |
 | Server write permissions | Separate group under each server. Every switch starts off and links to its own label and help. "Not sent yet" identifies preferences saved for later versions. | `#servers` | Making one server's permission look like an app-wide setting |
+| Sidebar server block | A button as wide as its name: state dot, name, chevron. Named after the server's host (`music.example.net`) unless the user names it. Click opens a 288 px popover (menu surface): Rename in place, Switch server when several are saved, Server settings. The dot is the sync state by shape and colour (solid synced, pulsing ring syncing, diamond error, grey ring offline). A tooltip on hover (600 ms) or keyboard focus (at once) gives name, user, state with an icon, and last synced. The sidebar footer shows a sync line only while syncing or after a failure | `#server-block` | Showing the URL as the name, a permanent "Synced" line, or colour as the only state cue |
+| About & diagnostics | Settings tab "About". Report actions first (Copy diagnostics is the page's one primary button, Export a debug bundle asks for a path inline), then facts, a memory table with a total, the last 200 log lines in a mono box that scrolls inside itself, and the developer overlay switch. Nothing shown or copied is a credential; log lines are redacted again in the UI | `#diagnostics` | Summarising an error instead of showing its real text, or letting the log widen the page |
+| Developer overlay | Ctrl+Shift+D. 320 px, top right under the header bar, `inverse-surface`, mono tabular numbers. Never animates, never takes focus. Development builds always; release builds behind the About switch | `#diagnostics` | Measuring while hidden, or covering the window buttons |
 | Toast, banner, empty | Toast on `inverse-surface` with Undo. Banner on `error-container` with a retry | `#components` | "Something went wrong" |
 
 Appearance always shows the Omarchy theme chip. When the active palette is unavailable, dim the chip
@@ -245,6 +248,15 @@ base palette live. The theme mode and now playing colour settings still apply.
   window buttons, takes focus when it opens, returns it to the Queue button, and closes on Esc or a
   click outside. The window buttons sit in the queue's head whenever the queue is showing. The
   master page still shows the old sketch and needs the same change.
+
+- 2026-11-24 Server naming (Trevor). The top-left showed the raw URL. A server is now named after
+  its host unless the user names it, existing names equal to the URL are migrated once, and the name
+  is renamed in place from the sidebar.
+- 2026-11-24 Sidebar sync line (Trevor). "Synced 24 Nov 2026, 7:55 pm" under Settings wasted space.
+  That information now lives in the server block's tooltip; the footer speaks only while syncing or
+  after a failed sync. Do not bring back a permanent status line.
+- 2026-11-24 The About tab is labelled "About", not "About & diagnostics": seven tabs must fit on
+  one line with the queue docked at 1280 px. Flagged for Trevor.
 
 ## 10. Where it lives in code
 

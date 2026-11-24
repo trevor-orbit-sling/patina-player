@@ -5,6 +5,7 @@
   import { count } from '$lib/format';
   import { playlistHref } from '$lib/nav';
   import { query } from '$lib/query.svelte';
+  import ServerSwitcher from '$lib/signin/ServerSwitcher.svelte';
   import { servers } from '$lib/signin/servers.svelte';
   import WindowControls from '$lib/window/WindowControls.svelte';
   import { shell } from '$lib/window/shell.svelte';
@@ -40,9 +41,7 @@
 <nav class="pp-sidebar" aria-label="Library">
   <div class="pp-sidebar__head" data-tauri-drag-region="deep">
     <WindowControls buttons={shell.buttons.left} />
-    <p class="server" title={servers.active ? `${servers.active.username} at ${servers.active.url}` : undefined}>
-      <span class={['pp-status-dot', !servers.active && 'pp-status-dot--off']} aria-hidden="true"></span><span class="pp-server__name">{servers.active?.name ?? 'No server'}</span>
-    </p>
+    <ServerSwitcher />
   </div>
   <div class="pp-sidebar__scroll">
     <ul role="list">{@render item('/', 'Home', 'house')}</ul>
@@ -80,7 +79,5 @@
 </nav>
 
 <style>
-  /* The server switcher becomes a button with a menu when servers exist (roadmap 1.1). Until then it is a label. */
-  .server { display: flex; align-items: center; gap: var(--pp-space-2); min-inline-size: 0; flex: 1; block-size: var(--pp-control); padding-inline: var(--pp-space-2); font-weight: 650; pointer-events: none; }
   .pp-sidebar__head { gap: var(--pp-space-1); }
 </style>

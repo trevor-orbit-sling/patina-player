@@ -790,7 +790,87 @@
   .pp-server-row__tools { display: flex; gap: var(--pp-space-2); align-items: center; flex-wrap: wrap; justify-content: flex-end; }
   .pp-server-row .pp-facts { grid-column: 2 / -1; margin-block-start: var(--pp-space-2); }
   .pp-set-group__body { padding: var(--pp-space-3) var(--pp-space-4) var(--pp-space-4); }
-  .pp-settings--one { grid-template-columns: minmax(0, 640px); }
+  /* Two classes on purpose: app.css sets the two-column settings grid later in the same layer. */
+  .pp-settings.pp-settings--one { grid-template-columns: minmax(0, 640px); }
+  .pp-label__aside { font-weight: 400; color: var(--md-sys-color-on-surface-variant); margin-inline-start: var(--pp-space-1); }
+
+  /* ---------- Sidebar server block and its popover ---------- */
+  /* The button is only as wide as its name, so the rest of the sidebar head still drags the window. */
+  .pp-sidebar__head > .pp-server { inline-size: auto; flex: 0 1 auto; min-inline-size: 0; gap: var(--pp-space-2); }
+  .pp-server > .pp-icon { flex: none; inline-size: 14px; block-size: 14px; color: var(--md-sys-color-on-surface-variant); }
+  .pp-server:is([aria-expanded="true"], .is-open) { background: var(--pp-state-press); }
+  .pp-server--none { pointer-events: none; }
+  /* The dot is the sync state. Shape as well as colour: solid is settled, a ring is in progress or out of reach. */
+  .pp-status-dot--syncing { background: none; box-shadow: inset 0 0 0 2px var(--md-sys-color-primary); animation: pp-pulse 0.9s ease-in-out infinite alternate; }
+  .pp-status-dot--error { background: var(--md-sys-color-error); border-radius: 0; transform: rotate(45deg) scale(0.86); }
+  .pp-status-dot--offline { background: none; box-shadow: inset 0 0 0 2px var(--md-sys-color-outline); }
+  .pp-status-dot--never { background: none; box-shadow: inset 0 0 0 2px var(--md-sys-color-primary); }
+  @media (prefers-reduced-motion: reduce) { .pp-status-dot--syncing { animation: none; } }
+  .pp-tooltip.pp-servertip { position: fixed; inset: auto; margin: 0; border: 0; display: grid; gap: 2px; justify-items: start; max-inline-size: 280px; padding: var(--pp-space-2) var(--pp-space-3); box-shadow: var(--pp-shadow-float); font: var(--pp-text-xs)/1.5 var(--pp-font-ui); pointer-events: none; }
+  .pp-servertip:not(:popover-open):not(.is-specimen) { display: none; }
+  .pp-tooltip.pp-servertip.is-specimen { position: static; }
+  .pp-servertip__line { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-servertip__state { display: flex; gap: 6px; align-items: flex-start; }
+  .pp-servertip__state .pp-icon { flex: none; inline-size: 14px; block-size: 14px; margin-block-start: 2px; }
+  .pp-serverpop { inline-size: 288px; max-inline-size: calc(100vw - 16px); }
+  .pp-serverpop:not(:popover-open):not(.is-specimen) { display: none; }
+  .pp-serverpop.is-specimen { position: static; }
+  .pp-serverpop__head { padding: var(--pp-space-2) var(--pp-space-2) var(--pp-space-1); }
+  .pp-serverpop__name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-serverpop__sub, .pp-serverpop__label { font-size: var(--pp-text-s); color: var(--md-sys-color-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-serverpop__label { font-size: var(--pp-text-xs); font-weight: 650; padding: var(--pp-space-1) var(--pp-space-2); }
+  .pp-serverpop__form { display: grid; gap: var(--pp-space-1); padding: var(--pp-space-1) var(--pp-space-2) var(--pp-space-2); }
+  .pp-serverpop__form .pp-field { background: var(--md-sys-color-surface-container-highest); }
+  .pp-serverpop__form .pp-form__actions { margin-block-start: var(--pp-space-2); }
+  .pp-serverpop__msg { padding: var(--pp-space-1) var(--pp-space-2); }
+  .pp-serverpop .pp-menu__item[aria-pressed="true"] { font-weight: 650; }
+
+  /* ---------- Settings > About & diagnostics ---------- */
+  .pp-settings.pp-settings--wide { grid-template-columns: minmax(0, 760px); }
+  .pp-facts--report { gap: var(--pp-space-2) var(--pp-space-5); font-size: var(--pp-text-m); }
+  .pp-facts--report dt { color: var(--md-sys-color-on-surface-variant); opacity: 1; }
+  .pp-facts--report dd { -webkit-user-select: text; user-select: text; cursor: text; }
+  .pp-facts__aside { color: var(--md-sys-color-on-surface-variant); font-weight: 400; }
+  .pp-report-error { display: flex; gap: var(--pp-space-2); align-items: flex-start; margin-block-start: var(--pp-space-1); padding: var(--pp-space-2) var(--pp-space-3); border-radius: var(--pp-radius-s); background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
+  .pp-report-error > .pp-icon { flex: none; margin-block-start: 1px; }
+  .pp-report-table { inline-size: 100%; border-collapse: collapse; font-size: var(--pp-text-m); font-variant-numeric: tabular-nums; }
+  .pp-report-table :is(th, td) { padding: var(--pp-space-1) 0; text-align: start; font-weight: 400; }
+  .pp-report-table thead th { font-size: var(--pp-text-xs); font-weight: 650; color: var(--md-sys-color-on-surface-variant); }
+  .pp-report-table .is-num { text-align: end; padding-inline-start: var(--pp-space-4); white-space: nowrap; }
+  .pp-report-table tbody tr, .pp-report-table tfoot tr { box-shadow: inset 0 1px 0 var(--md-sys-color-outline-variant); }
+  .pp-report-table tfoot :is(th, td) { font-weight: 650; }
+  .pp-log {
+    margin: 0; max-block-size: 320px; overflow: auto; overscroll-behavior: contain; padding: var(--pp-space-3); border-radius: var(--pp-radius-s);
+    background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface);
+    font: var(--pp-text-xs)/1.5 var(--pp-font-mono); white-space: pre; tab-size: 4; -webkit-user-select: text; user-select: text; cursor: text;
+  }
+  .pp-log:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+  .pp-set-group__head .pp-btn { gap: var(--pp-space-2); }
+  .pp-set-row > .pp-btn { gap: var(--pp-space-2); }
+
+  /* ---------- Developer overlay (Ctrl+Shift+D) ---------- */
+  .pp-devlay {
+    position: fixed; inset-block-start: calc(var(--pp-headerbar) + var(--pp-space-2)); inset-inline-end: var(--pp-space-2); z-index: 40;
+    inline-size: 320px; max-inline-size: calc(100vw - 16px); padding: var(--pp-space-2) var(--pp-space-3) var(--pp-space-3);
+    border-radius: var(--pp-radius-m); background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface);
+    box-shadow: var(--pp-shadow-float); font: var(--pp-text-xs)/1.5 var(--pp-font-mono); font-variant-numeric: tabular-nums;
+  }
+  .pp-devlay.is-specimen { position: static; }
+  .pp-devlay__head { display: flex; align-items: center; gap: var(--pp-space-1); margin-block-end: var(--pp-space-1); }
+  .pp-devlay__title { flex: 1; font: 650 var(--pp-text-xs)/1.5 var(--pp-font-ui); }
+  .pp-devlay__btn { min-inline-size: 24px; min-block-size: 24px; padding-inline: var(--pp-space-2); display: inline-grid; place-items: center; border-radius: var(--pp-radius-xs); font: 650 var(--pp-text-xs)/1 var(--pp-font-ui); color: inherit; }
+  .pp-devlay__btn:has(.pp-icon) { padding-inline: 0; }
+  .pp-devlay__btn .pp-icon { inline-size: 14px; block-size: 14px; }
+  .pp-devlay__btn:is(:hover, .is-hover) { background: color-mix(in oklab, currentColor 14%, transparent); }
+  .pp-devlay__btn:focus-visible { outline: 2px solid var(--md-sys-color-inverse-primary); outline-offset: 1px; }
+  .pp-devlay__facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px var(--pp-space-3); margin: 0 0 var(--pp-space-2); }
+  .pp-devlay__facts dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+  .pp-devlay__dim { opacity: 0.72; }
+  .pp-devlay__bad { color: var(--md-sys-color-error-container); }
+  .pp-devlay__table { inline-size: 100%; border-collapse: collapse; table-layout: fixed; }
+  .pp-devlay__table :is(th, td) { padding: 1px 0; font-weight: 400; text-align: end; inline-size: 52px; }
+  .pp-devlay__table :is(th, td):first-child { text-align: start; inline-size: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-devlay__table thead th { opacity: 0.72; box-shadow: inset 0 -1px 0 color-mix(in oklab, currentColor 24%, transparent); }
 }
 /* Master page scaffolding only (the bar, section headings, specimen frames). Not product CSS. */
 @layer page {
@@ -935,7 +1015,7 @@
     </div></div>
 </header>
 <nav class="mp-toc" aria-label="Sections">
-  <a href="#home">Home</a><a href="#albums">Album grid</a><a href="#tracks">Track table</a><a href="#jump">Jump</a><a href="#nowplaying">Now Playing</a><a href="#transport">Transport bar</a><a href="#settings">Settings, Appearance</a><a href="#onboarding">Onboarding</a><a href="#general-settings">Settings rows</a><a href="#servers">Servers</a><a href="#components">Components</a><a href="#tokens">Tokens</a>
+  <a href="#home">Home</a><a href="#albums">Album grid</a><a href="#tracks">Track table</a><a href="#jump">Jump</a><a href="#nowplaying">Now Playing</a><a href="#transport">Transport bar</a><a href="#settings">Settings, Appearance</a><a href="#onboarding">Onboarding</a><a href="#general-settings">Settings rows</a><a href="#servers">Servers</a><a href="#server-block">Server block</a><a href="#diagnostics">Diagnostics</a><a href="#components">Components</a><a href="#tokens">Tokens</a>
 </nav>
 <main id="main">
   <section class="mp-section" id="home" data-section="home">
@@ -978,6 +1058,14 @@
   <section class="mp-section" id="servers" data-section="servers">
     <div class="mp-head"><h2>Settings, Server</h2></div>
     <div class="mp-panel pp-app mp-settings" data-servers></div>
+  </section>
+  <section class="mp-section" id="server-block" data-section="server-block">
+    <div class="mp-head"><h2>Sidebar server block</h2><p>The name is the server's host unless the user names it. Click for rename, switch and settings. The footer line under Settings only appears while syncing or after a failed sync.</p></div>
+    <div class="mp-panel pp-app"><div class="mp-specs" data-server-block></div></div>
+  </section>
+  <section class="mp-section" id="diagnostics" data-section="diagnostics">
+    <div class="mp-head"><h2>Settings, About &amp; diagnostics, and the developer overlay</h2></div>
+    <div class="mp-panel pp-app mp-settings" data-diagnostics></div>
   </section>
   <section class="mp-section" id="components" data-section="components">
     <div class="mp-head"><h2>Components, every state pinned</h2></div>
@@ -1197,6 +1285,80 @@ function serverRows() {
       </div><div class="pp-server-row__tools">${action('Use this server')}${action('Test connection')}</div></div>
     </section>
   </div></div>`;
+}
+
+/* The sidebar's server block: closed, open, renaming, and with several servers. Then diagnostics and the developer overlay. */
+function serverBlock() {
+  const trigger = (name, open = false) => `<button type="button" class="pp-server${open ? ' is-open' : ''}" style="inline-size:auto;max-inline-size:216px" aria-haspopup="dialog" aria-expanded="${open}" title="${name}: listener at music.example.org">
+    <span class="pp-status-dot" aria-hidden="true"></span><span class="pp-server__name">${name}</span>${icon('chevron-down')}</button>`;
+  const head = (name) => `<div class="pp-serverpop__head"><p class="pp-serverpop__name">${name}</p><p class="pp-serverpop__sub">listener at music.example.org</p></div>`;
+  const item = (glyph, label, extra = '', attrs = '') => `<button type="button" class="pp-menu__item" ${attrs}>${icon(glyph)}<span class="pp-menu__label">${label}</span>${extra}</button>`;
+  const sep = '<div class="pp-menu__sep" role="separator"></div>';
+  const pop = (label, body) => `<div class="mp-spec"><p class="pp-help">${label}</p><div class="pp-menu pp-serverpop is-specimen" role="dialog" aria-label="Server, ${label}">${body}</div></div>`;
+  const states = [['synced', 'check', 'Synced 24 Nov 2026, 7:55 pm', ''], ['syncing', 'refresh-cw', 'Syncing: 1,240 albums so far', ''],
+    ['error', 'triangle-alert', 'The last sync stopped. See why in Server settings.', 'Last synced 23 Nov 2026, 9:02 am'],
+    ['offline', 'cloud-off', 'Offline: can’t reach the server. Your library is still here.', 'Last synced 23 Nov 2026, 9:02 am'], ['never', 'info', 'Not synced yet', '']];
+  const tips = `<div class="mp-spec"><p class="pp-help">The dot is the sync state; the tooltip (hover 600 ms, or keyboard focus at once) says it with an icon and words</p>
+    <div class="pp-cluster" style="align-items:flex-start;gap:var(--pp-space-4)">${states.map(([kind, glyph, text, last]) => `<div style="display:grid;gap:6px;justify-items:start">
+      <p class="pp-server" style="inline-size:auto"><span class="pp-status-dot pp-status-dot--${kind}" aria-hidden="true"></span><span class="pp-server__name">${kind}</span></p>
+      <div class="pp-tooltip pp-servertip is-specimen" role="tooltip"><strong class="pp-servertip__line">Home library</strong><span class="pp-servertip__line">listener at music.example.org</span>
+        <span class="pp-servertip__state">${icon(glyph)}<span>${text}</span></span>${last ? `<span class="pp-servertip__line">${last}</span>` : ''}</div></div>`).join('')}</div></div>`;
+  return tips + `<div class="mp-spec"><p class="pp-help">Closed, hover, open, and a name too long for the sidebar</p>
+      <div class="pp-cluster">${trigger('music.example.org')}${trigger('Home library', true)}${trigger('Archive of studio recordings and concert recordings')}</div>
+      <p class="pp-server pp-server--none" style="inline-size:auto"><span class="pp-status-dot pp-status-dot--off" aria-hidden="true"></span><span class="pp-server__name">No server</span></p></div>
+    ${pop('One server', head('music.example.org') + item('type', 'Rename…') + sep + item('settings', 'Server settings'))}
+    ${pop('Renaming, in place', head('music.example.org') + `<form class="pp-serverpop__form" onsubmit="return false">
+        <label class="pp-label" for="spec-rename">Name</label><div class="pp-field is-focus"><input id="spec-rename" type="text" value="Home library" maxlength="80" placeholder="music.example.org"></div>
+        <p class="pp-help">Leave it empty to use music.example.org.</p>
+        <div class="pp-form__actions"><button type="button" class="pp-btn pp-btn--quiet">Cancel</button><button type="submit" class="pp-btn pp-btn--primary">Save name</button></div></form>`)}
+    ${pop('Several servers', head('Home library') + item('type', 'Rename…') + sep + `<p class="pp-serverpop__label">Switch server</p>`
+      + item('check', 'Home library', '<span class="pp-menu__hint">In use</span>', 'aria-pressed="true"') + item('server', 'Archive of studio recordings and concert recordings', '', 'aria-pressed="false"')
+      + sep + item('settings', 'Server settings'))}`;
+}
+
+function diagnosticsPage() {
+  const row = (label, help, button) => `<div class="pp-set-row"><span></span><span><span class="pp-set-row__label">${label}</span><br><span class="pp-set-row__help">${help}</span></span>${button}</div>`;
+  const log = [
+    '2026-11-24T19:11:58.204+08:00  INFO sync: started server=Home library mode=incremental',
+    '2026-11-24T19:11:58.391+08:00 DEBUG http: GET getAlbumList2 status=200 42ms u=[redacted] t=[redacted] s=[redacted]',
+    '2026-11-24T19:12:04.012+08:00  INFO sync: finished in 5.8s',
+    '2026-11-24T19:14:20.551+08:00  INFO player: stopped -> playing track="A very long track title that goes on well past the edge of the log box so the line scrolls sideways"',
+  ].join('\n');
+  return `<div class="pp-settings pp-settings--one pp-settings--wide"><div>
+    <section class="pp-set-group" aria-labelledby="spec-report"><div class="pp-set-group__head"><h3 class="pp-set-group__title" id="spec-report">Report a problem</h3></div>
+      ${row('Diagnostics', 'Everything on this page as text, with the last 200 log lines. Passwords, tokens and the server address are left out.', `<button type="button" class="pp-btn pp-btn--primary">${icon('copy')}Copy diagnostics</button>`)}
+      ${row('Debug bundle', 'A zip of the log files and these diagnostics, redacted the same way, to attach to a bug report.', `<button type="button" class="pp-btn" aria-expanded="true">${icon('download')}Export a debug bundle…</button>`)}
+      <form class="pp-form pp-set-group__msg" onsubmit="return false"><div class="pp-form__row"><label class="pp-label" for="spec-path">Save as</label>
+        <div class="pp-field is-invalid"><input id="spec-path" type="text" class="pp-mono" value="/root/patina-player-debug-20261124-1912.zip" aria-invalid="true"></div>
+        <p class="pp-field-msg">${icon('triangle-alert')}<span>Couldn’t save the bundle there. Permission denied (os error 13) Nothing was written; choose another place and try again.</span></p></div>
+        <div class="pp-form__actions"><button type="button" class="pp-btn pp-btn--quiet">Cancel</button><button type="submit" class="pp-btn pp-btn--primary">Export</button></div></form>
+    </section>
+    <section class="pp-set-group" aria-labelledby="spec-about"><div class="pp-set-group__head"><h3 class="pp-set-group__title" id="spec-about">About</h3><button type="button" class="pp-btn pp-btn--quiet">${icon('refresh-cw')}Refresh</button></div>
+      <div class="pp-set-group__body"><dl class="pp-facts pp-facts--report">
+        <dt>Patina Player</dt><dd>0.1.0 (21d0c21)</dd><dt>WebKitGTK</dt><dd>2.50.1</dd><dt>GTK</dt><dd>3.24.51</dd>
+        <dt>Server</dt><dd>Navidrome 0.64.2<span class="pp-facts__aside"> · Home library</span></dd>
+        <dt>Extensions</dt><dd><span class="pp-tags"><span class="pp-tag">transcodeOffset</span><span class="pp-tag">songLyrics</span></span></dd>
+        <dt>Last sync</dt><dd>Stopped 24 Nov 2026, 7:12 pm<span class="pp-report-error">${icon('triangle-alert')}<span class="pp-mono">The server’s answer did not add up: album 6zbP5qoAEa1vKtzMt5WNCx reports 14 songs and returned 13.</span></span></dd>
+        <dt>Cache</dt><dd>488 MB of 1.0 GB audio · 37 MB in 412 covers</dd>
+        <dt>Audio output</dt><dd>Scarlett 2i2 USB</dd><dt>Stream</dt><dd>FLAC · 44.1 kHz · 16 bit · stereo · 987 kbit/s</dd></dl></div></section>
+    <section class="pp-set-group" aria-labelledby="spec-memory"><div class="pp-set-group__head"><h3 class="pp-set-group__title" id="spec-memory">Memory</h3></div>
+      <div class="pp-set-group__body"><table class="pp-report-table"><thead><tr><th scope="col">Process</th><th scope="col" class="is-num">In use (PSS)</th><th scope="col" class="is-num">Resident (RSS)</th></tr></thead>
+        <tbody><tr><th scope="row">patina-player <span class="pp-facts__aside">48211</span></th><td class="is-num">118 MB</td><td class="is-num">164 MB</td></tr>
+        <tr><th scope="row">WebKitWebProcess <span class="pp-facts__aside">48240</span></th><td class="is-num">248 MB</td><td class="is-num">306 MB</td></tr></tbody>
+        <tfoot><tr><th scope="row">Total</th><td class="is-num">366 MB</td><td></td></tr></tfoot></table></div></section>
+    <section class="pp-set-group" aria-labelledby="spec-log"><div class="pp-set-group__head"><h3 class="pp-set-group__title" id="spec-log">Log</h3><button type="button" class="pp-btn pp-btn--quiet">${icon('folder-plus')}Open log folder</button></div>
+      <div class="pp-set-group__body"><pre class="pp-log" tabindex="0" role="region" aria-label="Log lines">${log}</pre></div></section>
+    <section class="pp-set-group" aria-labelledby="spec-logempty"><div class="pp-set-group__head"><h3 class="pp-set-group__title" id="spec-logempty">Log, empty</h3></div>
+      <div class="pp-set-group__body"><p class="pp-help">No log lines yet. They appear here as the app works; Refresh reads them again.</p></div></section>
+  </div></div>
+  <div class="mp-spec"><p class="pp-help">Developer overlay (Ctrl+Shift+D). Inverse surface, monospace numbers, never animated.</p>
+    <aside class="pp-devlay is-specimen" aria-label="Developer overlay"><div class="pp-devlay__head"><span class="pp-devlay__title">Developer</span>
+      <button type="button" class="pp-devlay__btn">Reset</button><button type="button" class="pp-devlay__btn" aria-label="Hide developer overlay">${icon('x')}</button></div>
+      <dl class="pp-devlay__facts"><dt>Frames</dt><dd>60 fps <span class="pp-devlay__dim">· longest 18 ms</span></dd><dt>Player events</dt><dd>5 /s</dd>
+        <dt>Memory</dt><dd>366 MB PSS<br><span class="pp-devlay__dim">app 118 MB · web 248 MB</span></dd></dl>
+      <table class="pp-devlay__table"><thead><tr><th scope="col">Backend call</th><th scope="col">n</th><th scope="col">p50</th><th scope="col">p95 ms</th></tr></thead>
+        <tbody><tr><th scope="row">library_albums</th><td>214</td><td>3.1</td><td>11.8</td></tr><tr><th scope="row">library_search<span class="pp-devlay__bad"> 1 failed</span></th><td>36</td><td>4.0</td><td>9.2</td></tr>
+        <tr><th scope="row">player_state</th><td>12</td><td>0.4</td><td>0.9</td></tr></tbody></table></aside></div>`;
 }
 /* Master UI page behaviour. Stand-ins for what Rust owns in the app: the colour engine (precomputed
    schemes), the library (data.js) and search ranking. The markup and classes are the part to copy. */
@@ -1725,6 +1887,8 @@ function boot() {
   $('[data-onboarding]').innerHTML = onboardingCards();
   $('[data-general-settings]').innerHTML = settingsRows();
   $('[data-servers]').innerHTML = serverRows();
+  $('[data-server-block]').innerHTML = serverBlock();
+  $('[data-diagnostics]').innerHTML = diagnosticsPage();
   $$('[data-gallery]').forEach((el) => (el.innerHTML = gallery()));
   $$('[data-swatch-table]').forEach((el) => (el.innerHTML = S.roles.map((r) => `<div class="mp-role"><span class="mp-role__chip" style="background:var(--md-sys-color-${r})"></span><code>--md-sys-color-${r}</code></div>`).join('')));
   syncNowPlaying(); setPlaying(false); applyTheme();

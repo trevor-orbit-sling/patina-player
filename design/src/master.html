@@ -38,7 +38,7 @@
     </div></div>
 </header>
 <nav class="mp-toc" aria-label="Sections">
-  <a href="#home">Home</a><a href="#albums">Album grid</a><a href="#tracks">Track table</a><a href="#jump">Jump</a><a href="#nowplaying">Now Playing</a><a href="#transport">Transport bar</a><a href="#settings">Settings, Appearance</a><a href="#onboarding">Onboarding</a><a href="#general-settings">Settings rows</a><a href="#servers">Servers</a><a href="#components">Components</a><a href="#tokens">Tokens</a>
+  <a href="#home">Home</a><a href="#albums">Album grid</a><a href="#tracks">Track table</a><a href="#jump">Jump</a><a href="#nowplaying">Now Playing</a><a href="#transport">Transport bar</a><a href="#settings">Settings, Appearance</a><a href="#onboarding">Onboarding</a><a href="#general-settings">Settings rows</a><a href="#servers">Servers</a><a href="#server-block">Server block</a><a href="#diagnostics">Diagnostics</a><a href="#components">Components</a><a href="#tokens">Tokens</a>
 </nav>
 <main id="main">
   <section class="mp-section" id="home" data-section="home">
@@ -81,6 +81,14 @@
   <section class="mp-section" id="servers" data-section="servers">
     <div class="mp-head"><h2>Settings, Server</h2></div>
     <div class="mp-panel pp-app mp-settings" data-servers></div>
+  </section>
+  <section class="mp-section" id="server-block" data-section="server-block">
+    <div class="mp-head"><h2>Sidebar server block</h2><p>The name is the server's host unless the user names it. Click for rename, switch and settings. The footer line under Settings only appears while syncing or after a failed sync.</p></div>
+    <div class="mp-panel pp-app"><div class="mp-specs" data-server-block></div></div>
+  </section>
+  <section class="mp-section" id="diagnostics" data-section="diagnostics">
+    <div class="mp-head"><h2>Settings, About &amp; diagnostics, and the developer overlay</h2></div>
+    <div class="mp-panel pp-app mp-settings" data-diagnostics></div>
   </section>
   <section class="mp-section" id="components" data-section="components">
     <div class="mp-head"><h2>Components, every state pinned</h2></div>

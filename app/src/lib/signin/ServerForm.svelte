@@ -39,6 +39,12 @@
   /** Problems found before asking the server: a field left empty. */
   let missing = $state<Partial<Record<'url' | 'username' | 'password', string>>>({});
   const isHttp = $derived(/^\s*http:\/\//i.test(url));
+  /** What the server is called when no name is given: its host, as the backend derives it. */
+  const hostName = $derived.by(() => {
+    const typed = url.trim();
+    if (!typed) return '';
+    try { return new URL(typed.includes('://') ? typed : `https://${typed}`).host; } catch { return ''; }
+  });
 
   const WORDS: Record<ConnectionError['kind'], string> = {
     unreachable: 'Can’t reach a server at this address. Check the address and that the server is running, then test again.',
@@ -106,13 +112,6 @@
 </script>
 
 <form class="pp-form" novalidate onsubmit={(event) => { event.preventDefault(); void submit('save'); }}>
-  {#if showName}
-    <div class="pp-form__row">
-      <label class="pp-label" for="{uid}-name">Name</label>
-      <div class="pp-field"><input id="{uid}-name" type="text" bind:value={name} placeholder="Home server" autocomplete="off" spellcheck="false" /></div>
-      <p class="pp-help">Shown in the sidebar. Leave it empty to use the server’s address.</p>
-    </div>
-  {/if}
   <div class="pp-form__row">
     <label class="pp-label" for="{uid}-url">Server address</label>
     <div class={['pp-field', fieldMessage('url') && 'is-invalid']}>
@@ -149,6 +148,13 @@
     </div>
   </div>
   <p class="pp-help">The password is kept in your desktop keyring, never in a settings file.</p>
+  {#if showName}
+    <div class="pp-form__row">
+      <label class="pp-label" for="{uid}-name">Name <span class="pp-label__aside">optional</span></label>
+      <div class="pp-field"><input id="{uid}-name" type="text" bind:value={name} maxlength="80" placeholder={hostName || 'music.example.net'} autocomplete="off" spellcheck="false" aria-describedby="{uid}-name-help" /></div>
+      <p class="pp-help" id="{uid}-name-help">Shown at the top of the sidebar. Leave it empty to use {hostName || 'the server’s host name'}. You can rename it there later.</p>
+    </div>
+  {/if}
 
   {#if general}
     <div class="pp-banner pp-banner--stack" role="alert">
