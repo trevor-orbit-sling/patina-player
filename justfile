@@ -1,14 +1,27 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+# Full check. Runs one at a time machine-wide (several agents share this box).
 check:
+	flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" just _check
+
+_check:
 	cargo fmt --check
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo test --workspace
 	cargo deny check
 	cd app && pnpm check && pnpm build
 
+# Fast inner loop for one crate: just quick pp-audio
+quick CRATE:
+	cargo clippy -p {{CRATE}} --all-targets -- -D warnings
+	cargo test -p {{CRATE}}
+
+# UI-only loop: no Rust build. Open http://localhost:1420/?mock in a browser.
+ui:
+	cd app && pnpm dev
+
 bundle:
-	cd app && pnpm tauri build --bundles appimage,deb,rpm
+	flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" bash -c 'cd app && pnpm tauri build --bundles appimage,deb,rpm'
 
 navidrome-up:
 	./dev/navidrome/navidrome.sh up
@@ -30,3 +43,15 @@ release VERSION:
 # Run the app in development mode (opens a window)
 run:
     cd app && pnpm tauri dev
+
+# Separate config, cache and state; sign in to the local Navidrome at 127.0.0.1:4533.
+dev:
+    mkdir -p target/dev-profile/{config,cache,state}
+    cd app && XDG_CONFIG_HOME="$PWD/../target/dev-profile/config" XDG_CACHE_HOME="$PWD/../target/dev-profile/cache" XDG_STATE_HOME="$PWD/../target/dev-profile/state" PATINA_LOG=debug pnpm tauri dev
+
+# Normal profile, intended for the user's own interactive session.
+dev-real:
+    cd app && PATINA_LOG=debug pnpm tauri dev
+
+logs:
+    tail -F "${XDG_STATE_HOME:-$HOME/.local/state}/patina-player/logs/patina.log"

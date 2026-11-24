@@ -250,6 +250,7 @@ struct Playback {
     id: u64,
     track: TrackId,
     source: Arc<dyn Source>,
+    spec: AudioSpec,
     stream: StreamMeasurement,
     duration: Option<Duration>,
     heard: u64,
@@ -481,6 +482,10 @@ impl Player {
     pub(crate) fn emit(&mut self, event: PlayerEvent) {
         self.listeners
             .retain(|sender| sender.send(event.clone()).is_ok());
+    }
+
+    pub fn stream_spec(&self) -> Option<AudioSpec> {
+        self.timeline.front().map(|playback| playback.spec)
     }
 
     pub fn queue(&self) -> QueueSnapshot {
@@ -1195,6 +1200,7 @@ impl Player {
                 track: index,
                 id: track.playback,
                 source: Arc::clone(&track.source),
+                spec: track.spec,
                 stream: track.stream.clone(),
                 duration,
                 heard: 0,
@@ -1204,6 +1210,7 @@ impl Player {
             });
         playback.id = track.playback;
         playback.source = Arc::clone(&track.source);
+        playback.spec = track.spec;
         playback.stream = track.stream.clone();
         playback.end_frame = track.next_frame;
         self.timeline.push_back(playback);

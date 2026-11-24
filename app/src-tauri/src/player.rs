@@ -107,6 +107,8 @@ pub struct Snapshot {
     pub state: PlayerState,
     pub queue_len: usize,
     pub next_cover: Option<String>,
+    pub output: Option<String>,
+    pub stream_spec: Option<pp_audio::AudioSpec>,
     session_ids: Option<Arc<[String]>>,
 }
 
@@ -404,12 +406,14 @@ impl Engine {
         for event in self.events.try_iter() {
             match event {
                 PlayerEvent::State(state) => {
+                    tracing::info!(?state, "playback state changed");
                     self.state = state;
                     changed = true;
                 }
                 PlayerEvent::Position(_)
                 | PlayerEvent::QueueChanged(_)
-                | PlayerEvent::TrackChanged(_) => changed = true,
+                | PlayerEvent::TrackChanged(_)
+                | PlayerEvent::OutputChanged(_) => changed = true,
                 PlayerEvent::SeekFailed(_) => {
                     error = Some(Failure::new(
                         "seek",
@@ -980,6 +984,14 @@ impl Playback {
             state: self.view.clone(),
             queue_len: self.order.len(),
             next_cover,
+            stream_spec: self
+                .engine
+                .as_ref()
+                .and_then(|engine| engine.audio.stream_spec()),
+            output: self
+                .engine
+                .as_ref()
+                .map(|engine| engine.output.description().to_owned()),
             session_ids,
         };
         if *old == snapshot {
@@ -1382,7 +1394,11 @@ pub async fn player_set_output_device(
             .map_err(|_| Failure::new("output", "Choose an available audio output."))?,
         None => DeviceSelection::SystemDefault,
     };
-    control.request(Intent::Output(selection)).await
+    let result = control.request(Intent::Output(selection)).await;
+    if result.is_ok() {
+        tracing::info!("audio output changed");
+    }
+    result
 }
 
 const PLAY_LIST_LIMIT: u32 = 500;

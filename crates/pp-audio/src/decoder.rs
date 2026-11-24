@@ -104,6 +104,7 @@ impl SymphoniaDecoder {
             },
             bitrate: Arc::new(AtomicU32::new(0)),
         };
+        tracing::info!(codec = ?codec, sample_rate = spec.rate, channels = spec.channels, "audio stream format");
         let track_id = track.id;
         let time_base = track
             .time_base
