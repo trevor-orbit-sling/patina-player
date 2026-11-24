@@ -1,4 +1,16 @@
-"""Real WebKitGTK playback proof. Run through headless.sh with PP_HEADLESS_AUDIO=1."""
+"""Real WebKitGTK playback proof using the local Navidrome fixture.
+
+Prepare with python3 app/proof/tools/np_fixtures.py prepare. Build with pnpm build in
+app/ and cargo build -p patina-player --features custom-protocol at the repo root.
+
+Run through PP_HEADLESS_AUDIO=1 app/proof/tools/headless.sh followed by
+uv run --with selenium --with pillow --with numpy python app/proof/tools/ui_now_playing.py
+and the modes seek, pcm, quality, wave, download, embedded or lyrics. Set PP_NP_REF
+to target/np-fixtures/sweep-lyrics.flac (absolute path) for pcm or download. Run pcm
+and download in separate fresh profiles to keep both streams cold.
+
+After proof, run python3 app/proof/tools/np_fixtures.py restore.
+"""
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -8,11 +20,14 @@ import time
 
 from selenium.webdriver.common.action_chains import ActionChains
 
-from ui_common import app, js, scratch, shot, wait, Keys
+from np_fixtures import add_unindexed_lyrics, restore_first
+from ui_common import app, go, js, resize, scratch, shot, wait, Keys
 
 HERE = Path(__file__).resolve().parents[1]
 SINK = os.environ["PP_PROOF_SINK"]
 WAVE = ".pp-transport [role=slider]"
+os.environ.setdefault("PP_WEBDRIVER_PORT", "4544")
+os.environ.setdefault("PP_WEBDRIVER_NATIVE_PORT", "4545")
 
 
 def call(driver, command, **params):
@@ -32,6 +47,7 @@ def eventually(check, timeout=30):
 def fixture():
     reuse = os.environ.get("PP_NP_PROFILE")
     profile = Path(reuse) if reuse else scratch("pp-np-proof-")
+    assert profile.resolve().parent == Path("/tmp") and profile.name.startswith("pp-np-proof-"), profile
     (profile / "data").mkdir(exist_ok=True)
     print(f"Proof profile: {profile}", flush=True)
     os.environ["XDG_DATA_HOME"] = str(profile / "data")
@@ -63,7 +79,7 @@ def fixture():
                         in ("complete", "error") else None), 280)
                     assert status["status"] == "complete", status
                 js(driver, "location.href = '/'")
-                wait(driver, "return !!document.querySelector('.pp-shelf')", 20)
+                wait(driver, "return !!document.querySelector('.pp-transport')", 30)
                 yield driver, account
         finally:
             keyring.terminate()
@@ -177,11 +193,15 @@ def pcm_seek(driver, original):
     audible = next(i for i in range(quiet + 1, len(windows)) if windows[i] > 0.10)
     start = stamp + (audible + 2) * size
     sample = pcm[start:start + rate // 2]
-    low, high = int((far - 0.25) * rate), int((far + 0.15) * rate)
-    matches = np.correlate(reference[low:high + 1024], sample[:1024], "valid")
-    match = low + int(np.argmax(matches))
+    low, high = int((far - 0.25) * rate), int((far + 0.25) * rate)
+    correlation_length = 4096
+    search = reference[low:high + correlation_length]
+    matches = np.correlate(search, sample[:correlation_length], "valid")
+    energy = np.cumsum(np.r_[0, search.astype("f8") ** 2])
+    norms = np.sqrt(energy[correlation_length:] - energy[:-correlation_length])
+    match = low + int(np.argmax(matches / norms))
     difference = float(np.sqrt(np.mean((reference[match:match + len(sample)] - sample) ** 2)))
-    assert len(sample) == rate // 2 and difference < 0.0001, (match, difference, windows)
+    assert len(sample) == rate // 2 and difference < 0.0001, (match, difference, stamp, start, landed["positionSecs"])
     # Check every captured frame around the transition can be accounted for as
     # forward-moving old PCM, the gain envelope, silence, or replacement PCM.
     assert float(np.max(np.abs(pcm[stamp:]))) < 0.19
@@ -190,8 +210,219 @@ def pcm_seek(driver, original):
           f"(RMS difference {difference:.7f}); capture {capture}", flush=True)
 
 
+def find(driver, selector):
+    return driver.find_element("css selector", selector)
+
+
+def open_now_playing(driver):
+    find(driver, ".pp-transport__open").click()
+    wait(driver, "return !!document.querySelector('.pp-np')", 5)
+    time.sleep(0.30)
+
+
+def waveform(driver):
+    track = tracks(driver, "Continuous Sine Part 3")[0]
+    call(driver, "player_play_now", trackIds=[track["id"]], startIndex=0)
+    state = call(driver, "player_state")
+    queue_id = state["current"]["queueId"]
+    began = time.monotonic()
+    wave = eventually(lambda: call(driver, "player_waveform", queueId=queue_id))
+    elapsed = time.monotonic() - began
+    assert 1450 <= len(wave["peaks"]) <= 1500 and 0.12 < max(wave["peaks"]) < 0.14, (len(wave["peaks"]), max(wave["peaks"]))
+    wait(driver, "return document.querySelectorAll('.pp-transport .pp-wave svg rect').length > 20", 3)
+    assert elapsed < 2, elapsed
+    time.sleep(0.22)
+    shot(driver, "np-waveform-transport.png")
+    open_now_playing(driver)
+    wait(driver, "return document.querySelectorAll('.pp-np .pp-wave svg rect').length > 20", 3)
+    shot(driver, "np-waveform-expanded.png")
+    find(driver, ".pp-np [aria-label='Back to library']").click()
+    print(f"PASS {len(wave['peaks'])} waveform buckets, peak {max(wave['peaks']):.4f}, both sliders updated in {elapsed:.3f} s", flush=True)
+
+
+def lyrics(driver):
+    timed = tracks(driver, "Continuous Sine Part 2")[0]
+    plain = tracks(driver, "Continuous Sine Part 3")[0]
+    call(driver, "player_set_repeat", repeat="off")
+    call(driver, "player_restore", trackIds=[timed["id"], plain["id"]], index=0, positionSecs=0)
+    print("Lyrics fixture queue ready and paused", flush=True)
+    queue_id = call(driver, "player_state")["current"]["queueId"]
+    lyrics = call(driver, "player_lyrics", queueId=queue_id)
+    assert lyrics["source"] == "structured" and lyrics["synced"] and lyrics["offsetMs"] == 125, lyrics
+    open_now_playing(driver)
+    find(driver, ".pp-np button[aria-label='Lyrics']").click()
+    wait(driver, "return !!document.querySelector('.pp-np .pp-lyrics [aria-current=true]')", 5)
+    print("Timed lyrics rendered", flush=True)
+    js(driver, """
+        window.__lyricTransitions = [];
+        const area = document.querySelector('.pp-np .pp-lyrics');
+        let previous = area.querySelector('[aria-current=true]')?.textContent;
+        const callback = new MutationObserver(() => {
+            const current = area.querySelector('[aria-current=true]')?.textContent;
+            if (current && current !== previous) {
+                previous = current;
+                window.__TAURI_INTERNALS__.invoke('player_state')
+                    .then(s => window.__lyricTransitions.push([current.trim(), s.positionSecs]));
+            }
+        });
+        callback.observe(area, {subtree:true, childList:true, attributes:true, attributeFilter:['aria-current']});
+    """)
+    call(driver, "player_play")
+    try:
+        observed = eventually(lambda: js(driver, "return window.__lyricTransitions[0] ?? null"), timeout=6)
+    except AssertionError:
+        print("Lyrics debug", call(driver, "player_state"),
+              js(driver, "return [document.querySelector('.pp-np .pp-lyrics [aria-current=true]')?.textContent, document.querySelector('.pp-np [role=slider]').getAttribute('aria-valuetext')]"), flush=True)
+        shot(driver, "np-lyrics-debug.png")
+        raise
+    expected = int(observed[0].split()[-1]) - (125 + lyrics["adjustmentMs"]) / 1000
+    assert abs(observed[1] - expected) <= 0.100, observed
+    print(f"Timed highlight {observed[0]} at {observed[1]:.3f} s, expected {expected:.3f} s", flush=True)
+    call(driver, "player_pause")
+    line = wait(driver, "return document.querySelectorAll('.pp-np .pp-lyrics button.line')[12]", 5)
+    js(driver, "arguments[0].scrollIntoView({block:'center'})", line)
+    line.click()
+    target = (lyrics["lines"][12]["start"] - 125 - lyrics["adjustmentMs"]) / 1000
+    eventually(lambda: abs(call(driver, "player_state")["positionSecs"] - target) < 0.05)
+    find(driver, ".pp-np button[aria-label='Show lyrics half a second earlier']").send_keys(Keys.ENTER)
+    adjustment = f"{(lyrics['adjustmentMs'] + 500) / 1000:+.1f}"
+    wait(driver, "return document.querySelector('.pp-np .pp-lyrics output')?.textContent.includes(arguments[0])", 5, adjustment)
+    assert call(driver, "player_lyrics", queueId=queue_id)["adjustmentMs"] == lyrics["adjustmentMs"] + 500
+    shot(driver, "np-lyrics-synced.png")
+    region = find(driver, ".pp-np .pp-lyrics [aria-label='Lyric lines']")
+    region.send_keys(Keys.HOME)
+    time.sleep(0.5)
+    assert region.get_property("scrollTop") < 60
+    wait(driver, "return document.querySelector('.pp-np .pp-lyrics .lines').scrollTop > 100", 6)
+    find(driver, ".pp-np [aria-label='Back to library']").click()
+    find(driver, ".pp-transport button[aria-label='Lyrics']").click()
+    wait(driver, "return !!document.querySelector('#transport-lyrics:popover-open .line')", 5)
+    shot(driver, "np-lyrics-transport.png")
+    call(driver, "player_next")
+    wait(driver, "return document.querySelector('#transport-lyrics .plain')?.textContent.includes('The sine travels alone')", 5)
+    assert not driver.find_elements("css selector", "#transport-lyrics button.line")
+    plain_data = call(driver, "player_lyrics", queueId=call(driver, "player_state")["current"]["queueId"])
+    assert not plain_data["synced"] and plain_data["source"] == "legacy", plain_data
+    shot(driver, "np-lyrics-plain.png")
+    print(f"PASS structured lyrics offset 125 ms; highlighted {observed[0]} at {observed[1]:.3f} s "
+          f"(expected {expected:.3f}); line click, keyboard adjustment, scroll pause/resume, plain transport panel", flush=True)
+
+
+def embedded_lyrics(driver):
+    track = tracks(driver, "Continuous Sine Part 1")[0]
+    call(driver, "player_restore", trackIds=[track["id"]], index=0, positionSecs=0)
+    state = call(driver, "player_state")
+    assert state["status"] == "paused", state
+    queue_id = state["current"]["queueId"]
+    add_unindexed_lyrics()
+    try:
+        data = call(driver, "player_lyrics", queueId=queue_id)
+        assert data["source"] == "embedded" and not data["synced"], data
+        assert data["lines"][0]["value"] == "Read from the original FLAC tag.", data
+        find(driver, ".pp-transport button[aria-label='Lyrics']").click()
+        wait(driver, "return document.querySelector('#transport-lyrics .plain')?.textContent.includes('original FLAC tag')", 5)
+        shot(driver, "np-lyrics-embedded.png")
+        find(driver, ".pp-transport button[aria-label='Lyrics']").click()
+        print("PASS both server lyric endpoints were empty; native player read the original FLAC’s UNSYNCEDLYRICS tag", flush=True)
+    finally:
+        restore_first()
+
+
+def waveform_full_download(driver, original):
+    track = tracks(driver, "Continuous Sine Part 2")[0]
+    pages = driver.profile / "settings/cache/audio"
+    before = {p.name for p in pages.glob("*-0")}
+    call(driver, "player_set_repeat", repeat="one")
+    call(driver, "player_play_now", trackIds=[track["id"]], startIndex=0)
+    queue_id = call(driver, "player_state")["current"]["queueId"]
+    assert call(driver, "player_waveform", queueId=queue_id) is None
+    nearby = eventually(lambda: {p.name for p in pages.glob("*-0")} - before)
+    key = nearby.pop()[:-2]
+    total = (Path(original).stat().st_size + 65535) // 65536
+    assert len(list(pages.glob(key + "-*"))) < total
+    shot(driver, "np-waveform-placeholder.png")
+    began = time.monotonic()
+    eventually(lambda: len(list(pages.glob(key + "-*"))) == total, timeout=45)
+    completed = time.monotonic()
+    wave = eventually(lambda: call(driver, "player_waveform", queueId=queue_id), timeout=5)
+    wait(driver, "return !!document.querySelector('.pp-transport .pp-wave:not(.is-loading)')", 2)
+    delay = time.monotonic() - completed
+    assert delay < 2 and 0.17 < max(wave["peaks"]) < 0.20, (delay, max(wave["peaks"]))
+    time.sleep(0.22)
+    shot(driver, "np-waveform-after-download.png")
+    print(f"PASS uninterrupted playback filled {total} ranges in {completed - began:.3f} s; "
+          f"the long track’s waveform appeared {delay:.3f} s after the cache completed", flush=True)
+
+
+def quality(driver, account):
+    document = call(driver, "prefs_get")
+    if document["transcode"].pop(account["id"], None):
+        call(driver, "prefs_set", document=document)
+    first = tracks(driver, "Continuous Sine Part 2")[0]
+    second = tracks(driver, "Continuous Sine Part 3")[0]
+    call(driver, "player_set_repeat", repeat="off")
+    call(driver, "player_play_now", trackIds=[first["id"], second["id"]], startIndex=0)
+    read = lambda: call(driver, "player_state")
+    start = eventually(lambda: (s if (s := read())["positionSecs"] > 1.0 and (s["stream"] or {}).get("codec") == "flac" else None))
+    assert start["stream"]["bitDepth"] == 24 and start["stream"]["sampleRate"] == 48000, start
+    selector = ".pp-transport select[aria-label='Stream quality']"
+
+    def select(control, value):
+        wait(driver, "return !!document.querySelector(arguments[0])?.querySelector('option[value='+JSON.stringify(arguments[1])+']')", 10, control, value)
+        js(driver, """
+            const select = document.querySelector(arguments[0]);
+            select.value = arguments[1];
+            select.dispatchEvent(new Event('change', {bubbles:true}));
+        """, control, value)
+
+    select(selector, "mp3:128")
+    wait(driver, "return !!document.querySelector('dialog[open]')", 5)
+    shot(driver, "np-quality-confirm.png")
+    driver.find_element("xpath", "//dialog[@open]//button[normalize-space()='Next track']").click()
+    assert read()["stream"]["codec"] == "flac"
+    find(driver, ".pp-transport button[aria-label='Next']").click()
+    mp3 = eventually(lambda: (s if (s := read())["stream"] and s["stream"]["codec"] == "mp3" and s["stream"]["bitrateKbps"] else None))
+    assert abs(mp3["stream"]["bitrateKbps"] - 128) <= 2, mp3
+    shot(driver, "np-quality-transport.png")
+    call(driver, "player_play_now", trackIds=[first["id"], second["id"]], startIndex=0)
+    eventually(lambda: read()["positionSecs"] > 1.5)
+    open_now_playing(driver)
+    select(".pp-np select[aria-label='Stream quality']", "opus:192")
+    wait(driver, "return !!document.querySelector('dialog[open]')", 5)
+    before = read()
+    driver.find_element("xpath", "//dialog[@open]//button[normalize-space()='Apply now']").click()
+    opus = eventually(lambda: (s if (s := read())["stream"] and s["stream"]["codec"] == "opus" and s["stream"]["bitrateKbps"] else None))
+    assert opus["current"]["queueId"] == before["current"]["queueId"] and opus["seekRevision"] > before["seekRevision"], opus
+    assert before["positionSecs"] - 0.1 <= opus["positionSecs"] < before["positionSecs"] + 1.0, (before, opus)
+    assert call(driver, "prefs_get")["transcode"][account["id"]] == {"format": "opus", "maxBitRate": 192}
+    shot(driver, "np-quality-expanded.png")
+    find(driver, ".pp-np [aria-label='Back to library']").click()
+    go(driver, "/settings?section=playback")
+    settings = ".pp-settings select[aria-label^='Stream quality']"
+    assert find(driver, settings).get_attribute("value") == "opus:192"
+    js(driver, "arguments[0].scrollIntoView({block:'center'})", find(driver, settings))
+    shot(driver, "np-quality-settings.png")
+    resize(driver, 900, 600)
+    assert js(driver, "const bar = document.querySelector('.pp-transport'); return bar.scrollWidth <= bar.clientWidth")
+    shot(driver, "np-quality-narrow.png")
+    print(f"PASS original FLAC 24/48, deferred MP3 {mp3['stream']['bitrateKbps']} on the existing next row, "
+          f"confirmed Opus {opus['stream']['bitrateKbps']} at {opus['positionSecs']:.3f} s "
+          f"from {before['positionSecs']:.3f} s, per-server choice visible in Settings", flush=True)
+
+
 if __name__ == "__main__":
-    with fixture() as (driver, _):
-        gestures(driver, "baseline" in sys.argv)
-        if original := os.environ.get("PP_NP_REF"):
-            pcm_seek(driver, original)
+    with fixture() as (driver, account):
+        if "wave" in sys.argv:
+            waveform(driver)
+        if "seek" in sys.argv or "baseline" in sys.argv or len(sys.argv) == 1:
+            gestures(driver, "baseline" in sys.argv)
+        if "pcm" in sys.argv:
+            pcm_seek(driver, os.environ["PP_NP_REF"])
+        if "download" in sys.argv:
+            waveform_full_download(driver, os.environ["PP_NP_REF"])
+        if "embedded" in sys.argv:
+            embedded_lyrics(driver)
+        if "lyrics" in sys.argv:
+            lyrics(driver)
+        if "quality" in sys.argv:
+            quality(driver, account)

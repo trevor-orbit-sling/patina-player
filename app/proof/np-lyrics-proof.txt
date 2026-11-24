@@ -1,0 +1,26 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] before: nothing is mounted under /tmp/pp-headless-80S96z
+[headless] created proof sink pp_proof_80S96z (module 536870916); host default: alsa_output.pci-0000_0e_00.6.analog-stereo
+Proof profile: /tmp/pp-np-proof-xlei2ysy
+2026-11-24T12:31:53.055873Z  WARN oo7_daemon::capability: No process capabilities; relying on RLIMIT_MEMLOCK to lock memory
+2026-11-24T12:31:53.055891Z  WARN oo7_daemon::capability: Failed to lock memory pages (secrets may be swapped to disk): Cannot allocate memory (os error 12)
+2026-11-24T12:31:53.055911Z  INFO oo7_daemon: Starting oo7-daemon
+2026-11-24T12:31:53.055929Z  INFO oo7_daemon::service: Starting PAM listener
+2026-11-24T12:31:53.056095Z  INFO oo7_daemon::pam_listener: PAM listener started on /tmp/pp-headless-80S96z/oo7-pam.sock
+2026-11-24T12:31:53.076686Z  INFO oo7_daemon::service: Unlocked keyring 'login' from "/tmp/pp-np-proof-xlei2ysy/data/keyrings/v1/login.keyring"
+2026-11-24T12:31:53.076764Z  INFO oo7_daemon::service: Discovered 1 keyring(s), 0 pending migration(s)
+2026-11-24T12:31:53.076772Z  INFO oo7_daemon::service: Setting up collection 'login' (alias: default).
+2026-11-24T12:31:54.438242Z  INFO oo7_daemon::service: Client :1.11 (patina-player[3435321]) connected, session: /org/freedesktop/secrets/session/s0
+2026-11-24T12:31:54.466929Z  INFO oo7_daemon::service: Client :1.11 (patina-player[3435321]) disconnected. Session: /org/freedesktop/secrets/session/s0 marked for cleanup.
+Lyrics fixture queue ready and paused
+Timed lyrics rendered
+Timed highlight Fixture lyric line 01 at 0.896 s, expected 0.875 s
+PASS structured lyrics offset 125 ms; highlighted Fixture lyric line 01 at 0.896 s (expected 0.875); line click, keyboard adjustment, scroll pause/resume, plain transport panel
+2026-11-24T12:32:09.428662Z  INFO oo7_daemon: Received SIGTERM, shutting down
+[headless] unloaded proof sink pp_proof_80S96z (module 536870916)
+[headless] host default after proof: alsa_output.pci-0000_0e_00.6.analog-stereo
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless]   TARGET             SOURCE
+[headless]   /run/user/1000/doc portal
+[headless] after: nothing is mounted under /tmp/pp-headless-80S96z
+[headless] runtime dir left in place: /tmp/pp-headless-80S96z
