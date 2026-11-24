@@ -31,22 +31,15 @@ with app(profile=profile, mock=False) as d:
     js(d, "location.href = '/'"); wait(d, "return !!document.querySelector('.pp-shelf')", 20); time.sleep(1.0)
     counts = call(d, "library_counts")
     log.note(counts["tracks"] > 0, f"signed in to the fixture through server_save and synced: {counts}")
-    try:
-        call(d, "player_output_devices"); call(d, "player_play_now", {"trackIds": [call(d, "library_tracks", {"request": {"limit": 1}})["items"][0]["id"]], "startIndex": 0})
-        AUDIO = True; call(d, "player_clear_queue")
-    except Exception as error:
-        AUDIO = False
-        log.note(None, f"NO AUDIO OUTPUT in the headless session ({str(error).splitlines()[0][:90]}). Everything below that needs sound to actually play is reported as NOT TESTED, not as passed.")
-
     log.section("Settings > General")
     go(d, "/settings?section=general", 0.8); shot(d, "settings-general.png")
     first = call(d, "prefs_get")
-    log.note(first["restoreQueue"] is False and first["closeToBackground"] is False and first["audioCacheMb"] == 1024 and first["gainMode"] == "off" and first["transcode"] == {}, f"defaults from the backend: {first}")
+    log.note(first["restoreQueue"] is True and first["closeToBackground"] is False and first["audioCacheMb"] == 1024 and first["gainMode"] == "off" and first["transcode"] == {}, f"defaults from the backend: {first}")
     labels = js(d, "return [...document.querySelectorAll('#settings-panel .pp-set-row__label')].map((e) => e.textContent.trim())")
     log.note("Language" not in " ".join(labels), f"controls shown (no language row): {labels}")
     switch(d, "g-close-l"); switch(d, "g-restore-l")
-    log.note(on_disk()["closeToBackground"] is True and on_disk()["restoreQueue"] is True, f"two switches flipped: prefs.json now has closeToBackground {on_disk()['closeToBackground']}, restoreQueue {on_disk()['restoreQueue']}")
-    switch(d, "g-close-l")
+    log.note(on_disk()["closeToBackground"] is True and on_disk()["restoreQueue"] is False, f"two switches flipped: prefs.json now has closeToBackground {on_disk()['closeToBackground']}, restoreQueue {on_disk()['restoreQueue']}")
+    switch(d, "g-close-l"); switch(d, "g-restore-l")
     was = call(d, "desktop_preferences")["notifications"]; switch(d, "g-notify-l"); now = call(d, "desktop_preferences")["notifications"]; switch(d, "g-notify-l")
     log.note(was is True and now is False and call(d, "desktop_preferences")["notifications"] is True, f"track-change notifications: {was} -> {now} -> back on (desktop.json)")
     js(d, "const s = document.getElementById('g-limit'); s.value = '2048'; s.dispatchEvent(new Event('change', { bubbles: true }))"); time.sleep(0.6)
@@ -54,7 +47,6 @@ with app(profile=profile, mock=False) as d:
 
     covers = settings / "cache" / "covers"
     go(d, "/albums", 2.5)   # loads real covers into the cache
-    track = call(d, "library_tracks", {"request": {"limit": 3, "sort": {"key": "title", "descending": False}}})["items"]
     covers.mkdir(parents=True, exist_ok=True)
     real = len([p for p in covers.iterdir()])
     # The fixture library has no cover art, so nothing was fetched. Stand in two files named the way the cache names its own (64 hex digits).
@@ -78,31 +70,20 @@ with app(profile=profile, mock=False) as d:
     log.section("Settings > Playback")
     go(d, "/settings?section=playback", 0.8); shot(d, "settings-playback.png")
     devices = js(d, "return [...document.querySelectorAll('#p-device option')].map((o) => o.textContent)")
-    log.note(len(devices) >= 1 and devices[0], f"output devices listed by the backend: {devices}")
+    log.note(len(devices) == len(set(devices)) and devices[0] == "System default", f"output devices listed by the backend: {devices}")
     d.find_element(By.XPATH, "//*[@role='radiogroup'][@aria-label='Match loudness']//button[normalize-space()='Per album']").click(); time.sleep(0.5)
     js(d, "const s = document.getElementById('p-preamp'); s.value = '3.5'; s.dispatchEvent(new Event('change', { bubbles: true })); const f = document.getElementById('p-fallback'); f.value = '-6'; f.dispatchEvent(new Event('change', { bubbles: true }))"); time.sleep(0.6)
     g = on_disk()
-    log.note((g["gainMode"], g["gainPreampDb"], g["gainFallbackDb"], g["gainPreventClipping"]) == ("album", 3.5, -6.0, True), f"ReplayGain: mode {g['gainMode']}, preamp {g['gainPreampDb']} dB, untagged {g['gainFallbackDb']} dB, prevent clipping {g['gainPreventClipping']} (stored and sent to the player; what it sounds like cannot be checked in a headless session)")
+    log.note((g["gainMode"], g["gainPreampDb"], g["gainFallbackDb"], g["gainPreventClipping"]) == ("album", 3.5, -6.0, True), f"ReplayGain: mode {g['gainMode']}, preamp {g['gainPreampDb']} dB, untagged {g['gainFallbackDb']} dB, prevent clipping {g['gainPreventClipping']}")
     js(d, "const s = document.querySelector('[id^=t-f-]'); s.value = 'opus'; s.dispatchEvent(new Event('change', { bubbles: true }))"); time.sleep(0.5)
     js(d, "const s = document.querySelector('[id^=t-r-]'); s.value = '128'; s.dispatchEvent(new Event('change', { bubbles: true }))"); time.sleep(0.5)
     t = on_disk()["transcode"]
     log.note(t == {server["id"]: {"format": "opus", "maxBitRate": 128}}, f"transcoding for this server stored as {t}")
-    log.note(None, "NOT TESTED: that a track then really plays through the Opus stream, and that ReplayGain changes the level. Both need an audio output.")
     js(d, "const s = document.querySelector('[id^=t-f-]'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true }))"); time.sleep(0.5)
     log.note(on_disk()["transcode"] == {}, "back to “Original file”: the server's entry is removed")
-    call(d, "settings_set", {"key": "session.queue", "value": {"ids": [x["id"] for x in track], "index": 1, "positionSecs": 42}})
     log.note(not errors(d), f"no uncaught errors: {errors(d)}")
 
-log.section("Pick up where you stopped: close the app, start it again (a saved session of 3 tracks, row 2, 42 s)")
-with app(profile=profile, mock=False) as d:
-    wait(d, "return !!document.querySelector('.pp-transport')", 20); time.sleep(2.0)
-    s_, q = call(d, "player_state"), call(d, "player_queue")
-    if AUDIO:
-        log.note(len(q) == 3 and s_["index"] == 1 and s_["status"] != "playing" and 40 <= s_["positionSecs"] <= 46, f"after a restart: {len(q)} tracks, row {s_['index']}, {s_['status']} at {s_['positionSecs']:.0f} s")
-    else:
-        log.note(None, f"NOT TESTED: the restore itself. With no audio output the player cannot open, so the queue stayed empty ({len(q)} tracks) and the app carried on without an error on screen: {errors(d)}")
-    log.note(js(d, "return !!document.querySelector('.pp-transport') && !document.querySelector('[role=alert]')"), "a restore that cannot happen does not block start-up or show an error")
 keyring.terminate()
-log.note(None, "NOT COVERED HERE: “Keep playing when the window is closed” is stored (checked above) but its effect on a real window close is not driven by this script: closing the window ends the WebDriver session.")
+log.note(None, "See ui_playback.py for capture, restart and native close proof through PipeWire.")
 log.note(None, f"profile left in place: {profile}")
 sys.exit(log.done())

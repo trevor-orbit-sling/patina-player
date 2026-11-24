@@ -3,7 +3,7 @@
 # headless session (headless.sh prints the FUSE mounts before and after each one). Text logs land in
 # app/proof/ (tracked), screenshots in app/proof/ui/ (git-ignored). Nothing is deleted.
 #
-# Usage: app/proof/tools/ui_run_all.sh [flows|states|fling]...     (default: all three)
+# Usage: app/proof/tools/ui_run_all.sh [flows|states|fling|onboarding|settings|playback|omarchy]...
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../../.." && pwd)"
@@ -16,6 +16,10 @@ for group in $want; do
     flows)  for s in signin browse jump np; do run ui_flows.py "$s"; done ;;
     states) for s in keyboard states worst modes; do run ui_states.py "$s"; done ;;
     fling)  run ui_fling.py ;;
+    onboarding) run ui_onboarding.py ;;
+    settings) run ui_settings.py ;;
+    playback) PP_HEADLESS_AUDIO=1 run ui_playback.py ;;
+    omarchy) run ui_omarchy.py ;;
   esac
 done
 exit $status

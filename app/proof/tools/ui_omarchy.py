@@ -30,13 +30,29 @@ def wait_for_source(driver):
     wait(driver, "return !!document.querySelector(arguments[0])", 20, selector)
 
 
+def capture_theme(driver, name):
+    # Capture the settled scheme, keeping the page heading in view.
+    js(driver, "document.querySelector('#settings-panel').closest('.pp-main').scrollTop = 0")
+    wait(driver, """
+        getComputedStyle(document.documentElement).getPropertyValue('--md-sys-color-primary');
+        return !document.documentElement.getAnimations().some(animation => animation.playState === 'running');
+    """)
+    shot(driver, name)
+
+
 with app(profile=profile, mock=True) as driver:
     go(driver, "/settings?section=appearance")
     wait_for_source(driver)
+    # The demo library opens with a cover. Exercise the base colour source with cover colours off.
+    driver.find_element(
+        By.XPATH, "//*[@aria-label='Now playing colour source']//button[normalize-space()='Disabled']",
+    ).click()
+    wait(driver, "return document.querySelector('.pp-preview .source').textContent.includes('default colour source')")
+    js(driver, "document.querySelector('#settings-panel').closest('.pp-main').scrollTop = 0")
     chip = driver.find_element(By.CSS_SELECTOR, selector)
     assert chip.text.strip() == "Omarchy theme" and chip.get_attribute("aria-disabled") == "true"
     assert "No active Omarchy theme found." in driver.find_element(By.ID, "settings-panel").text
-    shot(driver, "polish-omarchy-unavailable.png")
+    capture_theme(driver, "polish-omarchy-unavailable.png")
     print("PASS Omarchy chip visible and disabled with an inline reason when the palette is absent", flush=True)
 
     stage("tokyo-night", current / "next")
@@ -50,7 +66,7 @@ with app(profile=profile, mock=True) as driver:
     """, 15, selector)
     assert "#7aa2f7" in driver.find_element(By.ID, "settings-panel").text.lower()
     before = tokens(driver)
-    shot(driver, "polish-omarchy-tokyo-night.png")
+    capture_theme(driver, "polish-omarchy-tokyo-night.png")
 
     stage("catppuccin-latte", current / "next")
     started = time.monotonic()
@@ -62,7 +78,7 @@ with app(profile=profile, mock=True) as driver:
     """, 15, before[1])
     assert "#1e66f5" in driver.find_element(By.ID, "settings-panel").text.lower()
     print(f"PASS same window re-themed after directory replacement in {1000 * (time.monotonic() - started):.0f} ms: {before} -> {tokens(driver)}", flush=True)
-    shot(driver, "polish-omarchy-latte.png")
+    capture_theme(driver, "polish-omarchy-latte.png")
 
     theme.rename(current / "inactive")
     wait(driver, """
