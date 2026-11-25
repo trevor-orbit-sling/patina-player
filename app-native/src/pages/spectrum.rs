@@ -31,9 +31,14 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 return Ok(());
             }
             let pending = Arc::new(AtomicBool::new(false));
+            // The proof override allows comparing both rates in the same release build.
+            let limit_30 = std::env::var("PATINA_NATIVE_SPECTRUM_HZ").ok().as_deref() == Some("30");
             let id = app.spectrum().subscribe(64, move |frame| {
                 if generation.load(Ordering::SeqCst) != version {
                     return false;
+                }
+                if limit_30 && frame.sequence % 2 != 0 {
+                    return true;
                 }
                 if pending.swap(true, Ordering::AcqRel) {
                     return true;
