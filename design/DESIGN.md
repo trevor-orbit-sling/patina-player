@@ -155,7 +155,9 @@ Sizes are in rem so the desktop text-scale setting applies.
 - **Header bar (46 px):** Back, Forward, the Jump field with its Ctrl K hint, queue toggle.
 - **Sidebar:** server switcher at the top, Home, Library, Playlists, then Settings and sync status
   at the bottom. Order never changes.
-- **Queue:** docked from 1200 px window width. Below that it slides over the browser from the right.
+- **Queue:** docked from 1200 px window width, including in native Now Playing so it leaves the
+  waveform and playback controls reachable. Below that it slides over the current view from the
+  right. Click the view outside the queue or press Escape to close the overlay.
 - **Transport:** cover and title, controls, waveform with times, tools. Below 1100 px shuffle,
   repeat, lyrics, output and the volume slider fold away. Minimum window is 900 x 600.
 - **Now Playing:** one centred composition (plan section 5): the cover and the info column as a group,

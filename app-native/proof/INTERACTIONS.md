@@ -1,0 +1,51 @@
+# Native interaction regression (N.5 and Now Playing plan §8)
+
+Run `just native-interactions` on the Fedora development machine with the seeded local Navidrome available at `127.0.0.1:4533`. If the fixture is missing, use `just navidrome-up` and `just navidrome-seed` first. The default run imports the full development library into a fresh mirror. The build is a debug build under the repository-wide cargo lock.
+
+The walkthrough runs through `app/proof/tools/headless.sh` with a private Mutter compositor, D-Bus session, keyring, PipeWire null sink and XDG profile. It signs in via the visible onboarding form, restores the three real Sine Suite tracks, and adds a playlist to the proof's SQLite mirror. The test logs and screenshots are written under the `target/native-proof/interaction-pp-headless-*` path printed at launch. The profile and audio output are independent of the operator's desktop session. The server URL is limited to the local development fixture.
+
+`mutter_input.py` sends real pointer moves, button presses, wheel input and drags. The walkthrough uses AT-SPI for control geometry and state, the private MPRIS service for playback and seek readback, and the private profile for persisted preferences. It never invokes an AT-SPI activation method. Assertions fail the command when the expected effect is missing.
+
+The default run covers:
+
+- Onboarding, the title bar's drag and window menu, maximise and restore, and the navigation history.
+- Now Playing and compact transport playback, shuffle, repeat, mute, volume and seek. It checks artwork and lyrics controls, both lyrics layouts, popover selection and dismissal, collapse, Escape and the "Next up" action.
+- The docked queue alongside an operable waveform, narrow outside dismissal, queue reordering and a track drop into the queue.
+- Jump result activation and dismissal, Home, grid and list browsing, filter controls, track table selection and context actions, album, artist, genre and playlist routes.
+- Mini player seek and playback, button and shortcut return to the main window, and collapse back to the library.
+- The server switcher, the connection editor and confirmation dialog, every Settings tab, style failure feedback and dismissible diagnostic toasts.
+- A deterministic 400-line lyric fixture with a long title. The walk clicks its waveform and quality chip in Split view, then exercises lyric cue seeking, offset controls and Immersive dismissal.
+
+For a local retest after the initial mirror sync, run `just native-interactions --replay <printed-profile-basename>`. Replay is restricted to this proof's directories under `target/native-proof` and verifies the saved server address. For development, `--phase narrow`, `--phase library` and `--phase settings` limit the walk. The default command uses a fresh profile and runs all phases.
+
+## Reproduced failures
+
+- A desktop-width Now Playing drawer was painted over the control column. At 1280×800 the exposed waveform accepted a click at 42% and moved to 2.52 s. With the queue open, a click at 82% should have sought to 4.92 s and left the position at 2.52 s. The dock now reserves its own width.
+- At 900×600, a diagonal drag ending at 76% took the position to 1.99 s, short of the 4.56 s destination. The outer Flickable took over for vertical panning. The player keeps wheel scrolling at this size and leaves button and seek drags with their controls.
+- The same panning conflict in Playback settings stopped a ReplayGain preamp drag at −3.21 dB before its 9 dB destination. Settings retains wheel and scrollbar scrolling and leaves the drag to the slider.
+- In the long-title Split fixture, the progress target occupied y=391–423 and the lyrics pane started above it. A click intended to seek to 496 s reached a lyric cue and sought to 94 s. Split now measures the controls' height before placing the spectrum and lyrics. The title has a bounded region and a tooltip with the full text.
+- The waveform expanded from a short loading bar as peak data arrived, moving nearby targets. It now reserves its height from the initial layout. Slider and scrollbar intents also preserve their bindings to app state. Playback sliders preview a scrub locally and commit a single seek on release.
+- Leaving Mini via Ctrl+N put Mini behind Now Playing in history. Collapse brought Mini back instead of the library. Mini sizing now follows the route and direct navigation out of Mini drops that history entry.
+- An outside click on an open Slint popover is consumed by dismissal. Quality and Now Playing info popovers now provide explicit close controls with focus return. Escape dismisses the top layer. After dismissal, collapse takes the listener back to the library.
+
+## Verification
+
+The complete replay on the audited build exited 0 with 19 passing interaction groups. Fresh-profile onboarding also reached Home using the same pointer driver and the local Navidrome account.
+
+```text
+PASS seek while queue is open
+PASS queue menu/clear, compact transport and mini-player resize, seek and playback
+PASS server switcher, server editor and confirmation, settings tabs, toggles, style error and toast
+PASS diagonal seek at minimum size
+PASS narrow queue outside dismissal and collapse
+PASS synced-lyric wheel, cue seek, offset and dismiss
+```
+
+The long-title fixture recorded `FIXTURE_SEEK 496.0` for the waveform click and then `FIXTURE_SEEK 104.0` for the lyric cue. Its baseline recorded `FIXTURE_SEEK 94.0` for the waveform click.
+
+- Split lyrics and playback controls [before](interaction-audit/split-overlap-before.webp) and [after](interaction-audit/split-controls-after.webp)
+- [Docked queue and waveform at 1280×800](interaction-audit/now-playing-queue.webp)
+- [Seek at 900×600](interaction-audit/narrow-seek.webp)
+- [Mini player at 400×160](interaction-audit/mini.webp)
+
+The walk uses one local account and exercises the controls available on that fixture. Alternate server capabilities, destructive confirmations and every settings permutation remain outside the automated coverage. The planned default three-line lyrics presentation remains separate work.

@@ -43,7 +43,10 @@ export component Sidebar inherits Rectangle {
                 height: parent.height; popup-height: 156px + min(4, Connection.servers.length) * Theme.row;
                 VerticalLayout {
                     padding: Theme.space-3; spacing: 4px;
-                    Label { text: Shell.server; font-weight: 650; }
+                    HorizontalLayout {
+                        Label { text: Shell.server; font-weight: 650; horizontal-stretch: 1; }
+                        Button { kind: icon; icon: Icons.x; label: "Close server switcher"; activated => { server-popup.close(); server.focus(); } }
+                    }
                     Caption { text: Shell.account; }
                     HorizontalLayout { spacing: 4px;
                         alias := Field { label: "Server name"; value: Shell.server; horizontal-stretch: 1; accepted(v) => { Connection.rename(Connection.active-id,v); } }
@@ -101,7 +104,7 @@ export component Transport inherits Rectangle {
         Caption { font-size: Theme.text-xs; text: root.clock(Playback.position); }
         Slider { y: (parent.height - self.height)/2; horizontal-stretch: 1; label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration);
             value: Playback.position; maximum: Playback.duration; step: 5; page-step: 30;
-            waveform: Playback.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0;
+            waveform: Playback.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0; commit-on-release: true;
             changed(v) => { Playback.seek(v,Playback.queue-id); }
         }
         Caption { font-size: Theme.text-xs; text: root.clock(Playback.duration); }

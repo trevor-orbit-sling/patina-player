@@ -18,6 +18,13 @@ export component ShellWindow inherits PatinaWindow {
     changed width => { Shell.window-width = self.width; }
     changed height => { Shell.window-height = self.height; }
     property <bool> expanded-player: Shell.page == "Now Playing";
+    property <bool> compact-player: Shell.page == "Mini";
+    changed compact-player => { WindowChrome.mini(self.compact-player); }
+    property <string> route: Shell.page;
+    changed route => {
+        // The focused item can be destroyed when the current page unmounts.
+        commands.focus();
+    }
     property <bool> jump-open <=> WindowChrome.jump-open;
     property <bool> spectrum-active: Shell.page == "Now Playing" && WindowChrome.shown && Playback.playing && SpectrumModel.on && !Theme.reduced-motion && !(LyricsModel.open && LyricsModel.layout == 1);
     changed spectrum-active => { SpectrumModel.active(self.spectrum-active); }
@@ -26,6 +33,7 @@ export component ShellWindow inherits PatinaWindow {
     forward-focus: commands;
     commands := FocusScope {
         width: root.width; height: root.height;
+        focus-on-tab-navigation: false;
         init => { self.focus(); }
         capture-key-pressed(e) => {
             if Shell.step < 0 && Shell.queue-open && e.text == Key.Escape { Shell.show-queue(false, false); return accept; }
@@ -91,7 +99,7 @@ export component ShellWindow inherits PatinaWindow {
                     Rectangle { horizontal-stretch: 1; }
                     if Shell.step < 0 && Shell.ready: Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.panel-right; label: "Toggle queue"; selected: Shell.queue-open; activated => { Shell.show-queue(!Shell.queue-open, self.pointer-focus); } }
                     if root.expanded-player: Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.minimize-2;
-                        label: "Open mini player"; activated => { Shell.navigate("Mini", ""); WindowChrome.mini(true); }
+                        label: "Open mini player"; activated => { Shell.navigate("Mini", ""); }
                     }
                     for b in WindowChrome.right-buttons: WindowButton { y: (parent.height - self.height)/2; action: b; activated => { WindowChrome.window-action(b); } }
                 }
@@ -103,7 +111,10 @@ export component ShellWindow inherits PatinaWindow {
                 if Shell.page != "Now Playing" && Shell.page != "Mini": Sidebar {}
                 Rectangle { horizontal-stretch: 1; clip: true;
                     @children
-                    if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.queue-open && Shell.window-width < 1200px: TouchArea { clicked => { Shell.show-queue(false, true); } }
+                    if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.queue-open && Shell.window-width < 1200px: TouchArea {
+                        clicked => { Shell.show-queue(false, true); }
+                        scroll-event(_) => { return accept; }
+                    }
                     if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.window-width < 1200px: QueueDrawer { x: parent.width - self.width; }
                 }
                 if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.window-width >= 1200px: QueueDrawer {}

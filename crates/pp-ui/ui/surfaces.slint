@@ -179,8 +179,9 @@ export component Scrollbar inherits Rectangle {
     in-out property <float> position;
     in property <PreviewState> preview;
     callback scrolled(float);
+    scrolled(next) => { root.position = next; }
     private property <bool> enabled: visible-fraction < 1 && preview != PreviewState.disabled;
-    public function move-to(f: float) { if enabled { position = clamp(f,0,1); scrolled(position); } }
+    public function move-to(f: float) { if enabled { scrolled(clamp(f,0,1)); } }
     width: 14px;
     accessible-role: slider; accessible-label: "Scroll position"; accessible-value: position;
     accessible-value-minimum: 0; accessible-value-maximum: 1; accessible-value-step: 0.1;
