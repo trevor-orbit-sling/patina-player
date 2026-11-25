@@ -19,7 +19,7 @@ export component GeneralPanel inherits VerticalLayout {
     init => { General.load(); }
     spacing: Theme.space-3;
     property <bool> confirm;
-    if !General.loaded: Skeleton { height: 96px; accessible-label: "Loading settings"; }
+    if !General.loaded: Skeleton { height: 96px; accessible-role: text; accessible-label: "Loading settings"; }
     if General.loaded: SettingsGroup {
         title: "Start-up";
         SettingsToggle { title: "Pick up where you stopped"; help: "Restore the last queue, paused at the same place in the same track."; checked: General.restore; change(v) => { General.toggle("restore",v); } }

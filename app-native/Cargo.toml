@@ -10,6 +10,8 @@ build = "build.rs"
 
 [dependencies]
 pp-ui = { version = "0.1.0", path = "../crates/pp-ui", features = ["shell"] }
+pp-audio = { version = "0.1.0", path = "../crates/pp-audio" }
+pp-styles = { version = "0.1.0", path = "../crates/pp-styles" }
 pp-app = { version = "0.1.0", path = "../crates/pp-app" }
 pp-theme = { version = "0.1.0", path = "../crates/pp-theme" }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros"] }

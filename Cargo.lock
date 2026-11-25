@@ -5454,6 +5454,8 @@ name = "patina-player-native"
 version = "0.1.0"
 dependencies = [
  "pp-app",
+ "pp-audio",
+ "pp-styles",
  "pp-theme",
  "pp-ui",
  "serde_json",

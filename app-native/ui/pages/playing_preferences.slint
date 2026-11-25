@@ -12,7 +12,7 @@ export global PlayingPreferences {
 export component PlayingPreferencesPanel inherits VerticalLayout {
     init => { PlayingPreferences.load(); }
     spacing: Theme.space-3;
-    if !PlayingPreferences.loaded: Skeleton { height: 96px; accessible-label: "Loading playback display settings"; }
+    if !PlayingPreferences.loaded: Skeleton { height: 96px; accessible-role: text; accessible-label: "Loading playback display settings"; }
     if PlayingPreferences.loaded: SettingsGroup {
         title: "Spectrum";
         SettingsToggle { title: "Show spectrum"; help: "Show the frequency bands of the playing audio."; checked: PlayingPreferences.spectrum; change(v) => { PlayingPreferences.change("spectrum", v ? 1 : 0); } }
