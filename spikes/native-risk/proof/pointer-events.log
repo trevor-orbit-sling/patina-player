@@ -1,0 +1,49 @@
+[00:47:13.704831] xdg_toplevel#26.configure(0, 0, array[0])
+[00:47:13.957345] xdg_toplevel#26.configure(900, 600, array[4])
+PROOF_MARK drag
+[00:47:21.051262]  -> xdg_toplevel#26.move(wl_seat#9, 2)
+PROOF_MARK double-click
+[00:47:25.473311]  -> xdg_toplevel#26.move(wl_seat#9, 7)
+[00:47:25.634511]  -> xdg_toplevel#26.move(wl_seat#9, 10)
+PROOF_MARK north
+[00:47:30.160150]  -> xdg_toplevel#26.resize(wl_seat#9, 15, 1)
+[00:47:30.160372] xdg_toplevel#26.configure(900, 600, array[8])
+[00:47:30.241391] xdg_toplevel#26.configure(900, 630, array[8])
+[00:47:30.301991] xdg_toplevel#26.configure(900, 630, array[4])
+PROOF_MARK south
+[00:47:34.602087]  -> xdg_toplevel#26.resize(wl_seat#9, 20, 2)
+[00:47:34.605894] xdg_toplevel#26.configure(900, 630, array[8])
+[00:47:34.683464] xdg_toplevel#26.configure(900, 660, array[8])
+[00:47:34.753294] xdg_toplevel#26.configure(900, 660, array[4])
+PROOF_MARK west
+[00:47:39.027389]  -> xdg_toplevel#26.resize(wl_seat#9, 25, 4)
+[00:47:39.028925] xdg_toplevel#26.configure(900, 660, array[8])
+[00:47:39.111120] xdg_toplevel#26.configure(930, 660, array[8])
+[00:47:39.170990] xdg_toplevel#26.configure(930, 660, array[4])
+PROOF_MARK east
+[00:47:43.463184]  -> xdg_toplevel#26.resize(wl_seat#9, 30, 8)
+[00:47:43.466605] xdg_toplevel#26.configure(930, 660, array[8])
+[00:47:43.547255] xdg_toplevel#26.configure(960, 660, array[8])
+[00:47:43.613539] xdg_toplevel#26.configure(960, 660, array[4])
+PROOF_MARK northwest
+[00:47:47.879016]  -> xdg_toplevel#26.resize(wl_seat#9, 35, 5)
+[00:47:47.879264] xdg_toplevel#26.configure(960, 660, array[8])
+[00:47:47.959998] xdg_toplevel#26.configure(985, 685, array[8])
+[00:47:48.021066] xdg_toplevel#26.configure(985, 685, array[4])
+PROOF_MARK northeast
+[00:47:51.411195]  -> xdg_toplevel#26.resize(wl_seat#9, 40, 9)
+[00:47:51.415270] xdg_toplevel#26.configure(985, 685, array[8])
+[00:47:51.494706] xdg_toplevel#26.configure(1010, 710, array[8])
+[00:47:51.560550] xdg_toplevel#26.configure(1010, 710, array[4])
+PROOF_MARK southwest
+[00:47:54.975753]  -> xdg_toplevel#26.resize(wl_seat#9, 45, 6)
+[00:47:54.978173] xdg_toplevel#26.configure(1010, 710, array[8])
+[00:47:55.056662] xdg_toplevel#26.configure(1035, 735, array[8])
+[00:47:55.123672] xdg_toplevel#26.configure(1035, 735, array[4])
+PROOF_MARK southeast
+[00:47:58.503395]  -> xdg_toplevel#26.resize(wl_seat#9, 50, 10)
+[00:47:58.506377] xdg_toplevel#26.configure(1035, 735, array[8])
+[00:47:58.585818] xdg_toplevel#26.configure(1060, 760, array[8])
+[00:47:58.652378] xdg_toplevel#26.configure(1060, 760, array[4])
+PROOF_MARK menu
+[00:48:02.018312]  -> xdg_toplevel#26.show_window_menu(wl_seat#9, 55, 530, 24)

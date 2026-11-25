@@ -11,13 +11,78 @@ fn buttons(side: &str) -> ModelRc<SharedString> {
             .collect::<Vec<_>>(),
     ))
 }
+fn portal_layout() -> Option<String> {
+    let output = std::process::Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--timeout",
+            "2",
+            "--dest",
+            "org.freedesktop.portal.Desktop",
+            "--object-path",
+            "/org/freedesktop/portal/desktop",
+            "--method",
+            "org.freedesktop.portal.Settings.Read",
+            "org.gnome.desktop.wm.preferences",
+            "button-layout",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    let value = text.split(char::from(39)).nth(1)?;
+    if !value.contains(':') {
+        return None;
+    }
+    Some(value.to_owned())
+}
+fn gsettings_layout() -> Option<String> {
+    let output = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.wm.preferences", "button-layout"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    let value = text.trim().trim_matches(char::from(39));
+    if !value.contains(':') {
+        return None;
+    }
+    Some(value.to_owned())
+}
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .select()?;
     let ui = RiskWindow::new()?;
+    let mode = std::env::var("PP_SPECTRUM_MODE").unwrap_or_else(|_| "rect".into());
+    ui.set_spectrum_mode(mode.into());
+    let weak = ui.as_weak();
+    ui.on_phase_changed(move |phase| {
+        if let Some(ui) = weak.upgrade() {
+            let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(640, 160);
+            for band in 0..64 {
+                let angle = std::f32::consts::TAU * phase + (band as f32 * 13.0).to_radians();
+                let height = (15.0 + 120.0 * angle.sin().abs()) as usize;
+                for y in (160 - height)..160 {
+                    for x in band * 10..band * 10 + 7 {
+                        buffer.make_mut_slice()[y * 640 + x] =
+                            slint::Rgba8Pixel::new(164, 209, 189, 255);
+                    }
+                }
+            }
+            ui.set_spectrum_image(slint::Image::from_rgba8(buffer));
+        }
+    });
     let layout = std::env::var("PP_WINDOW_BUTTON_LAYOUT")
-        .unwrap_or_else(|_| ":minimize,maximize,close".into());
+        .ok()
+        .or_else(portal_layout)
+        .or_else(gsettings_layout)
+        .unwrap_or_else(|| ":minimize,maximize,close".into());
     let (left, right) = layout
         .split_once(':')
         .unwrap_or(("", "minimize,maximize,close"));
@@ -40,15 +105,22 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let weak = ui.as_weak();
-    ui.on_drag(move || {
+    let last_press = std::cell::Cell::new(None::<(std::time::Instant, f32, f32)>);
+    ui.on_drag(move |x, y| {
         if let Some(ui) = weak.upgrade() {
-            let _ = ui.window().with_winit_window(|w| w.drag_window());
-        }
-    });
-    let weak = ui.as_weak();
-    ui.on_title_click(move || {
-        if let Some(ui) = weak.upgrade() {
-            ui.window().set_maximized(!ui.window().is_maximized());
+            let now = std::time::Instant::now();
+            let double = last_press.get().is_some_and(|(previous, px, py)| {
+                now.duration_since(previous) < std::time::Duration::from_millis(400)
+                    && (x - px).abs() < 5.0
+                    && (y - py).abs() < 5.0
+            });
+            if double {
+                last_press.set(None);
+                ui.window().set_maximized(!ui.window().is_maximized());
+            } else {
+                last_press.set(Some((now, x, y)));
+                let _ = ui.window().with_winit_window(|w| w.drag_window());
+            }
         }
     });
     let weak = ui.as_weak();

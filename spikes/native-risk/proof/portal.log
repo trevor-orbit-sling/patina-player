@@ -1,0 +1,10 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] before: nothing is mounted under /tmp/pp-headless-WM415Z
+()
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+portal ready
+portal layout close:minimize,maximize -> ['close', 'minimize', 'maximize', 'Accessibility test']
+tiling -> ['Accessibility test']
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] after: nothing is mounted under /tmp/pp-headless-WM415Z
+[headless] runtime dir left in place: /tmp/pp-headless-WM415Z

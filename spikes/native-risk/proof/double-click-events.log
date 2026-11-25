@@ -1,0 +1,12 @@
+[00:48:40.505881] xdg_toplevel#26.configure(0, 0, array[0])
+[00:48:40.641430] xdg_toplevel#26.configure(900, 600, array[4])
+PROOF_MARK drag
+[00:48:47.957789]  -> xdg_toplevel#26.move(wl_seat#9, 2)
+PROOF_MARK double-click
+[00:48:52.450005]  -> xdg_toplevel#26.move(wl_seat#9, 7)
+[00:48:52.614314]  -> xdg_toplevel#26.set_maximized()
+[00:48:52.617262] xdg_toplevel#26.configure(1920, 1200, array[24])
+PROOF_MARK double-click-restore
+[00:48:53.477417]  -> xdg_toplevel#26.move(wl_seat#9, 12)
+[00:48:53.645264]  -> xdg_toplevel#26.unset_maximized()
+[00:48:53.659246] xdg_toplevel#26.configure(900, 600, array[4])

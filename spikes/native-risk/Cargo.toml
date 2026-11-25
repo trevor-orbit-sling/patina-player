@@ -6,6 +6,9 @@ license = "GPL-3.0-only"
 
 [workspace]
 
+[features]
+skia = ["slint/renderer-skia-vulkan"]
+
 [dependencies]
 slint = { version = "=1.17.1", default-features = false, features = ["std", "backend-winit-wayland", "renderer-femtovg", "accessibility", "compat-1-2", "unstable-winit-030"] }
 

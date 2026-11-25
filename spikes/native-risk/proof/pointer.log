@@ -1,0 +1,25 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] before: nothing is mounted under /tmp/pp-headless-Moob9k
+()
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+drag
+target north 900 600 (450.0, 2.0)
+north
+target south 900 630 (450.0, 627.0)
+south
+target west 900 660 (2.0, 330.0)
+west
+target east 930 660 (927.0, 330.0)
+east
+target northwest 960 660 (2.0, 2.0)
+northwest
+target northeast 985 685 (982.0, 2.0)
+northeast
+target southwest 1010 710 (2.0, 707.0)
+southwest
+target southeast 1035 735 (1032.0, 732.0)
+southeast
+menu
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] after: nothing is mounted under /tmp/pp-headless-Moob9k
+[headless] runtime dir left in place: /tmp/pp-headless-Moob9k
