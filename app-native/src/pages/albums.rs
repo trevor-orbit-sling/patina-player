@@ -17,6 +17,8 @@ use std::{
 
 #[path = "browse_support/actions.rs"]
 pub mod actions;
+#[path = "browse_support/album_artists.rs"]
+mod album_artists;
 #[path = "browse_support/artists.rs"]
 mod artists;
 #[path = "browse_support/people.rs"]
@@ -98,6 +100,7 @@ const ALBUMS: Collection = Collection {
 fn collection(route: &str) -> Collection {
     match route {
         "Artists" => artists::COLLECTION,
+        "Album artists" => album_artists::COLLECTION,
         _ => ALBUMS,
     }
 }
@@ -105,6 +108,7 @@ fn collection(route: &str) -> Collection {
 async fn read(app: &App, route: &str, request: Browse) -> Result<Page<Entry>, Failure> {
     match route {
         "Artists" => artists::read(app, request).await,
+        "Album artists" => album_artists::read(app, request).await,
         _ => Ok(project(app.library().albums(Some(request)).await?)),
     }
 }
