@@ -49,6 +49,8 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             let state = app.player().state();
             let item = state.current.filter(|item| item.queue_id == id);
             let waveform = app.prefs().get().progress_now_playing == ProgressStyle::Waveform;
+            let spectrum = app.settings().get("ui".into())
+                .and_then(|v| v.get("spectrum")?.get("on")?.as_bool());
             let album = item
                 .as_ref()
                 .map_or_else(String::new, |item| item.track.album.clone());
@@ -78,6 +80,9 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                     page.set_artist_id(artist_id.into());
                     page.set_artists(Default::default());
                     page.set_waveform(waveform);
+                    let visualizer = ui.global::<pp_ui::SpectrumModel>();
+                    visualizer.set_explicit_choice(spectrum.is_some());
+                    visualizer.set_on(spectrum.unwrap_or(!ui.global::<pp_ui::Theme>().get_reduced_motion()));
                     page.set_cover(Default::default());
                     page.set_blur(Default::default());
                 }
