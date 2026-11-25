@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patina Player · Native polish review</title>
+<style>
+:root{color-scheme:dark;--paper:#131917;--ink:#e3ebe6;--muted:#b0beb6;--surface:#202824;--field:#303a34;--accent:#8ed8b8;font:15px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink)}main{max-width:1920px;margin:auto;padding:clamp(16px,3vw,48px)}h1{margin:0;font-size:clamp(26px,3.6vw,46px);line-height:1.14;letter-spacing:-.04em}h2{margin:0;font-size:22px;letter-spacing:-.02em}p{max-width:88ch;color:var(--muted);margin:.5em 0 1em}button,select{font:inherit;color:var(--ink);background:var(--field);border:0;border-radius:6px;min-height:36px;padding:5px 11px}button{cursor:pointer}a{color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:12px 16px;margin:22px 0}label{display:grid;gap:4px;color:var(--muted);font-size:13px}select{max-width:100%;font-size:15px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}figure{min-width:0;margin:0;background:var(--surface);border-radius:10px;overflow:hidden}figure a{display:grid;min-height:120px;align-items:center;height:100%;text-decoration:none}figure img{width:100%;height:auto;display:block;margin:auto}figure img.small{max-width:400px}.pic{height:auto;aspect-ratio:1.6;display:grid;align-content:center;background:var(--paper)}figcaption{padding:9px 13px;font-weight:600}figcaption small{display:block;color:var(--muted);font-weight:400}details{margin:22px 0}summary{cursor:pointer;font-weight:600}section{margin-top:24px}#extras{display:flex;flex-wrap:wrap;gap:8px 20px}#extras a{white-space:nowrap}code{overflow-wrap:anywhere} @media(max-width:850px){.grid{grid-template-columns:1fr}.pic{aspect-ratio:auto}.toolbar{gap:8px}main{padding:16px}figure a{min-height:0}}
+</style>
+<main><h1>Patina Player</h1><p>Native polish review · Slint on Linux</p>
+<div class="toolbar"><label>Screen<select id="screen"></select></label><label>Appearance<select id="mode"><option>dark</option><option>light</option><option>black</option></select></label><label>Desktop<select id="size"><option>1744x921</option><option>1280x800</option></select></label><button id="prev" aria-label="Previous screen">←</button><button id="next" aria-label="Next screen">→</button></div>
+<h2 id="heading"></h2><p id="note"></p><div class="grid" id="grid"></div><p id="more"></p>
+<section><h2>Playback and lyrics fixtures</h2><p>Open the native render at its original size. The composition tests use square and 2∶1 artwork. Lyric fixtures include a 400-line song with Japanese, emoji and a long current cue.</p>
+<div class="toolbar"><label>Fixture desktop<select id="fixtureSize"><option>1744x921</option><option>1280x800</option><option>1000x700</option><option>1440x900</option><option>2560x1080</option></select></label></div><div id="extras"></div></section>
+<p>The same synthetic MP3 measured 13 kb/s in the original player and 16 kb/s after the fix. FFprobe reads 16 kb/s from the downloaded file. <a href="fixtures/mp3-before.webp">Before playback capture</a> · <a href="fixtures/mp3-after.webp">After playback capture</a></p>
+<p><a href="fixtures/window-buttons-right.webp">Right-side window controls</a> · <a href="fixtures/window-buttons-split.webp">Controls on both sides</a> · <a href="fixtures/window-buttons-close.webp">Close only</a></p>
+<details><summary>Reference sources and capture conditions</summary>
+<p>Native images come from private Mutter sessions running the debug executable. Each screenshot pairs the same desktop size, theme and development library. The development Navidrome mirror contains synthetic music without embedded covers. The proof profile uses bundled demo jackets for records missing server artwork. Production artwork still comes from the active account.</p>
+<p>The design references are fresh Chromium renders of <a href="../../../design/master.html">the approved master</a>. References marked “Svelte” render the Tauri frontend in mock mode with the matching palette. “Related” identifies the closest component or settings reference where the master does not depict the native screen. Open any image for its full resolution.</p>
+<p>The integrated Now Playing baseline omitted ten browse panes. <a href="fixtures/integration-albums.webp">Open the original blank Albums capture.</a> For browse comparisons, the baseline binary restores their existing route entries to show the previous UI. Other panels use the unmodified integration baseline. The native mini image retains the window size Mutter actually reported. The desktop selector names its originating main window.</p>
+</details>
+<details><summary>Proof commands and measured results</summary>
+<p>The native capture driver uses the existing isolated Mutter, AT-SPI and PipeWire harness. From the repository root, the following command exercises library, settings, overlays and player views against the local seeded Navidrome. Change the desktop in both arguments for the other size. For the four onboarding screens use <code>--group onboarding --mode light</code> with a fresh proof profile per mode.</p>
+<pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code>PP_HEADLESS_SIZE=1280x800 app/proof/tools/headless.sh /usr/bin/python3   app-native/proof/polish/capture.py after target/debug/patina-player-native   --size 1280x800 --profile polish-review-1280 --group browse overlays settings player</code></pre>
+<p>Build the lyric and geometry fixture with <code>cargo build -p patina-player-native --example np_fixture</code> and run <code>PP_HEADLESS_SIZE=1744x921 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/polish/fixture.py</code>. Measured left and right margins were 180 / 180 px at 1000 × 700, 27 / 28 at 1280 × 800, 44 / 45 at 1440 × 900, 126 / 127 at 1744 × 921 and 443 / 443 at 2560 × 1080. All three modes and both cover shapes met the ±8 px tolerance.</p>
+<p>Run <code>just ui</code> for the Svelte references. The private browser command is <code>app/proof/tools/headless.sh app-native/proof/polish/browser.sh app-native/proof/polish/check-gallery.py</code>. Use <code>master.py</code> or <code>svelte.py</code> in its place to render the references. The gallery audit decoded all 720 native and reference comparison panels and checked both desktop sizes and the 400 × 160 mini player.</p>
+<p>Craft rules applied include S1.5 for type, S1.8 for artwork, S2.1 and S2.2 for hierarchy and spacing, S3.2 and S3.26 for controls and popovers, S4.5.1 for input-specific motion, S5.2 for long content and S6.2, S6.4 and S6.5 for state, keyboard and desktop proof.</p>
+</details></main>
+<script>
+const sections = {
+'Shell and library':[
+['shell','Window and sidebar','home','home','All three configured window buttons are visible. Circular faces sit inside 32 px targets. Library counts are grouped for scanning.'],
+['transport','Transport','transport','web-transport','The current track resolves its album jacket. Playback controls, time labels and tooltips use the shared scale.'],
+['home','Home','home','home','The page heading and collection headings now have distinct type sizes. Keyboard focus and metadata tooltips follow the shared tile.'],
+['albums','Albums','albums','albums','Titles have the same 20 px hierarchy as Home. Long album and artist labels can be read from the tile tooltip.'],
+['artists','Artists','artists','web-artists','Artist names and counts share the catalogue heading and tile rhythm.'],
+['album-artists','Album artists','album-artists','web-album-artists','The catalogue uses the same gutters and text hierarchy as Artists. Long names remain available on hover.'],
+['genres','Genres','genres','web-genres','Genre rows retain their compact density and share library row focus and text treatments.'],
+['tracks','Tracks','tracks','tracks','The 20 px heading separates the filter row from the 32 px table rows. Artwork and numeric columns align across the viewport.'],
+['playlists','Playlists','playlists','web-playlists','The collection heading, counts and tile labels follow the same library scale.'],
+['album','Album','album','web-album','Artist, genre and release facts sit together under the title. The trailing truncated artist is gone. Playback actions align below the metadata.'],
+['artist','Artist','artist','web-artist','The header groups identity, artwork and actions. Album tiles and tracks reuse the library tooltip and focus treatments.'],
+['genre','Genre','genre','web-genre','The genre title sits above the filtered library grid. The Svelte reference opens the corresponding filtered Albums view.'],
+['playlist','Playlist','playlist','web-playlist','The title, playlist facts and play actions align above the dense track list.'],
+['queue','Queue','queue','web-queue','Current and upcoming tracks resolve jackets. Visible rows request only their own thumbnail and retain the title and duration columns.']],
+'Search and overlays':[
+['jump','Jump','jump','jump','The query field and icon share a 52 px header above the result groups.'],
+['server-popover','Server switcher','server-popover','web-server-popover','The switcher uses the sidebar account anchor and the shared popover surface.'],
+['no-results','Empty filter','no-results','web-no-results','The empty state names the missing result and keeps Clear filters in reach.'],
+['context-menu','Album actions','context-menu','web-context-menu','The album menu uses the floating surface. The proof opens it with Shift+F10 from the focused tile.'],
+['confirm','Clear cache confirmation','confirm','web-confirm','The prompt groups the consequence with the keep and clear actions. The capture dismisses it with Keep.'],
+['toast','Diagnostics toast','toast','components','The toast sizes to its message and dismissal action. Longer text can wrap.'],
+['overlay','Developer overlay','overlay','diagnostics','A 320 px diagnostics panel uses inverse surface and text roles in all three modes.']],
+'Setup and settings':[
+['welcome','Welcome','welcome','web-welcome','Numbered steps, a 20 px heading and the setup summary establish the four-step sequence.'],
+['connect','Connect','connect','web-connect','The completed step is marked and the active step stays visible above the labelled connection fields.'],
+['sync','Sync','sync','web-sync','The progress step and continuation action share the setup card while the private library syncs.'],
+['personalise','Personalise','personalise','web-personalise','The compact palette choices and completion action stay in the final setup step.'],
+['settings-general','General','settings-general','web-settings-general','A bounded settings column keeps row labels and actions close at both desktop sizes.'],
+['settings-server','Server','settings-server','web-settings-server','Connection details and permissions use the same bounded settings column.'],
+['settings-playback','Playback','settings-playback','web-settings-playback','Device, quality and playback settings have a consistent reading width.'],
+['settings-appearance','Appearance','settings-appearance','settings','Palette, playback colour and typography have separate groups. A live artwork and swatch preview fits beside the controls on wider panes.'],
+['settings-now-playing','Now Playing settings','settings-now-playing','settings','Progress and spectrum choices use the same settings width and switch targets.'],
+['settings-shortcuts','Shortcuts','settings-shortcuts','general-settings','Shortcut labels and keycaps stay within the settings reading column.'],
+['settings-styles','Styles','settings-styles','settings','Style import and selection keep a single aligned settings column.'],
+['settings-about','About','settings-about','web-settings-about','Version, diagnostics and support actions fit the bounded settings layout.']],
+'Player':[
+['now-playing','Now Playing','now-playing','web-now-playing','The cover and controls form one centered group with a 48 px gap. The title, metadata and quality start at its top. Next up anchors to the bottom of the information column.'],
+['quality','Stream quality','quality','web-quality','The compact quality face opens a 360 px panel. The chip uses measured stream facts, including the corrected bitrate for short gapless MP3s.'],
+['info-album','Album information','info-album','web-info-album','The album name aligns with the title and opens its information panel directly from the metadata.'],
+['info-artist','Artist information','info-artist','web-info-artist','Artist credits align with the album name and the title. Focus returns to the opener when dismissed.'],
+['lyrics-split','Split lyrics','lyrics-split','web-lyrics-split','The compact playback group sits above the lyric reader. The development track has no lyrics. Populated and failure states are in the fixtures below.'],
+['lyrics-immersive','Immersive lyrics','lyrics-immersive','web-lyrics-immersive','The lyrics take the full reading area, with artwork and controls collected in the bottom strip.'],
+['mini','Mini player','mini','web-mini','The gallery retains the actual native window dimensions when switching from either desktop size.']]
+};
+const $=id=>document.getElementById(id);
+const screens=Object.values(sections).flat();
+for(const [g,rows] of Object.entries(sections)){const opt=document.createElement('optgroup');opt.label=g;for(const [id,title] of rows)opt.append(new Option(title,id));$('screen').append(opt)}
+const params=new URLSearchParams(location.hash.slice(1));for(const id of ['screen','mode','size','fixtureSize'])if([...$(id).options].some(o=>o.value===params.get(id)))$(id).value=params.get(id);
+if(!params.has('screen'))$('screen').value='now-playing';
+const masters={'transport':'transport','queue':'home','album':'albums','artist':'albums','genres':'albums','genre':'albums','playlist':'tracks','artists':'albums','album-artists':'albums','playlists':'albums','now-playing':'nowplaying','quality':'nowplaying','info-album':'nowplaying','info-artist':'nowplaying','lyrics-split':'nowplaying','lyrics-immersive':'nowplaying','mini':'transport','sync':'onboarding','connect':'onboarding','welcome':'onboarding','personalise':'onboarding','server-popover':'server-block','settings-general':'general-settings','settings-server':'servers','settings-playback':'general-settings','settings-about':'diagnostics','context-menu':'components','confirm':'components','no-results':'components'};
+const related=['toast','settings-shortcuts','settings-now-playing','settings-styles'];
+function plate(name,path,sub,small){const f=document.createElement('figure'),a=document.createElement('a'),im=new Image(),d=document.createElement('div'),cap=document.createElement('figcaption'),meta=document.createElement('small');d.className='pic';a.href=path;a.target='_blank';a.rel='noopener';im.src=path;im.alt=name+' · '+$('heading').textContent;if(small)im.className='small';cap.append(name);meta.textContent=sub;im.onload=()=>{meta.textContent=sub+" · "+im.naturalWidth+" × "+im.naturalHeight};cap.append(meta);a.append(im);d.append(a);f.append(cap,d);return f}
+function draw(){const [id,title,asset,ref,description]=screens.find(i=>i[0]===$('screen').value);const m=$('mode').value,sz=$('size').value,suffix='-'+m+'-'+sz+'.webp';$('heading').textContent=title;$('note').textContent=description;$('grid').replaceChildren(plate('Before','before/'+asset+suffix,'Native Slint',id==='mini'),plate('After','after/'+asset+suffix,'Native Slint',id==='mini'),plate('Reference','reference/'+ref+suffix,(related.includes(id)?'Related · ':'')+(ref.startsWith('web-')?'Svelte frontend':'Approved design master'),id==='mini'));
+const more=$('more');more.replaceChildren();if(masters[id]){const a=document.createElement('a');a.href='reference/'+masters[id]+suffix;a.target='_blank';a.textContent='Open the related approved master';more.append(a)}if(id==='albums'){const a=document.createElement('a');a.href='reference/web-library'+suffix;a.target='_blank';a.textContent='Open the Svelte Albums view';more.append(a)}
+const fsz=$('fixtureSize').value;const cases=[['square','Square cover'],['landscape','Landscape cover']];if(['1280x800','1744x921'].includes(fsz))cases.push(['synced-split','Synced · split'],['synced-immersive','Synced · immersive'],['plain','Plain text'],['loading','Loading lyrics'],['error','Lyrics request failed']);$('extras').replaceChildren(...cases.map(([k,n])=>{const a=document.createElement('a');a.textContent=n;a.href='fixtures/'+k+'-'+m+'-'+fsz+'.webp';a.target='_blank';a.rel='noopener';return a}));history.replaceState(null,'','#'+new URLSearchParams({screen:id,mode:m,size:sz,fixtureSize:fsz}))}
+for(const id of ['screen','mode','size','fixtureSize'])$(id).onchange=draw;
+for(const [id,d] of [['prev',-1],['next',1]])$(id).onclick=()=>{const s=$('screen');s.selectedIndex=(s.selectedIndex+d+s.length)%s.length;draw()};
+draw();
+</script></html>
