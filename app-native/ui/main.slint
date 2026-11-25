@@ -5,7 +5,7 @@ import { WindowButton, Sidebar, Transport } from "chrome.slint";
 
 import { SpectrumModel } from "pages/spectrum.slint";
 import { LyricsModel } from "pages/lyrics.slint";
-import { QueuePanel } from "pages/queue.slint";
+import { QueueDrawer } from "pages/queue.slint";
 import { Jump } from "pages/jump.slint";
 import { Onboarding } from "pages/onboarding.slint";
 
@@ -28,11 +28,12 @@ export component ShellWindow inherits PatinaWindow {
         width: root.width; height: root.height;
         init => { self.focus(); }
         capture-key-pressed(e) => {
+            if Shell.step < 0 && Shell.queue-open && e.text == Key.Escape { Shell.show-queue(false, false); return accept; }
             if Shell.step < 0 && Shell.page == "Now Playing" && e.text == Key.Escape { Shell.history(-1); return accept; }
             if Shell.step < 0 && Shell.ready && e.modifiers.control && e.text.to-lowercase() == "n" { Shell.navigate("Now Playing", ""); return accept; }
             if Shell.step < 0 && Shell.ready && e.modifiers.control && e.text.to-lowercase() == "k" { root.jump-open = true; return accept; }
             if Shell.step < 0 && Shell.ready && e.modifiers.control && e.text.to-lowercase() == "q" {
-                Shell.queue-open = !Shell.queue-open; return accept;
+                Shell.show-queue(!Shell.queue-open, false); return accept;
             }
             if Shell.step < 0 && e.modifiers.alt && (e.text == Key.LeftArrow || e.text == Key.RightArrow) { Shell.history(e.text == Key.LeftArrow ? -1 : 1); return accept; }
             return reject;
@@ -88,7 +89,7 @@ export component ShellWindow inherits PatinaWindow {
                         }
                     }
                     Rectangle { horizontal-stretch: 1; }
-                    if Shell.step < 0 && Shell.ready: Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.panel-right; label: "Toggle queue"; selected: Shell.queue-open; activated => { Shell.queue-open = !Shell.queue-open; } }
+                    if Shell.step < 0 && Shell.ready: Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.panel-right; label: "Toggle queue"; selected: Shell.queue-open; activated => { Shell.show-queue(!Shell.queue-open, self.pointer-focus); } }
                     if root.expanded-player: Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.minimize-2;
                         label: "Open mini player"; activated => { Shell.navigate("Mini", ""); WindowChrome.mini(true); }
                     }
@@ -102,10 +103,10 @@ export component ShellWindow inherits PatinaWindow {
                 if Shell.page != "Now Playing" && Shell.page != "Mini": Sidebar {}
                 Rectangle { horizontal-stretch: 1; clip: true;
                     @children
-                    if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.queue-open && Shell.window-width < 1200px: TouchArea { clicked => { Shell.queue-open = false; } }
-                    if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.queue-open && Shell.window-width < 1200px: QueuePanel { x: parent.width - self.width; }
+                    if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.queue-open && Shell.window-width < 1200px: TouchArea { clicked => { Shell.show-queue(false, true); } }
+                    if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.window-width < 1200px: QueueDrawer { x: parent.width - self.width; }
                 }
-                if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.queue-open && Shell.window-width >= 1200px: QueuePanel {}
+                if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.window-width >= 1200px: QueueDrawer {}
             }
             if !Shell.ready: EmptyState { title: "Opening your library…"; icon: Icons.disc-album; }
             }

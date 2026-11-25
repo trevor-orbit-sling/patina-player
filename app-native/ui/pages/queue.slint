@@ -1,4 +1,4 @@
-import { Theme, Icons, Label, Caption, Button, SectionHeader, Banner, EmptyState, LibraryRow, ContextMenu } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Motion, Icons, Label, Caption, Button, SectionHeader, Banner, EmptyState, LibraryRow, ContextMenu } from "../../../crates/pp-ui/ui/patina.slint";
 import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
 import { Shell, Playback, Entry } from "../state.slint";
 import { Connection } from "onboarding.slint";
@@ -84,7 +84,7 @@ export component QueuePanel inherits Rectangle {
                 enabled: QueueModel.current.id != "" || QueueModel.next.length > 0;
                 activated => { QueueModel.command("clear","",""); }
             }
-            Button { kind: icon; icon: Icons.x; label: "Close queue"; activated => { Shell.queue-open = false; } }
+            Button { kind: icon; icon: Icons.x; label: "Close queue"; activated => { Shell.show-queue(false, self.pointer-focus); } }
         }
         if QueueModel.summary != "": Caption { text: QueueModel.summary; accessible-live-region: polite; }
         if QueueModel.error != "": Banner { error: true; message: QueueModel.error; action: "Try again"; action-invoked => { QueueModel.refresh(); } }
@@ -108,7 +108,7 @@ export component QueuePanel inherits Rectangle {
                 else if e.text == Key.Return && item.id != "" { QueueModel.command("play", item.id, ""); }
                 else if e.text == Key.Delete && item.id != "" { QueueModel.command("remove", item.id, ""); }
                 else if e.modifiers.shift && e.text == Key.F10 { root.menu-for(item, 0px, Theme.headerbar); }
-                else if e.text == Key.Escape { Shell.queue-open = false; }
+                else if e.text == Key.Escape { Shell.show-queue(false, false); }
                 else { return reject; }
                 return accept;
             }
@@ -186,5 +186,18 @@ export component QueuePanel inherits Rectangle {
             else if i == 4 { Shell.navigate("Artist", root.picked.artist-id); }
             else { QueueModel.command("clear","",""); }
         }
+    }
+}
+
+
+// The library reserves the dock width once. Only the panel moves during the slide.
+export component QueueDrawer inherits Rectangle {
+    private property <float> reveal: Shell.queue-open ? 1 : 0;
+    animate reveal { duration: Shell.animate-queue ? Theme.dur-panel : 0ms; easing: Motion.ease-out; }
+    width: self.reveal > 0 ? Theme.queue : 0px;
+    clip: true;
+    if root.reveal > 0: QueuePanel {
+        x: (1 - root.reveal) * Theme.queue;
+        height: parent.height;
     }
 }
