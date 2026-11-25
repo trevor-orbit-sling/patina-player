@@ -92,7 +92,7 @@ try:
         ][-1],
         flush=True,
     )
-    s.find("Tracks · 100006", timeout=20)
+    s.find("Tracks · 100,006", timeout=20)
     print(
         "Home navigation",
         [
