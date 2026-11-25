@@ -21,6 +21,7 @@ export global TracksModel {
     in-out property <int> selection-revision;
     in-out property <int> selected-count;
     callback mount(string, string);
+    callback refresh-current();
     callback setup(int, string, string);
     callback filter(string, bool, bool);
     callback window(int, int);
@@ -51,6 +52,8 @@ export component TrackTable inherits Rectangle {
     private property <bool> column-sortable;
     private property <length> column-target: -1px;
     private property <int> request: TracksModel.request-id;
+    private property <string> playing-item: Playback.queue-id;
+    changed playing-item => { TracksModel.refresh-current(); }
     private property <length> available: root.width - 14px;
     changed available => { TracksModel.layout(max(0, root.available / 1px)); }
     changed request => { if TracksModel.total < 0 { viewport.scroll-to(0px); root.active = 0; } }
@@ -84,104 +87,107 @@ export component TrackTable inherits Rectangle {
             Button { label: "Add to queue"; icon: Icons.list-end; activated => { TracksModel.perform(root.active, 2, ""); } }
             Button { kind: icon; label: "Clear selection"; icon: Icons.x; activated => { TracksModel.clear-selection(); keys.focus(); } }
         }
-        keys := FocusScope {
+        Rectangle {
             vertical-stretch: 1;
-            enabled: TracksModel.total > 0;
-            accessible-role: table; accessible-label: root.label;
-            key-pressed(e) => {
-                if e.text == Key.DownArrow { root.move-to(root.active + 1, e.modifiers.shift, e.modifiers.control); }
-                else if e.text == Key.UpArrow { root.move-to(root.active - 1, e.modifiers.shift, e.modifiers.control); }
-                else if e.text == Key.Home { root.move-to(0, e.modifiers.shift, e.modifiers.control); }
-                else if e.text == Key.End { root.move-to(TracksModel.total - 1, e.modifiers.shift, e.modifiers.control); }
-                else if e.text == Key.PageDown { root.move-to(root.active + max(1, floor(viewport.height / Theme.row)), e.modifiers.shift, e.modifiers.control); }
-                else if e.text == Key.PageUp { root.move-to(root.active - max(1, floor(viewport.height / Theme.row)), e.modifiers.shift, e.modifiers.control); }
-                else if e.text == Key.Return { TracksModel.perform(root.active, e.modifiers.control ? 1 : e.modifiers.alt ? 2 : 0, ""); }
-                else if e.text == Key.Space && e.modifiers.control { TracksModel.choose(root.active, true, false); }
-                else if e.text == Key.Space { Playback.command("Play"); }
-                else if e.text == Key.Escape && TracksModel.selected-count > 0 { TracksModel.clear-selection(); }
-                else if e.modifiers.shift && e.text == Key.F10 {
-                    let record = TracksModel.rows[root.active - TracksModel.offset];
-                    if record.id != "" { root.row-menu(root.active, record, 0px, Theme.control); }
+            keys := FocusScope {
+                visible: TracksModel.total != 0;
+                enabled: TracksModel.total > 0;
+                accessible-role: table; accessible-label: root.label;
+                key-pressed(e) => {
+                    if e.text == Key.DownArrow { root.move-to(root.active + 1, e.modifiers.shift, e.modifiers.control); }
+                    else if e.text == Key.UpArrow { root.move-to(root.active - 1, e.modifiers.shift, e.modifiers.control); }
+                    else if e.text == Key.Home { root.move-to(0, e.modifiers.shift, e.modifiers.control); }
+                    else if e.text == Key.End { root.move-to(TracksModel.total - 1, e.modifiers.shift, e.modifiers.control); }
+                    else if e.text == Key.PageDown { root.move-to(root.active + max(1, floor(viewport.height / Theme.row)), e.modifiers.shift, e.modifiers.control); }
+                    else if e.text == Key.PageUp { root.move-to(root.active - max(1, floor(viewport.height / Theme.row)), e.modifiers.shift, e.modifiers.control); }
+                    else if e.text == Key.Return { TracksModel.perform(root.active, e.modifiers.control ? 1 : e.modifiers.alt ? 2 : 0, ""); }
+                    else if e.text == Key.Space && e.modifiers.control { TracksModel.choose(root.active, true, false); }
+                    else if e.text == Key.Space { Playback.command("Play"); }
+                    else if e.text == Key.Escape && TracksModel.selected-count > 0 { TracksModel.clear-selection(); }
+                    else if e.modifiers.shift && e.text == Key.F10 {
+                        let record = TracksModel.rows[root.active - TracksModel.offset];
+                        if record.id != "" { root.row-menu(root.active, record, 0px, Theme.control); }
+                    }
+                    else if e.modifiers.control && e.text.to-lowercase() == "a" {
+                        TracksModel.choose(0, false, false);
+                        TracksModel.choose(TracksModel.total - 1, false, true);
+                    }
+                    else { return reject; }
+                    return accept;
                 }
-                else if e.modifiers.control && e.text.to-lowercase() == "a" {
-                    TracksModel.choose(0, false, false);
-                    TracksModel.choose(TracksModel.total - 1, false, true);
-                }
-                else { return reject; }
-                return accept;
-            }
-            header := Rectangle {
-                clip: true; height: Theme.control; y: 0px; width: root.available;
-                background: Theme.roles.surface-container-low;
-                for column in TracksModel.columns: heading := TableHeading {
-                    column: column; order: TracksModel.sort; descending: TracksModel.descending;
-                    x: column.start * 1px - viewport.scroll-x; width: column.width * 1px;
-                    activated => { if column.sortable && !self.moved-by-pointer { viewport.scroll-to(0px); TracksModel.order(column.key, -1); } }
-                    changed focused => { if self.focused { viewport.reveal-column(column.start * 1px, column.width * 1px); } }
-                    shift-pointer(x,drop) => {
-                        if drop == 1 {
-                            TracksModel.place-column(column.key, (x - header.absolute-position.x + viewport.scroll-x) / 1px);
-                            root.column-target = -1px;
-                        } else {
-                            root.column-target = drop == 0 ? x - header.absolute-position.x : -1px;
+                header := Rectangle {
+                    clip: true; height: Theme.control; y: 0px; width: root.available;
+                    background: Theme.roles.surface-container-low;
+                    for column in TracksModel.columns: heading := TableHeading {
+                        column: column; order: TracksModel.sort; descending: TracksModel.descending;
+                        x: column.start * 1px - viewport.scroll-x; width: column.width * 1px;
+                        activated => { if column.sortable && !self.moved-by-pointer { viewport.scroll-to(0px); TracksModel.order(column.key, -1); } }
+                        changed focused => { if self.focused { viewport.reveal-column(column.start * 1px, column.width * 1px); } }
+                        shift-pointer(x,drop) => {
+                            if drop == 1 {
+                                TracksModel.place-column(column.key, (x - header.absolute-position.x + viewport.scroll-x) / 1px);
+                                root.column-target = -1px;
+                            } else {
+                                root.column-target = drop == 0 ? x - header.absolute-position.x : -1px;
+                            }
+                        }
+                        resize(w,save) => { TracksModel.resize(column.key, w, save); }
+                        move-column(step) => { TracksModel.move-column(column.key, step); }
+                        context-requested(x,y) => {
+                            root.column-key = column.key; root.column-sortable = column.sortable;
+                            column-menu.open-at(self.absolute-position.x - column-menu.absolute-position.x + x, self.absolute-position.y - column-menu.absolute-position.y + y);
                         }
                     }
-                    resize(w,save) => { TracksModel.resize(column.key, w, save); }
-                    move-column(step) => { TracksModel.move-column(column.key, step); }
-                    context-requested(x,y) => {
-                        root.column-key = column.key; root.column-sortable = column.sortable;
-                        column-menu.open-at(self.absolute-position.x - column-menu.absolute-position.x + x, self.absolute-position.y - column-menu.absolute-position.y + y);
+                    if root.column-target >= 0px && root.column-target < header.width: Rectangle {
+                        x: root.column-target; width: 2px; height: parent.height; background: Theme.roles.primary;
                     }
                 }
-                if root.column-target >= 0px && root.column-target < header.width: Rectangle {
-                    x: root.column-target; width: 2px; height: parent.height; background: Theme.roles.primary;
-                }
-            }
-            viewport := VirtualViewport {
-                drag-scroll: false;
-                y: Theme.control + Theme.space-1; height: parent.height - self.y;
-                content-width: TracksModel.table-width * 1px;
-                row-height: Theme.row; count: TracksModel.total < 0 ? (TracksModel.error == "" ? 12 : 0) : TracksModel.total;
-                window-changed(first, count) => { if root.available > 0px { TracksModel.window(first, max(16,count)); } }
-                for i in viewport.slot-count: slot := Rectangle {
-                    property <int> index: viewport.first + i;
-                    property <TableTrack> record: TracksModel.rows[index - TracksModel.offset];
-                    x: 0px; y: index * Theme.row; width: max(root.available, TracksModel.table-width * 1px); height: Theme.row;
-                    if record.id == "": Skeleton { x: 4px; width: parent.width * 0.8; height: 20px; }
-                    if record.id != "": drag := DragArea {
-                        enabled: Shell.queue-open;
-                        data: QueueDrop.track(slot.index, TracksModel.request-id);
-                        allow-copy: true;
-                        drag-image: slot.record.art;
-                        TrackLine {
-                            track: slot.record; columns: TracksModel.columns; tab-stop: false;
-                            preview: keys.has-focus && root.active == slot.index ? focus : rest;
-                            selected: TracksModel.selected(slot.index, TracksModel.selection-revision);
-                            current: self.track.id == TracksModel.current-track;
-                            dragging: drag.dragging;
-                            property <bool> control;
-                            property <bool> shift;
-                            activated => {
-                                TracksModel.choose(slot.index, self.control, self.shift);
-                                root.active = slot.index; keys.focus();
-                            }
-                            double-activated => { TracksModel.perform(slot.index, 0, ""); }
-                            context-requested(x,y) => {
-                                root.row-menu(slot.index, slot.record, self.absolute-position.x - item-menu.absolute-position.x + x, self.absolute-position.y - item-menu.absolute-position.y + y);
-                            }
-                            pointer-input(e,x,y) => {
-                                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                                    self.control = e.modifiers.control; self.shift = e.modifiers.shift;
+                viewport := VirtualViewport {
+                    drag-scroll: false;
+                    y: Theme.control + Theme.space-1; height: parent.height - self.y;
+                    content-width: TracksModel.table-width * 1px;
+                    row-height: Theme.row; count: TracksModel.total < 0 ? (TracksModel.error == "" ? 12 : 0) : TracksModel.total;
+                    window-changed(first, count) => { if root.available > 0px { TracksModel.window(first, max(16,count)); } }
+                    for i in viewport.slot-count: slot := Rectangle {
+                        property <int> index: viewport.first + i;
+                        property <TableTrack> record: TracksModel.rows[index - TracksModel.offset];
+                        x: 0px; y: index * Theme.row; width: max(root.available, TracksModel.table-width * 1px); height: Theme.row;
+                        if record.id == "": Skeleton { x: 4px; width: parent.width * 0.8; height: 20px; }
+                        if record.id != "": drag := DragArea {
+                            enabled: Shell.queue-open;
+                            data: QueueDrop.track(slot.index, TracksModel.request-id);
+                            allow-copy: true;
+                            drag-image: slot.record.art;
+                            TrackLine {
+                                track: slot.record; columns: TracksModel.columns; tab-stop: false;
+                                preview: keys.has-focus && root.active == slot.index ? focus : rest;
+                                selected: TracksModel.selected(slot.index, TracksModel.selection-revision);
+                                current: self.track.id == TracksModel.current-track;
+                                dragging: drag.dragging;
+                                property <bool> control;
+                                property <bool> shift;
+                                activated => {
+                                    TracksModel.choose(slot.index, self.control, self.shift);
+                                    root.active = slot.index; keys.focus();
+                                }
+                                double-activated => { TracksModel.perform(slot.index, 0, ""); }
+                                context-requested(x,y) => {
+                                    root.row-menu(slot.index, slot.record, self.absolute-position.x - item-menu.absolute-position.x + x, self.absolute-position.y - item-menu.absolute-position.y + y);
+                                }
+                                pointer-input(e,x,y) => {
+                                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                        self.control = e.modifiers.control; self.shift = e.modifiers.shift;
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-        if TracksModel.total == 0 && TracksModel.error == "": EmptyState {
-            vertical-stretch: 1; title: root.empty-title; icon: Icons.music;
-            message: root.empty-message;
+            if TracksModel.total == 0 && TracksModel.error == "": EmptyState {
+                title: root.empty-title; icon: Icons.music;
+                message: root.empty-message;
+            }
         }
     }
     item-menu := ContextMenu {

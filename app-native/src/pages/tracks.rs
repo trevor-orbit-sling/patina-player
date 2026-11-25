@@ -153,6 +153,7 @@ struct Table {
     query: Query,
     account: String,
     serial: Arc<AtomicI32>,
+    reads: Arc<tokio::sync::Mutex<()>>,
     selection: BTreeSet<i32>,
     before_range: BTreeSet<i32>,
     anchor: Option<i32>,
@@ -345,6 +346,7 @@ fn request(ctx: &Context, ui: &MainWindow, state: &mut Table, delay: Duration) {
     let limit = ((first - start + visible + BLOCK - 1) / BLOCK + 1) * BLOCK;
     let generation = state.next();
     let serial = state.serial.clone();
+    let reads = state.reads.clone();
     let active_account = state.account.clone();
     let query = state.query.clone();
     ui.global::<TracksModel>().set_request_id(generation);
@@ -357,6 +359,7 @@ fn request(ctx: &Context, ui: &MainWindow, state: &mut Table, delay: Duration) {
                     active_account,
                     generation,
                     serial,
+                    reads,
                     start,
                     limit,
                     cover_start,
@@ -374,6 +377,7 @@ struct Load {
     active_account: String,
     generation: i32,
     serial: Arc<AtomicI32>,
+    reads: Arc<tokio::sync::Mutex<()>>,
     start: i32,
     limit: i32,
     cover_start: i32,
@@ -383,10 +387,15 @@ struct Load {
 impl Load {
     async fn run(self, app: App, view: View) {
         let start = self.start;
-        let result = app
-            .library()
-            .tracks(Some(self.query.request(start as u32, self.limit as u32)))
-            .await;
+        let result = {
+            let _read = self.reads.lock().await;
+            if self.serial.load(Ordering::Relaxed) != self.generation {
+                return;
+            }
+            app.library()
+                .tracks(Some(self.query.request(start as u32, self.limit as u32)))
+                .await
+        };
         let route = self.query.route.clone();
         let id = self.query.id.clone();
         let account = self.active_account.clone();
@@ -526,6 +535,24 @@ async fn selected_ids(
 pub fn install(ui: &MainWindow, ctx: &Context) {
     let state = Rc::new(RefCell::new(Table::default()));
     let m = ui.global::<TracksModel>();
+    {
+        let ctx = ctx.clone();
+        m.on_refresh_current(move || {
+            ctx.submit(|app, view| async move {
+                let current = app.player().state().current;
+                let (queue_id, track_id) = current
+                    .map(|item| (item.queue_id, item.track.id))
+                    .unwrap_or_default();
+                view.update(move |ui| {
+                    if ui.global::<pp_ui::Playback>().get_queue_id() == queue_id {
+                        ui.global::<TracksModel>()
+                            .set_current_track(track_id.into());
+                    }
+                });
+                Ok(())
+            });
+        });
+    }
     {
         let weak = ui.as_weak();
         let state = state.clone();
