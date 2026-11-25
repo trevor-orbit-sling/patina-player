@@ -63,9 +63,14 @@ export component AlbumTile inherits ActionSurface {
             border-radius: self.height / 2; background: Theme.roles.surface;
             Glyph { source: Icons.heart-filled; width: 12px; ink: Theme.roles.primary; }
         }
-        if root.playback-action && (root.hot || root.focused || root.down): Button {
+        // Always mounted: creating it only while the tile is hovered made it flicker, because
+        // pointing at the button itself ends the tile's hover (Trevor, 2026-11-25).
+        play-badge := Button {
             x: Theme.space-2; y: art.height - self.height - Theme.space-2;
             width: Theme.control; height: self.width; kind: ButtonKind.play; icon: Icons.play; label: "Play " + root.title;
+            visible: root.playback-action;
+            opacity: (root.hot || root.focused || root.down || self.hot || self.focused) ? 1 : 0;
+            animate opacity { duration: 120ms; easing: ease; }
             activated => { root.play(); }
         }
         Label { x: 0px; width: parent.width; horizontal-alignment: left; y: art.height + 4px; height: 21px; text: root.title; font-weight: 600; }
