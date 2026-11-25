@@ -41,6 +41,46 @@ pub struct Transcode {
     pub max_bit_rate: Option<u32>,
 }
 
+/// Preferences captured when a new shuffle starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ShuffleFavour {
+    #[default]
+    Off,
+    Starred,
+    HighlyRated,
+    RarelyPlayed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ShuffleSettings {
+    pub spread_artists: bool,
+    pub spread_albums: bool,
+    pub skip_duplicates: bool,
+    pub endless: bool,
+    /// Zero disables the recent-play filter.
+    pub avoid_recent_days: u32,
+    pub favour: ShuffleFavour,
+    pub exclude_genres: Vec<String>,
+    pub album_shuffle: bool,
+}
+
+impl Default for ShuffleSettings {
+    fn default() -> Self {
+        Self {
+            spread_artists: true,
+            spread_albums: true,
+            skip_duplicates: true,
+            endless: true,
+            avoid_recent_days: 3,
+            favour: ShuffleFavour::Off,
+            exclude_genres: Vec::new(),
+            album_shuffle: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Document {
@@ -60,6 +100,7 @@ pub struct Document {
     /// The transport bar's progress bar (also the mini-player's).
     pub progress_transport: ProgressStyle,
     pub progress_now_playing: ProgressStyle,
+    pub shuffle: ShuffleSettings,
 }
 
 impl Default for Document {
@@ -75,6 +116,7 @@ impl Default for Document {
             transcode: BTreeMap::new(),
             progress_transport: ProgressStyle::Waveform,
             progress_now_playing: ProgressStyle::Waveform,
+            shuffle: ShuffleSettings::default(),
         }
     }
 }
@@ -83,6 +125,12 @@ const FORMATS: [&str; 4] = ["opus", "mp3", "aac", "flac"];
 
 impl Document {
     fn checked(mut self) -> Result<Self, Failure> {
+        if ![0, 1, 3, 7, 30].contains(&self.shuffle.avoid_recent_days) {
+            return Err(Failure::new(
+                "prefs",
+                "Choose an offered recent-play period.",
+            ));
+        }
         let finite = self.gain_preamp_db.is_finite() && self.gain_fallback_db.is_finite();
         if !finite {
             return Err(Failure::new("prefs", "Gain values must be numbers."));
@@ -266,5 +314,30 @@ impl crate::PrefsApi<'_> {
             .set_limit(u64::from(app.core.prefs.get().audio_cache_mb) * 1024 * 1024)
             .await?;
         self.cache_usage().await
+    }
+}
+
+#[cfg(test)]
+mod shuffle_tests {
+    use super::*;
+
+    #[test]
+    fn shuffle_defaults_and_old_preferences_round_trip() {
+        let old: Document = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.shuffle, ShuffleSettings::default());
+        assert!(old.shuffle.spread_artists && old.shuffle.spread_albums);
+        assert!(old.shuffle.skip_duplicates && old.shuffle.endless);
+        assert_eq!(old.shuffle.avoid_recent_days, 3);
+        assert_eq!(old.shuffle.favour, ShuffleFavour::Off);
+        assert!(old.shuffle.exclude_genres.is_empty());
+        assert!(!old.shuffle.album_shuffle);
+        let mut changed = old;
+        changed.shuffle.avoid_recent_days = 7;
+        changed.shuffle.exclude_genres = vec!["Podcast".into()];
+        let restored: Document =
+            serde_json::from_slice(&serde_json::to_vec(&changed).unwrap()).unwrap();
+        assert_eq!(restored, changed);
+        changed.shuffle.avoid_recent_days = 2;
+        assert!(changed.checked().is_err());
     }
 }
