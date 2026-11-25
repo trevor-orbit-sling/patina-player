@@ -1,4 +1,5 @@
 import { Shell } from "state.slint";
+import { MiniPage } from "pages/mini.slint";
 import { NowPlayingPage } from "pages/now_playing.slint";
 export { InfoModel, InfoLink, SimilarArtist } from "pages/info.slint";
 export { SpectrumModel } from "pages/spectrum.slint";
@@ -12,10 +13,11 @@ export { HomeModel, RecordTile } from "pages/home.slint";
 export { Appearance, Setting, Choice } from "pages/appearance.slint";
 export { Connection } from "pages/onboarding.slint";
 component PageHost inherits Rectangle {
+    if Shell.page == "Mini": MiniPage {}
     if Shell.page == "Now Playing": NowPlayingPage {}
     if Shell.page == "Home": HomePage {}
     if Shell.page == "Settings": SettingsPage {}
-    if Shell.page != "Home" && Shell.page != "Settings" && Shell.page != "Now Playing": EmptyState { title: Shell.page; message: "This screen is in development."; icon: Icons.disc-album; }
+    if Shell.page != "Home" && Shell.page != "Settings" && Shell.page != "Now Playing" && Shell.page != "Mini": EmptyState { title: Shell.page; message: "This screen is in development."; icon: Icons.disc-album; }
 }
 export { Fonts } from "../../crates/pp-ui/ui/patina.slint";
 

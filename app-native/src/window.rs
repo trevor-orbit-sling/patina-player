@@ -34,6 +34,20 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
     }
     ui.window().set_maximized(state.maximised);
     let weak = ui.as_weak();
+    let previous = Cell::new(None::<(slint::PhysicalSize, bool)>);
+    ui.global::<WindowChrome>().on_mini(move |mini| {
+        if let Some(ui) = weak.upgrade() {
+            if mini {
+                previous.set(Some((ui.window().size(), ui.window().is_maximized())));
+                ui.window().set_maximized(false);
+                ui.window().set_size(LogicalSize::new(400., 160.));
+            } else if let Some((size, maximized)) = previous.take() {
+                ui.window().set_size(size);
+                ui.window().set_maximized(maximized);
+            }
+        }
+    });
+    let weak = ui.as_weak();
     let last = Cell::new(None::<(Instant, f32, f32)>);
     ui.global::<WindowChrome>().on_drag(move |x, y| {
         if let Some(ui) = weak.upgrade() {
@@ -104,7 +118,11 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
             }
             _ => {}
         }
-        if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+        if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_))
+            && weak
+                .upgrade()
+                .is_some_and(|ui| ui.global::<pp_ui::Shell>().get_page() != "Mini")
+        {
             window.with_winit_window(|w| {
                 let scale = w.scale_factor();
                 let size = w.inner_size().to_logical::<u32>(scale);

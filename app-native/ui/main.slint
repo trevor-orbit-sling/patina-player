@@ -11,7 +11,8 @@ import { Onboarding } from "pages/onboarding.slint";
 export component ShellWindow inherits PatinaWindow {
     title: "Patina Player"; no-frame: true; resize-border-width: 6px;
     preferred-width: 1280px; preferred-height: 800px;
-    min-width: 900px; min-height: 600px; max-width: 16000px; max-height: 16000px;
+    min-width: Shell.page == "Mini" ? 320px : 900px; min-height: Shell.page == "Mini" ? 140px : 600px;
+    always-on-top: Shell.page == "Mini"; max-width: 16000px; max-height: 16000px;
     changed width => { Shell.window-width = self.width; }
     changed height => { Shell.window-height = self.height; }
     property <bool> jump-open <=> WindowChrome.jump-open;
@@ -42,7 +43,7 @@ export component ShellWindow inherits PatinaWindow {
         }
         VerticalLayout {
             spacing: 0px;
-            header := Rectangle {
+            if Shell.page != "Mini": header := Rectangle {
                 height: Theme.headerbar; background: Theme.roles.surface-container;
                 TouchArea {
                     pointer-event(e) => {
@@ -82,16 +83,16 @@ export component ShellWindow inherits PatinaWindow {
             if Shell.step >= 0: Onboarding {}
             HorizontalLayout { visible: Shell.ready && Shell.step < 0;
                 vertical-stretch: 1;
-                if Shell.page != "Now Playing": Sidebar {}
+                if Shell.page != "Now Playing" && Shell.page != "Mini": Sidebar {}
                 Rectangle { horizontal-stretch: 1; clip: true;
                     @children
-                    if Shell.page != "Now Playing" && Shell.queue-open && Shell.window-width < 1200px: QueuePanel { x: parent.width - self.width; }
+                    if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.queue-open && Shell.window-width < 1200px: QueuePanel { x: parent.width - self.width; }
                 }
-                if Shell.page != "Now Playing" && Shell.queue-open && Shell.window-width >= 1200px: QueuePanel {}
+                if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.queue-open && Shell.window-width >= 1200px: QueuePanel {}
             }
             if !Shell.ready: EmptyState { title: "Opening your library…"; icon: Icons.disc-album; }
             }
-            if Shell.ready && Shell.step < 0 && Shell.page != "Now Playing": Transport {}
+            if Shell.ready && Shell.step < 0 && Shell.page != "Now Playing" && Shell.page != "Mini": Transport {}
         }
         if Shell.notice != "": Toast {
             x: (parent.width - self.width)/2; y: parent.height - Theme.transport - self.height - Theme.space-3;

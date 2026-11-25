@@ -4,7 +4,7 @@ import { InfoControl } from "info.slint";
 import { SpectrumModel, SpectrumView } from "spectrum.slint";
 import { LyricsModel, LyricsView } from "lyrics.slint";
 import { QualityControl } from "quality.slint";
-import { Shell, Playback } from "../state.slint";
+import { Shell, Playback, WindowChrome } from "../state.slint";
 
 export global NowPlayingModel {
     in-out property <image> cover;
@@ -39,6 +39,7 @@ export component NowPlayingPage inherits Rectangle {
                 Caption { text: "Track \{Playback.queue-index + 1} of \{Playback.queue.length} in the queue"; }
                 Rectangle { horizontal-stretch: 1; }
             }
+            Button { kind: icon; icon: Icons.minimize-2; label: "Open mini player"; activated => { Shell.navigate("Mini", ""); WindowChrome.mini(true); } }
         }
         if Playback.queue-id == "": EmptyState { title: "Nothing is playing"; message: "Go back to the library and play an album or a track."; icon: Icons.disc-album; }
         if Playback.queue-id != "": body := Flickable {
