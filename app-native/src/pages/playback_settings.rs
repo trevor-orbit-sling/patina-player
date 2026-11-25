@@ -197,10 +197,16 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     g.on_output(move |id| {
         let id = id_option(id.to_string());
         c.submit(move |app, view| async move {
+            let previous = device(&app);
             app.player().set_output_device(id.clone()).await?;
             let mut doc = ui_preferences(&app);
             doc["output"] = serde_json::json!({"id":id});
-            app.settings().set("ui".into(), doc).await?;
+            if let Err(save) = app.settings().set("ui".into(), doc).await {
+                app.player().set_output_device(previous).await.map_err(|restore| {
+                    Failure::new("output", format!("{save} Could not restore the previous output: {restore}"))
+                })?;
+                return Err(save);
+            }
             paint(&app, &view);
             Ok(())
         });
