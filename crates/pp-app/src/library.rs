@@ -123,6 +123,34 @@ pub struct Track {
     pub quality: Option<String>,
 }
 
+/// An ordered, navigable artist credit on a track.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackArtist {
+    pub id: String,
+    pub name: String,
+}
+
+fn track_artists(raw: pp_subsonic::Track) -> Vec<TrackArtist> {
+    let mut artists: Vec<_> = raw
+        .artists
+        .into_iter()
+        .filter(|artist| !artist.id.is_empty() && !artist.name.is_empty())
+        .map(|artist| TrackArtist {
+            id: artist.id,
+            name: artist.name,
+        })
+        .collect();
+    if artists.is_empty()
+        && let (Some(id), Some(name)) = (raw.artist_id, raw.artist)
+        && !id.is_empty()
+        && !name.is_empty()
+    {
+        artists.push(TrackArtist { id, name });
+    }
+    artists
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Album {
@@ -655,6 +683,30 @@ impl crate::LibraryApi<'_> {
     list!(genres, Genre, false);
     list!(tracks, Track, false);
     list!(playlists, Playlist, false);
+    /// Return the track's ordered credited artists from the active account's mirror.
+    pub async fn track_artists(&self, track_id: String) -> Result<Vec<TrackArtist>, Failure> {
+        read(
+            self.0.clone(),
+            move |db, server| {
+                let raw: Option<String> = db
+                    .query_row(
+                        "SELECT data FROM items WHERE server=?1 AND kind='track' AND id=?2",
+                        params![server, track_id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                raw.map(|data| {
+                    serde_json::from_str::<pp_subsonic::Track>(&data)
+                        .map(track_artists)
+                        .map_err(|_| Failure::new("library", "Could not read the local library."))
+                })
+                .transpose()
+                .map(Option::unwrap_or_default)
+            },
+            Vec::new(),
+        )
+        .await
+    }
     pub async fn counts(&self) -> Result<Counts, Failure> {
         let app = self.0;
         let accounts = app.core.accounts.library.clone();
@@ -849,6 +901,43 @@ impl crate::LibraryApi<'_> {
 mod tests {
     use super::*;
     use pp_subsonic::{AuthMode, Client, ConnectionOptions, Secret, ServerInfo};
+
+    #[test]
+    fn track_credits_keep_server_order_and_fall_back_to_legacy_artist() {
+        let raw = pp_subsonic::Track {
+            artists: vec![
+                pp_subsonic::ArtistRef {
+                    id: "a".into(),
+                    name: "東京".into(),
+                },
+                pp_subsonic::ArtistRef {
+                    id: "b".into(),
+                    name: "Björk 🎵".into(),
+                },
+            ],
+            artist_id: Some("legacy".into()),
+            artist: Some("Legacy".into()),
+            ..Default::default()
+        };
+        let credits = track_artists(raw);
+        assert_eq!(
+            credits.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        let fallback = track_artists(pp_subsonic::Track {
+            artist_id: Some("legacy".into()),
+            artist: Some("Legacy".into()),
+            ..Default::default()
+        });
+        assert_eq!(
+            fallback,
+            [TrackArtist {
+                id: "legacy".into(),
+                name: "Legacy".into()
+            }]
+        );
+        assert!(track_artists(pp_subsonic::Track::default()).is_empty());
+    }
 
     #[test]
     fn offline_pages_count_matches_and_preserve_playlist_duplicates() {
