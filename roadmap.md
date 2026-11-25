@@ -492,6 +492,8 @@ switch to GPL-3.0-only for the app; cargo-deny allows Slint's licence expression
 BSL-1.0, NCSA. Done: `just release` builds all formats from the native binary; install matrix
 passes. Proof: install logs.
 
+N.3 results (2026-11-25): drag, 8-way resize, double-click maximise, window menu, button layout + tiling mode, IBus engine, 125/150% scaling and AT-SPI all proven headless. Renderer: winit/Wayland + femtovg. Spectrum at 180 Hz cost 7.5% of a core (target 3% missed); decision (Benchy): spectrum updates capped at 60 Hz (3.3% measured at 60 Hz), redraw only the spectrum region, and it stays optional. Trevor's live check: spikes/native-risk/MANUAL.md.
+
 N.5 **Screens** (after N.1 + N.2): shell, onboarding, browse pages + virtualised grid/table,
 album/artist pages, Jump, queue panel, transport, Now Playing (balanced layout, waveform,
 spectrum, lyrics Split/Immersive, quality picker, info popovers), settings (all tabs incl.
