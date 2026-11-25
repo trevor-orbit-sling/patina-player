@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -88,6 +89,7 @@ try:
     assert activity, "No spectrum activity diagnostic was observed"
     result = {"rate": int(rate), "spectrumOn": on, "spectrumOff": off, "spectrumActivity": activity,
               "binarySha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+              "sourceCommit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
               "note": "Private Mutter and PipeWire null sink, local dev Navidrome; release binary, three 3-second samples per state, seeked before each sample."}
     (HERE / f"performance-release-{rate}.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result), flush=True)
