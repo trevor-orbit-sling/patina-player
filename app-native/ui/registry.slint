@@ -1,3 +1,4 @@
+import { ArtistsPage } from "pages/artists.slint";
 import { Shell } from "state.slint";
 import { AlbumsPage } from "pages/albums.slint"; export { Catalog, CatalogItem } from "pages/catalog.slint";
 import { HomePage } from "pages/home.slint";
@@ -10,7 +11,8 @@ component PageHost inherits Rectangle {
     if Shell.page == "Home": HomePage {}
     if Shell.page == "Settings": SettingsPage {}
     if Shell.page == "Albums": AlbumsPage {}
-    if Shell.page != "Home" && Shell.page != "Settings" && Shell.page != "Albums": EmptyState { title: Shell.page; message: "This screen is in development."; icon: Icons.disc-album; }
+    if Shell.page == "Artists": ArtistsPage {}
+    if Shell.page != "Home" && Shell.page != "Settings" && Shell.page != "Albums" && Shell.page != "Artists": EmptyState { title: Shell.page; message: "This screen is in development."; icon: Icons.disc-album; }
 }
 export { Fonts } from "../../crates/pp-ui/ui/patina.slint";
 

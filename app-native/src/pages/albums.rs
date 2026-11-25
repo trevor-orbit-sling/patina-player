@@ -17,6 +17,10 @@ use std::{
 
 #[path = "browse_support/actions.rs"]
 pub mod actions;
+#[path = "browse_support/artists.rs"]
+mod artists;
+#[path = "browse_support/people.rs"]
+mod people;
 use actions::{counted, duration};
 
 const BLOCK: i32 = 96;
@@ -91,12 +95,18 @@ const ALBUMS: Collection = Collection {
     ],
 };
 
-fn collection(_route: &str) -> Collection {
-    ALBUMS
+fn collection(route: &str) -> Collection {
+    match route {
+        "Artists" => artists::COLLECTION,
+        _ => ALBUMS,
+    }
 }
 
-async fn read(app: &App, _route: &str, request: Browse) -> Result<Page<Entry>, Failure> {
-    Ok(project(app.library().albums(Some(request)).await?))
+async fn read(app: &App, route: &str, request: Browse) -> Result<Page<Entry>, Failure> {
+    match route {
+        "Artists" => artists::read(app, request).await,
+        _ => Ok(project(app.library().albums(Some(request)).await?)),
+    }
 }
 
 #[derive(Default, Clone)]
