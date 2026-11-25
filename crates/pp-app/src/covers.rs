@@ -247,12 +247,35 @@ pub(crate) fn rgba(bytes: Vec<u8>, size: u32) -> Result<RgbaImage, Failure> {
     })
 }
 
+fn blurred_rgba(bytes: Vec<u8>) -> Result<RgbaImage, Failure> {
+    let image = decode(&bytes)?.resize(256, 256, FilterType::Triangle);
+    let image = image.blur(12.0).into_rgba8();
+    Ok(RgbaImage {
+        width: image.width(),
+        height: image.height(),
+        pixels: image.into_raw(),
+    })
+}
+
 impl crate::CoversApi<'_> {
     /// Return encoded raster bytes and MIME type from the account-scoped cache.
     /// Size caps the longest edge while preserving the aspect ratio.
     pub async fn bytes(&self, id: &str, size: u32) -> Result<Cover, Failure> {
         valid_size(size)?;
         get(self.0, id, size).await
+    }
+
+    /// Return a softly blurred cover for a native immersive background. The blur is
+    /// computed away from the UI thread and the raster remains account-scoped.
+    pub async fn blurred_rgba(&self, id: &str) -> Result<RgbaImage, Failure> {
+        const SIZE: u32 = 256;
+        let permit = self.0.core.covers.decode_slot(SIZE).await?;
+        let cover = get(self.0, id, SIZE).await?;
+        blocking(move || {
+            let _permit = permit;
+            blurred_rgba(cover.bytes)
+        })
+        .await
     }
 
     /// Return a decoded cover for native image widgets. Small sources retain their dimensions.
@@ -283,6 +306,22 @@ mod tests {
         assert_eq!((decoded.width(), decoded.height()), (160, 80));
         assert_eq!(thumbnail(source.clone(), 1024).unwrap().0, source);
         assert!(thumbnail(vec![0; MAX_BYTES + 1], 160).is_err());
+    }
+
+    #[test]
+    fn blurred_background_keeps_aspect_and_softens_edges() {
+        let mut image = image::RgbaImage::from_pixel(100, 50, image::Rgba([0, 0, 0, 255]));
+        for x in 50..100 {
+            for y in 0..50 {
+                image.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
+            }
+        }
+        let mut source = Cursor::new(Vec::new());
+        image.write_to(&mut source, ImageFormat::Png).unwrap();
+        let result = blurred_rgba(source.into_inner()).unwrap();
+        assert_eq!((result.width, result.height), (256, 128));
+        let edge = result.pixels[((64 * result.width + 128) * 4) as usize];
+        assert!(edge > 0 && edge < 255);
     }
 
     #[test]
