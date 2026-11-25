@@ -40,7 +40,7 @@ export component NowPlayingPage inherits Rectangle {
             property <bool> lyrics-open: LyricsModel.open;
             changed lyrics-open => { if !self.lyrics-open { lyric-trigger.focus(); } }
             property <bool> narrow: root.width < 1100px && !LyricsModel.open;
-            property <length> edge: LyricsModel.open ? min(280px, self.height * 0.45) : narrow ? min(400px, self.width - 32px) : min(self.height, root.width * 0.46, self.width - Theme.space-7 - 360px);
+            property <length> edge: LyricsModel.open ? min(280px, self.height * 0.45) : narrow ? min(400px, self.width - 32px, self.height * 0.32) : min(self.height, root.width * 0.46, self.width - Theme.space-7 - 360px);
             property <length> side-width: narrow ? min(640px, self.width - 32px) : clamp(min(LyricsModel.open ? 640px : self.edge, self.width - self.edge - Theme.space-7), 360px, 640px);
             property <length> group-width: narrow ? max(self.edge, self.side-width) : self.edge + 48px + self.side-width;
             property <length> side-height: narrow ? 400px : self.edge;
