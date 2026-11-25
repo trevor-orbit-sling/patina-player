@@ -1,0 +1,20 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] before: nothing is mounted under /tmp/pp-headless-KHkKau
+Captured light loading 1280x800
+Captured light empty 1280x800
+Captured light error 1280x800
+Captured light plain 1280x800
+Captured light synced 1280x800
+Captured dark loading 1280x800
+Captured dark empty 1280x800
+Captured dark error 1280x800
+Captured dark plain 1280x800
+Captured dark synced 1280x800
+Captured black loading 1280x800
+Captured black empty 1280x800
+Captured black error 1280x800
+Captured black plain 1280x800
+Captured black synced 1280x800
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] after: nothing is mounted under /tmp/pp-headless-KHkKau
+[headless] runtime dir left in place: /tmp/pp-headless-KHkKau

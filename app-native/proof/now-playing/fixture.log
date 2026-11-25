@@ -1,0 +1,230 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] before: nothing is mounted under /tmp/pp-headless-Y6mpoH
+Lyrics bounds: 336 446 608 298
+
+(process:3151594): atspi-WARNING **: 11:28:14.252: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:14.252: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:14.252: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:19.833: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:19.833: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:19.833: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:19.833: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:19.833: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:19.833: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:19.833: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:19.833: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:19.833: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:19.833: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:19.833: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.087: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.087: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.087: AT-SPI: Unknown signature so for RemoveAccessible
+Pointer click sought a lyric
+
+(process:3151594): atspi-WARNING **: 11:28:20.666: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.666: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.666: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.666: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.666: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.666: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.666: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.666: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.666: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.666: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.666: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:20.914: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.499: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.983: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.983: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.983: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.983: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.983: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.983: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+
+(process:3151594): atspi-WARNING **: 11:28:26.984: AT-SPI: Unknown signature so for RemoveAccessible
+Offset nudge displayed 0.5 s
+FIXTURE_SEEK 102.0
+Captured 400-line CJK/emoji fixture; wheel and keyboard following paused and resumed after idle
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] after: nothing is mounted under /tmp/pp-headless-Y6mpoH
+[headless] runtime dir left in place: /tmp/pp-headless-Y6mpoH

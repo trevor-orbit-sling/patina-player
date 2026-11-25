@@ -1,0 +1,25 @@
+{
+  "spectrumOn": {
+    "loads": [
+      6.984375,
+      7.27490234375,
+      7.17236328125
+    ],
+    "cpuPercentOfOneCore": 122.4985529959184,
+    "pssKiB": 166101,
+    "seconds": 12.000141749012982
+  },
+  "spectrumOff": {
+    "loads": [
+      7.17236328125,
+      7.078125,
+      7.07177734375
+    ],
+    "cpuPercentOfOneCore": 58.66598477725168,
+    "pssKiB": 163750,
+    "seconds": 12.000139479001518
+  },
+  "note": "Private Mutter, private PipeWire sink, local Navidrome sine queue; one native process.",
+  "binarySha256": "959608db2c81331ba3582424cd814ce4bd08b6c6a5f859e445fca91a05146f22",
+  "sourceCommit": "9cf19354e9b7245d756a77796532e3962d9b5ac6"
+}

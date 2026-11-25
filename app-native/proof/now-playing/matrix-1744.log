@@ -1,0 +1,9 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] before: nothing is mounted under /tmp/pp-headless-8tcRip
+Traceback (most recent call last):
+  File "/home/trevor/Development/worktrees/patina-player-s-np/app-native/proof/now-playing/matrix.py", line 32, in <module>
+    raise RuntimeError(f"Window size was {(rect.width, rect.height)}")
+RuntimeError: Window size was (1280, 800)
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] after: nothing is mounted under /tmp/pp-headless-8tcRip
+[headless] runtime dir left in place: /tmp/pp-headless-8tcRip
