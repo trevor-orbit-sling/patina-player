@@ -7,4 +7,5 @@ profile="$(mktemp -d /tmp/patina-native-risk-manual-XXXXXX)"
 mkdir -p "$profile"/{config,data,cache,state}
 export XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data"
 export XDG_CACHE_HOME="$profile/cache" XDG_STATE_HOME="$profile/state"
-exec "$root/target/native-risk/debug/patina-native-risk"
+bin="$root/target/native-risk/release/patina-native-risk"; [ -x "$bin" ] || bin="$root/target/native-risk/debug/patina-native-risk"
+exec "$bin"
