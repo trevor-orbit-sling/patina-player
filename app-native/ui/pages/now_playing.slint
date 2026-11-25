@@ -33,7 +33,7 @@ export component NowPlayingPage inherits Rectangle {
     VerticalLayout {
         padding: Theme.space-4; spacing: Theme.space-3;
         HorizontalLayout {
-            height: Theme.control;
+            height: Theme.control; spacing: Theme.space-2;
             back := Button { kind: icon; icon: Icons.chevron-left; label: "Back to library"; activated => { Shell.history(-1); } }
             if Playback.queue-id == "": Caption { horizontal-stretch: 1; text: "Nothing is playing"; }
             if Playback.queue-id != "": HorizontalLayout { horizontal-stretch: 1;
