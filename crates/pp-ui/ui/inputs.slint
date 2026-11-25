@@ -64,6 +64,7 @@ export component Slider inherits Rectangle {
     in property <float> page-step: step * 10;
     in-out property <float> value;
     in property <bool> waveform;
+    in property <bool> wheel-enabled;
     // Normalised peak magnitudes. Empty peaks show the master page's plain loading bar.
     in property <[float]> peaks;
     callback changed(float);
@@ -118,6 +119,13 @@ export component Slider inherits Rectangle {
     }
     area := TouchArea {
         enabled: root.available;
+        scroll-event(e) => {
+            if root.wheel-enabled && e.delta-y != 0px {
+                root.adjust(root.value + (e.delta-y > 0px ? root.step : -root.step));
+                return accept;
+            }
+            return reject;
+        }
         pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { keys.focus(); root.adjust(self.mouse-x / max(1px,self.width) * root.maximum); } }
         moved => { if self.pressed { root.adjust(self.mouse-x / max(1px,self.width) * root.maximum); } }
     }

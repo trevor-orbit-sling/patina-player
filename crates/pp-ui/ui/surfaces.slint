@@ -23,6 +23,15 @@ export component Tooltip inherits Rectangle {
         if root.shortcut != "": Keycap { y: (parent.height - self.height) / 2; keys: root.shortcut; }
     }
 }
+// A multiline tooltip for content that can be elided in constrained layouts.
+export component WrappedTooltip inherits Rectangle {
+    in property <string> message;
+    width: min(460px, words.preferred-width + 16px);
+    height: max(28px, words.preferred-height + 16px);
+    background: Theme.roles.inverse-surface; border-radius: Theme.radius-xs;
+    words := Caption { x: 8px; y: 8px; width: parent.width - 16px; height: self.preferred-height;
+        text: root.message; color: Theme.roles.inverse-on-surface; wrap: word-wrap; overflow: clip; }
+}
 export component Toast inherits Popover {
     in property <string> message;
     in property <string> action;
