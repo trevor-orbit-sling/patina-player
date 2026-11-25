@@ -28,12 +28,18 @@ archives=("$STAGE"/patina-player-bin-*-x86_64.tar.gz)
 ((${#rpms[@]} == 1 && ${#apps[@]} == 1 && ${#debs[@]} == 1)) || {
   echo "Expected exactly one RPM, AppImage, and DEB in $STAGE" >&2; exit 1;
 }
+{
+  printf 'Native package sizes (bytes):\n'
+  stat -c '%n %s' "${rpms[0]}" "${apps[0]}" "${debs[0]}"
+  printf 'Tauri AppImage baseline from roadmap Phase 0: 116391936 bytes (111 MiB)\n'
+  printf 'Historical Tauri DEB/RPM byte sizes were not recorded in tracked release notes.\n'
+} | tee "$PROOF/package-sizes.txt"
 
 # Fedora proof: extract the RPM payload without installing into the host, then
 # launch both the extracted binary and AppImage in the private Mutter session.
 rpm2cpio "${rpms[0]}" > "$TMP/rpm-payload.cpio"
 (cd "$TMP/rpm-root" && cpio -idm --quiet < "$TMP/rpm-payload.cpio")
-rpm_bin="$(find "$TMP/rpm-root" -type f -name patina-player -print -quit)"
+rpm_bin="$(find "$TMP/rpm-root" -type f -name patina-player-native -print -quit)"
 test -n "$rpm_bin"
 ldd "$rpm_bin" > "$PROOF/fedora-rpm-ldd.log"
 if grep -q 'not found' "$PROOF/fedora-rpm-ldd.log"; then echo "RPM binary has unresolved libraries" >&2; exit 1; fi
@@ -56,12 +62,15 @@ chmod +x "${apps[0]}"
 APPIMAGE_EXTRACT_AND_RUN=1 run_gui fedora-appimage-launch "${apps[0]}"
 echo "Fedora 45 RPM extraction/run and AppImage launch passed" | tee "$PROOF/fedora.log"
 
+matrix_status=0
 for distro in ubuntu:24.04 debian:13; do
   name="${distro%%:*}"
   log="$PROOF/$name-install.log"
-  podman run --rm -v "${debs[0]}:/tmp/patina-player.deb:ro,Z" -v "$PROOF:/proof:Z" -v "$ROOT/scripts/xvfb-launch-check.sh:/tmp/xvfb-launch-check.sh:ro,Z" "$distro" bash -lc \
-    "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb x11-utils x11-apps libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 > /tmp/deps.log 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/patina-player.deb >> /tmp/install.log 2>&1 && command -v patina-player && ldd /usr/bin/patina-player > /tmp/ldd.log && ! grep -q 'not found' /tmp/ldd.log && timeout 30s xvfb-run -a bash /tmp/xvfb-launch-check.sh $name && DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq patina-player >> /tmp/install.log 2>&1 && ! command -v patina-player && echo 'install, first frame, purge passed'" \
-    > "$log" 2>&1
+  if ! podman run --rm -v "${debs[0]}:/tmp/patina-player.deb:ro,Z" -v "$PROOF:/proof:Z" -v "$ROOT/scripts/xvfb-launch-check.sh:/tmp/xvfb-launch-check.sh:ro,Z" "$distro" bash -lc \
+    "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb x11-utils x11-apps libgtk-3-0 libwayland-client0 libxkbcommon0 libegl1 libfontconfig1 libfreetype6 libx11-6 libxkbcommon-x11-0 > /tmp/deps.log 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/patina-player.deb >> /tmp/install.log 2>&1 && command -v patina-player-native && ldd /usr/bin/patina-player-native > /proof/$name-ldd.log && ! grep -q 'not found' /proof/$name-ldd.log && timeout 30s xvfb-run -a bash /tmp/xvfb-launch-check.sh $name || { cat /tmp/patina-player-$name.log 2>/dev/null || true; cat /proof/$name-ldd.log 2>/dev/null || true; exit 1; } && DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq patina-player-native >> /tmp/install.log 2>&1 && ! command -v patina-player-native && echo 'install, first frame, purge passed'" \
+    > "$log" 2>&1; then
+    matrix_status=1
+  fi
   cat "$log"
 done
 
@@ -98,12 +107,16 @@ PY
 chmod -R a+rwx "$makepkg_dir"
 arch_status=0
 podman run --rm -v "$makepkg_dir:/build:Z" -v "$staged_deb:/tmp/$deb_name:ro,Z" -v "$ROOT/LICENSE:/tmp/patina-LICENSE:ro,Z" -v "$PROOF:/proof:Z" -v "$ROOT/scripts/xvfb-launch-check.sh:/tmp/xvfb-launch-check.sh:ro,Z" archlinux:latest bash -lc \
-  'pacman -Syu --noconfirm --needed base-devel namcap xorg-server-xvfb xorg-xwininfo xorg-xwd webkit2gtk-4.1 gtk3 alsa-lib pipewire dbus-glib libsoup3 hicolor-icon-theme cairo && useradd -m builder && chown -R builder:builder /build && cd /build && su builder -c "makepkg --syncdeps --noconfirm" && namcap *.pkg.tar.zst && pacman -U --noconfirm *.pkg.tar.zst && timeout 30s xvfb-run -a bash /tmp/xvfb-launch-check.sh arch && pacman -Rns --noconfirm patina-player-bin && ! command -v patina-player && echo "makepkg, namcap, first frame, uninstall passed"' \
+  'pacman -Syu --noconfirm --needed base-devel namcap xorg-server-xvfb xorg-xwininfo xorg-xwd gtk3 alsa-lib pipewire dbus-glib hicolor-icon-theme freetype2 wayland libxkbcommon libxkbcommon-x11 libx11 libglvnd fontconfig && useradd -m builder && chown -R builder:builder /build && cd /build && su builder -c "makepkg --syncdeps --noconfirm" && namcap *.pkg.tar.zst && pacman -U --noconfirm *.pkg.tar.zst && timeout 30s xvfb-run -a bash /tmp/xvfb-launch-check.sh arch && pacman -Rns --noconfirm patina-player-bin && ! command -v patina-player-native && echo "makepkg, namcap, first frame, uninstall passed"' \
   > "$PROOF/arch-makepkg-install.log" 2>&1 || arch_status=$?
 # The rootless container's builder UID maps to a subordinate host UID. Restore
 # ownership before the task-created temporary directory is removed by the trap.
 podman unshare chown -R 0:0 "$makepkg_dir"
 cat "$PROOF/arch-makepkg-install.log"
-((arch_status == 0)) || exit "$arch_status"
+((arch_status == 0)) || matrix_status=1
 
+if ((matrix_status != 0)); then
+  echo "Install matrix had failures. Logs: $PROOF" >&2
+  exit 1
+fi
 echo "Install matrix passed. Logs: $PROOF"

@@ -8,12 +8,14 @@ allow = [
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
   "BSD-3-Clause",
+  # Slint's renderer/window stack uses these permissive licences.
+  # Verify with cargo deny tree -i <crate> when updating Slint.
+  "BSD-2-Clause", # calloop, wayland-backend, wayland-client (Slint platform stack)
+  "BSL-1.0", # glutin-winit and raw-window-handle dependencies
+  "NCSA", # femtovg (Slint renderer)
   "CC0-1.0",
   "GPL-3.0-only",  # Slint (chosen option of GPL-3.0-only OR LicenseRef-Slint-*)
   "GPL-3.0-or-later",
-  "NCSA",  # (MIT OR Apache-2.0) AND NCSA in the Slint stack
-  "BSL-1.0",  # xxhash-rust and others
-  "BSD-2-Clause",  # arrayref and others via Slint/iced graphics stacks
   "ISC",
   "MIT",
   "MPL-2.0",

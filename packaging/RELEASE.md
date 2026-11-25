@@ -1,6 +1,8 @@
 # Release artifacts
 
-`just release VERSION` stages release assets in `dist/VERSION/`. The source archive
+`just release VERSION` builds and stages the native Slint executable as an AppImage,
+Debian package and RPM in `dist/VERSION/`. The AppImage contains the executable and
+application data without WebKitGTK or Tauri runtime files. The source archive
 is named `patina-player-VERSION.tar.gz`; the binary archive
 `patina-player-bin-VERSION-x86_64.tar.gz` contains the installable Debian bundle
 and is provided for downstream binary packagers. AppStream screenshots point at

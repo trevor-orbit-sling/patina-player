@@ -10,7 +10,6 @@ fi
 
 cd "$ROOT"
 python3 scripts/release.py "$VERSION" --prepare-only
-cd app
-pnpm tauri build --bundles appimage,deb,rpm
 cd "$ROOT"
+./scripts/package-native.sh "$VERSION"
 python3 scripts/release.py "$VERSION"

@@ -8,4 +8,4 @@ Status: early development. See [roadmap.md](roadmap.md).
 
 For a headless Rust-core memory probe, see [the probe instructions](crates/pp-audio/examples/README-ram-core.md).
 
-Licence: GPL-3.0-or-later.
+Licence: GPL-3.0-only for the shipped application; reusable libraries are GPL-3.0-or-later.
