@@ -66,3 +66,7 @@ glib2 = "*"
 [[example]]
 name = "settings-states"
 path = "proof/settings/states.rs"
+
+[[example]]
+name = "shuffle-refill"
+path = "proof/shuffle/refill.rs"

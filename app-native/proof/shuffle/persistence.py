@@ -2,6 +2,7 @@
 """Exercise shuffle settings against a private profile and the dev Navidrome."""
 import json
 import os
+import subprocess as sp
 import sys
 import time
 from pathlib import Path
@@ -82,5 +83,10 @@ try:
     print("shuffle preferences and controls survived restart; keyboard switch passed", flush=True)
     process.terminate()
     process.wait(timeout=15)
+    refill = sp.run([ROOT / "target/debug/examples/shuffle-refill"], env=session.env, capture_output=True, text=True, timeout=240)
+    print(refill.stdout, flush=True)
+    if refill.returncode:
+        print(refill.stderr, flush=True)
+        raise RuntimeError(f"refill proof exited {refill.returncode}")
 finally:
     session.close()
