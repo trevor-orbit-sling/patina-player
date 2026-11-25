@@ -88,8 +88,8 @@ export component LyricsView inherits Rectangle {
                     }
                     activated => { root.cursor = i; root.follow = true; keys.focus(); if LyricsModel.synced { Playback.seek(min(Playback.duration, max(0, (line.start - LyricsModel.offset - LyricsModel.adjustment) / 1000)), Playback.queue-id); } }
                     text := Label { x: 0px; width: parent.width; height: self.preferred-height; text: line.text == "" ? "♪" : line.text; wrap: word-wrap; overflow: clip;
-                        font-size: root.immersive ? (row.active ? 32px : 24px) : (row.active ? 28px : Theme.text-l);
-                        font-weight: row.active ? 650 : 400;
+                        font-size: root.immersive ? (row.active ? 32px : 24px) : (row.active ? Theme.text-2xl : Theme.text-xl);
+                        font-weight: row.active ? 600 : 400;
                         color: row.active || row.cursor-selected || !LyricsModel.synced ? Theme.roles.on-surface : Theme.roles.on-surface-variant;
                     }
                 }

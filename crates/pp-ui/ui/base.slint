@@ -39,7 +39,7 @@ export component ActionSurface inherits Rectangle {
     in property <string> label;
     in property <bool> busy;
     in property <bool> tab-stop: true;
-    private property <bool> pointer-focus;
+    out property <bool> pointer-focus;
     in-out property <bool> selected;
     out property <bool> available: enabled && preview != PreviewState.disabled;
     out property <bool> working: busy || preview == PreviewState.busy;
@@ -57,7 +57,7 @@ export component ActionSurface inherits Rectangle {
     forward-focus: keys;
     accessible-role: button; accessible-label: label;
     accessible-enabled: available && !working;
-    accessible-action-default => { if root.available && !root.working { root.activated(); } }
+    accessible-action-default => { if root.available && !root.working { root.pointer-focus = false; root.activated(); } }
     keys := FocusScope {
         enabled: root.available && !root.working && root.tab-stop;
         focus-changed-event => { if !self.has-focus { root.pointer-focus = false; } }

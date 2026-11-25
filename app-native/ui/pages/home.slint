@@ -79,7 +79,7 @@ export component HomePage inherits Rectangle {
     VerticalLayout {
         padding: Theme.space-5; spacing: Theme.space-3;
         HorizontalLayout {
-            Label { text: "Home"; font-size: Theme.text-2xl; font-weight: 650; }
+            Label { text: "Home"; font-size: Theme.text-xl; font-weight: 650; }
             Rectangle { horizontal-stretch: 1; }
             if HomeModel.shelves.length > 0: Button { kind: primary; icon: Icons.shuffle; label: "Shuffle all"; activated => { HomeModel.shuffle(); } }
         }

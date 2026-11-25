@@ -281,7 +281,12 @@ impl Decoder for SymphoniaDecoder {
             }
 
             // Publish a running bitrate from actual packets, independent of the requested cap.
-            if self.packet_frames < u64::from(self.spec.rate) * 8 {
+            // Partially trimmed edge packets may report their full encoded duration
+            // as well as the trim. Only whole packets give an unambiguous rate.
+            if packet.trim_start.get() == 0
+                && packet.trim_end.get() == 0
+                && self.packet_frames < u64::from(self.spec.rate) * 8
+            {
                 self.packet_bytes += packet.data.len() as u64;
                 self.packet_frames += timestamp_frames(
                     i64::try_from(packet.block_dur().get()).unwrap_or(i64::MAX),
@@ -427,4 +432,18 @@ fn itunes_tag(tag: &RawTag) -> Option<(i64, i64)> {
     let end = delay.checked_add(length)?;
     end.checked_add(padding)?;
     Some((delay, end))
+}
+
+#[cfg(test)]
+#[test]
+fn short_gapless_mp3_reports_its_encoded_rate() {
+    let mut decoder = SymphoniaDecoder::open(&crate::LocalFile::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/short-silence.mp3"
+    )))
+    .unwrap();
+    let measure = decoder.stream_measurement();
+    let mut samples = Vec::new();
+    while decoder.decode(&mut samples).unwrap() {}
+    assert_eq!(measure.info().bitrate_kbps, Some(16));
 }

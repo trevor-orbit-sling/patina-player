@@ -18,6 +18,11 @@ export global Shell {
     in-out property <[Entry]> playlists;
     in-out property <string> notice;
     in-out property <bool> queue-open;
+    in-out property <bool> animate-queue;
+    public function show-queue(open: bool, from-pointer: bool) {
+        root.animate-queue = from-pointer;
+        root.queue-open = open;
+    }
     callback navigate(string, string);
     callback history(int);
     callback sync();
@@ -46,6 +51,7 @@ export global Playback {
 }
 
 export global WindowChrome {
+    in-out property <bool> maximised;
     in-out property <bool> shown: true;
     in-out property <[string]> left-buttons;
     in-out property <[string]> right-buttons;

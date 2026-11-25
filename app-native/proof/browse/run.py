@@ -399,7 +399,7 @@ def main():
             session.find("Jump", timeout=30)
         one(
             session,
-            lambda n, _: n == "Tracks · 100006" or n == "Tracks · 100007",
+            lambda n, _: n == "Tracks · 100,006" or n == "Tracks · 100,007",
             "full dev sync",
             timeout=900,
         )

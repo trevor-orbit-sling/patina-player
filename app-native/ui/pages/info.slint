@@ -22,8 +22,10 @@ export component InfoControl inherits Rectangle {
     in property <string> name;
     in property <[SimilarArtist]> artists;
     property <bool> expanded;
-    width: button.preferred-width; height: Theme.control;
-    button := Button { kind: text; label: root.name; accessible-label: "About " + root.name; enabled: root.id != "";
+    in property <length> available-width;
+    width: min(root.available-width, button.preferred-width); height: Theme.control;
+    button := Button { kind: text; inline-label: true; label-size: Theme.text-l; label-weight: root.kind == "artist" ? 600 : 400;
+        ink: root.kind == "artist" ? Theme.roles.on-surface : Theme.roles.on-surface-variant; label: root.name; accessible-label: "About " + root.name; enabled: root.id != "";
         Tooltip { WrappedTooltip { message: root.name; } }
         activated => { if root.kind == "artist" && root.artists.length > 1 { credits.show(); } else if root.kind == "artist" && root.artists.length == 1 { root.open-info("artist", root.artists[0].id, root.artists[0].name); } else { root.open-info(root.kind, root.id, root.name); } }
     }

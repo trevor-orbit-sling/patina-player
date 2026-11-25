@@ -366,7 +366,7 @@ fn run_action(ui: &MainWindow, ctx: &Context, row: JumpRow) {
     match row.id.as_str() {
         "go" => navigation.invoke_navigate(row.target, "".into()),
         "settings" => navigation.invoke_navigate("Settings".into(), row.target),
-        "queue" => navigation.set_queue_open(!navigation.get_queue_open()),
+        "queue" => navigation.invoke_show_queue(!navigation.get_queue_open(), false),
         "play" => ui.global::<Playback>().invoke_command("Play".into()),
         "next" => ui.global::<Playback>().invoke_command("Next".into()),
         "previous" => ui.global::<Playback>().invoke_command("Previous".into()),

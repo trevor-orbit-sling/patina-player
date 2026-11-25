@@ -35,14 +35,14 @@ export component QualityControl inherits Rectangle {
     property <string> current-id: Playback.queue-id;
     changed current-id => { QualityModel.refresh(self.current-id); }
     init => { QualityModel.refresh(Playback.queue-id); }
-    trigger := Button { kind: chip; icon: QualityModel.converted ? Icons.refresh-cw : @image-url(""); label: QualityModel.label; accessible-label: "Stream quality: " + QualityModel.spoken + ". Change";
+    trigger := Button { kind: chip; compact-face: true; label-size: Theme.text-xs; icon: QualityModel.converted ? Icons.refresh-cw : @image-url(""); label: QualityModel.label; accessible-label: "Stream quality: " + QualityModel.spoken + ". Change";
         enabled: Playback.queue-id != "";
         activated => { QualityModel.applied = false; QualityModel.refresh(Playback.queue-id); QualityModel.probe(); popup.show(); }
     }
     popup := PopupWindow {
         x: root.above ? root.width - self.width : 0px;
         y: root.above ? -self.height - Theme.space-1 : root.height + Theme.space-1;
-        width: 420px; height: min(Shell.window-height - 32px, 470px); close-policy: close-on-click-outside; forward-focus: keys;
+        width: 360px; height: min(Shell.window-height - 32px, 470px); close-policy: close-on-click-outside; forward-focus: keys;
         keys := FocusScope {
             init => { self.focus(); }
             capture-key-pressed(e) => { if e.text == Key.Escape { popup.close(); trigger.focus(); return accept; } return reject; }

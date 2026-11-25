@@ -30,6 +30,16 @@ component PageHost inherits Rectangle {
     if Shell.page == "Now Playing": NowPlayingPage {}
     if Shell.page == "Home": HomePage {}
     if Shell.page == "Settings": SettingsPage {}
+    if Shell.page == "Albums": AlbumsPage {}
+    if Shell.page == "Artists": ArtistsPage {}
+    if Shell.page == "Album artists": AlbumArtistsPage {}
+    if Shell.page == "Genres": GenresPage {}
+    if Shell.page == "Playlists": PlaylistsPage {}
+    if Shell.page == "Tracks": TracksPage {}
+    if Shell.page == "Album": AlbumPage {}
+    if Shell.page == "Artist": ArtistPage {}
+    if Shell.page == "Playlist": PlaylistPage {}
+    if Shell.page == "Genre": GenrePage {}
     if Shell.page != "Home" && Shell.page != "Settings" && Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.page != "Albums" && Shell.page != "Artists" && Shell.page != "Album artists" && Shell.page != "Genres" && Shell.page != "Playlists" && Shell.page != "Tracks" && Shell.page != "Album" && Shell.page != "Artist" && Shell.page != "Playlist" && Shell.page != "Genre": EmptyState { title: Shell.page; message: "This screen is in development."; icon: Icons.disc-album; }
     if Developer.open: DeveloperOverlay { x: root.width - self.width - Theme.space-3; y: Theme.space-3; z: 5; }
 

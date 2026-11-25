@@ -1,20 +1,27 @@
-import { Theme, Icons, Button, Caption, Label, Glyph, LibraryRow, ActionSurface, Cover, Slider, PopoverAnchor, Field, Tooltip as Tip, Keycap, EmptyState, SectionHeader } from "../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, Button, Caption, Label, Glyph, LibraryRow, ActionSurface, Cover, Slider, PopoverAnchor, Field, Tooltip as Tip, Keycap, WrappedTooltip, EmptyState, SectionHeader } from "../../crates/pp-ui/ui/patina.slint";
 import { LyricsModel } from "pages/lyrics.slint";
 import { QualityControl } from "pages/quality.slint";
 import { Connection } from "pages/onboarding.slint";
-import { Shell, Playback } from "state.slint";
+import { Shell, Playback, WindowChrome } from "state.slint";
 
-export component WindowButton inherits Button {
+export component WindowButton inherits ActionSurface {
     in property <string> action;
-    kind: icon; label: action;
-    icon: action == "close" ? Icons.x : action == "maximize" ? Icons.square : Icons.minus;
+    property <string> hint: action == "close" ? "Close" : action == "minimize" ? "Minimise" : WindowChrome.maximised ? "Restore" : "Maximise";
+    width: Theme.control; height: self.width; border-radius: self.width / 2; label: action;
+    Tooltip { Tip { message: root.hint; } }
+    Rectangle {
+        width: Theme.space-5 * (root.down ? 0.97 : 1); height: self.width; border-radius: self.width / 2;
+        animate width { duration: Theme.dur-press; }
+        background: root.hot || root.down ? Theme.state-press : Theme.state-hover;
+        Glyph { width: 14px; ink: Theme.roles.on-surface; source: root.action == "close" ? Icons.x : root.action == "minimize" ? Icons.minus : WindowChrome.maximised ? Icons.copy : Icons.square; }
+    }
 }
 export component Sidebar inherits Rectangle {
     width: Theme.sidebar; background: Theme.roles.surface-container-low;
     VerticalLayout {
         padding: Theme.space-3; spacing: Theme.space-1;
         Rectangle {
-            height: 42px;
+            height: Theme.control;
             server := ActionSurface {
                 border-radius: Theme.radius-s; label: Shell.server + " · " + Shell.status;
                 background: self.hot ? Theme.state-hover : Theme.clear;
@@ -53,7 +60,7 @@ export component Sidebar inherits Rectangle {
             }
         }
         LibraryRow { title: "Home"; icon: Icons.house; selected: Shell.page == "Home"; activated => { Shell.navigate("Home",""); } }
-        Caption { height: 32px; x: 8px; text: "Library"; }
+        Caption { height: Theme.row; x: Theme.space-2; font-size: Theme.text-xs; font-weight: 650; text: "Library"; }
         for name[i] in ["Albums","Artists","Album artists","Genres","Tracks"]: LibraryRow {
             title: name; selected: Shell.page == name; time: Shell.counts[i];
             icon: i == 0 ? Icons.disc-3 : i == 1 ? Icons.mic-vocal : i == 2 ? Icons.users : i == 3 ? Icons.tags : Icons.music;
@@ -80,27 +87,27 @@ export component Transport inherits Rectangle {
         padding-left: Theme.space-4; padding-right: Theme.space-4; spacing: Theme.space-2;
         ActionSurface { y: (parent.height - self.height)/2; width: 48px; height: self.width; label: "Open Now Playing"; activated => { Shell.navigate("Now Playing", ""); } Cover { art: Playback.cover; } }
         VerticalLayout { alignment: center; width: Shell.window-width < 1100px ? 116px : 160px;
-            Label { text: Playback.title == "" ? "Nothing playing" : Playback.title; font-weight: 600; }
-            if Playback.artist != "": Caption { text: Playback.artist; }
+            Label { text: Playback.title == "" ? "Nothing playing" : Playback.title; font-weight: 600; Tooltip { WrappedTooltip { message: Playback.title; } } }
+            if Playback.artist != "": Caption { text: Playback.artist; Tooltip { WrappedTooltip { message: Playback.artist; } } }
         }
         for action[i] in ["Shuffle","Previous","Play","Next","Repeat"]: Button {
             visible: Shell.window-width >= 1100px || (i > 0 && i < 4);
-            y: (parent.height - self.height)/2; kind: i == 2 ? play : icon;
+            y: (parent.height - self.height)/2; kind: i == 2 ? play : icon; large: true;
             icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Icons.repeat;
             label: i == 2 && Playback.playing ? "Pause" : action; enabled: Playback.queue-id != "";
             selected: (i == 0 && Playback.shuffle) || (i == 4 && Playback.repeat-mode != "off");
             activated => { Playback.command(action); }
         }
-        Caption { text: root.clock(Playback.position); }
+        Caption { font-size: Theme.text-xs; text: root.clock(Playback.position); }
         Slider { y: (parent.height - self.height)/2; horizontal-stretch: 1; label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration);
             value: Playback.position; maximum: Playback.duration; step: 5; page-step: 30;
             waveform: Playback.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0;
             changed(v) => { Playback.seek(v,Playback.queue-id); }
         }
-        Caption { text: root.clock(Playback.duration); }
+        Caption { font-size: Theme.text-xs; text: root.clock(Playback.duration); }
         Button { y: (parent.height - self.height)/2; kind: icon; icon: Playback.muted ? Icons.volume-x : Icons.volume-2; label: Playback.muted ? "Unmute" : "Mute"; activated => { Playback.command("Mute"); } }
         if Shell.window-width >= 1100px: Slider { y: (parent.height - self.height)/2; width: 78px; wheel-enabled: true; maximum: 1; step: 0.05; label: "Volume"; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
-        Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.mic-vocal; label: "Lyrics"; activated => { Shell.navigate("Now Playing", ""); LyricsModel.open = true; } }
+        if Shell.window-width >= 1100px: Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.mic-vocal; label: "Lyrics"; activated => { Shell.navigate("Now Playing", ""); LyricsModel.open = true; } }
         QualityControl { y: (parent.height - self.height)/2; above: true; }
     }
 }

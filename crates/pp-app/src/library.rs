@@ -224,11 +224,11 @@ const FIRST_TRACK: &str = "SELECT t.data FROM items t WHERE t.server=i.server AN
 
 // Some servers only attach embedded artwork to songs. Use the first covered song
 // for the album and as a fallback for songs that have no image of their own.
-fn cover_column(album_id: &str) -> String {
+fn first_track_cover(album_id: &str) -> String {
     format!(
-        "COALESCE(i.cover,(SELECT t.cover FROM items t
+        "(SELECT t.cover FROM items t
         WHERE t.server=i.server AND t.kind='track' AND t.parent={album_id} AND t.cover IS NOT NULL
-        ORDER BY t.disc,t.number,t.id LIMIT 1))"
+        ORDER BY t.disc,t.number,t.id LIMIT 1)"
     )
 }
 
@@ -237,8 +237,10 @@ const IS_TRACK_FAVOURITE: &str = "COALESCE((SELECT f.favourite FROM patina_track
 
 fn track_cols() -> String {
     format!(
-        "i.id,i.title,i.artist,i.album,i.parent,{},i.duration,i.plays,{IS_TRACK_FAVOURITE},i.data",
-        cover_column("i.parent"),
+        "i.id,i.title,i.artist,i.album,i.parent,
+         COALESCE(i.cover,(SELECT a.cover FROM items a
+             WHERE a.server=i.server AND a.kind='album' AND a.id=i.parent),{}),i.duration,i.plays,{IS_TRACK_FAVOURITE},i.data",
+        first_track_cover("i.parent"),
     )
 }
 
@@ -312,7 +314,7 @@ impl Projection for Album {
     const KIND: &'static str = "album";
 
     fn columns() -> String {
-        let cover = cover_column("i.id");
+        let cover = format!("COALESCE(i.cover,{})", first_track_cover("i.id"));
         format!("i.id,i.title,i.artist,{ARTIST_ID},{YEAR},{cover},
             COALESCE(json_extract(i.data,'$.songCount'),({TRACK_COUNTS} AND t.parent=i.id)),
             COALESCE(i.duration,(SELECT sum(t.duration) FROM items t WHERE t.server=i.server AND t.kind='track' AND t.parent=i.id),0),
@@ -993,6 +995,20 @@ mod tests {
         assert_eq!(album.cover_id.as_deref(), Some("cover-a"));
         let track = read_one::<Track>(&conn, "one", "t2").unwrap().unwrap();
         assert_eq!(track.cover_id.as_deref(), Some("cover-a"));
+        mirror
+            .writer()
+            .unwrap()
+            .execute("UPDATE items SET cover='album-art' WHERE rowid=1", [])
+            .unwrap();
+        let queued = tracks_for_queue(&conn, "one", vec!["t2".into(), "t1".into()]).unwrap();
+        assert_eq!(
+            queued[0].as_ref().unwrap().0.cover_id.as_deref(),
+            Some("album-art")
+        );
+        assert_eq!(
+            queued[1].as_ref().unwrap().0.cover_id.as_deref(),
+            Some("cover-a")
+        );
         assert_eq!(album.quality.as_deref(), Some("FLAC"));
         let list: Browse = serde_json::from_value(serde_json::json!({
             "offset": 1, "filter": { "playlistId": "p" }

@@ -1,3 +1,4 @@
+import { WrappedTooltip } from "surfaces.slint";
 import { Theme } from "theme.slint";
 import { ActionSurface, Caption, Glyph, Label, PreviewState } from "base.slint";
 import { Icons } from "icons.slint";
@@ -37,11 +38,7 @@ export component AlbumTile inherits ActionSurface {
     label: title + " · " + artist;
     width: Theme.tile; height: self.width + 46px;
     border-radius: Theme.radius-m;
-    Tooltip { Rectangle {
-        width: min(460px, hint.preferred-width + 16px); height: hint.preferred-height + 10px;
-        border-radius: Theme.radius-xs; background: Theme.roles.inverse-surface;
-        hint := Caption { x: 8px; y: 5px; width: parent.width - 16px; text: root.label; color: Theme.roles.inverse-on-surface; wrap: word-wrap; }
-    } }
+    Tooltip { WrappedTooltip { message: root.label; } }
     double-activated => { if !root.opens-on-activate && root.playback-action { root.play(); } }
     key-input(e) => { if e.text == Key.Return && !root.opens-on-activate && root.playback-action { root.play(); return accept; } return reject; }
     if root.working: VerticalLayout {
@@ -96,6 +93,7 @@ export component LibraryRow inherits ActionSurface {
     private property <bool> tinted: root.on || (current && kind != RowKind.track);
     private property <color> ink: !root.available ? Theme.ink-disabled : tinted ? Theme.roles.on-secondary-container : Theme.roles.on-surface;
     label: title + (artist == "" ? "" : " · " + artist) + (time == "" ? "" : " · " + time);
+    Tooltip { WrappedTooltip { message: root.label; } }
     accessible-role: list-item; accessible-item-selectable: true; accessible-item-selected: root.on;
     height: kind == RowKind.two-line ? Theme.row-2 : Theme.row;
     border-radius: Theme.radius-s;

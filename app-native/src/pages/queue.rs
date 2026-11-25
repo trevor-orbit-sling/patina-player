@@ -1,8 +1,8 @@
 use super::albums::actions::{counted, duration};
-use crate::{Context, View, model};
+use crate::{Context, View, model, raster};
 use pp_app::{App, player::QueueItem};
 use pp_ui::{Connection, MainWindow, QueueDrop, QueueModel, QueueRow, Shell, TracksModel};
-use slint::{ComponentHandle, DataTransfer, SharedString};
+use slint::{ComponentHandle, DataTransfer, Model, SharedString};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -31,6 +31,8 @@ fn row(item: QueueItem) -> QueueRow {
         album_id: track.album_id.into(),
         artist_id: track.artist_id.into(),
         time: duration(track.duration_secs).into(),
+        cover_id: track.cover_id.unwrap_or_default().into(),
+        art: Default::default(),
     }
 }
 
@@ -113,6 +115,30 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         }
     });
     let m = ui.global::<QueueModel>();
+    let pictures = ctx.clone();
+    let window = ui.as_weak();
+    m.on_thumbnail(move |index, id, cover| {
+        let Some(ui) = window.upgrade() else { return };
+        let account = ui.global::<Connection>().get_active_id().to_string();
+        let (id, cover) = (id.to_string(), cover.to_string());
+        pictures.submit(move |app, view| async move {
+            tokio::spawn(async move {
+                if !super::albums::active(&app, &account) { return }
+                let Ok(pixels) = app.covers().rgba(&cover, 48).await else { return };
+                view.update(move |ui| {
+                    if ui.global::<Connection>().get_active_id() != account { return }
+                    let rows = ui.global::<QueueModel>().get_next();
+                    let index = index as usize;
+                    if let Some(mut row) = rows.row_data(index)
+                        && row.id == id && row.cover_id == cover {
+                        row.art = raster(pixels);
+                        rows.set_row_data(index, row);
+                    }
+                });
+            });
+            Ok(())
+        });
+    });
     let serial = Arc::new(AtomicU64::new(0));
     {
         let weak = ui.as_weak();

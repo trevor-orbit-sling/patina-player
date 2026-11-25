@@ -70,10 +70,16 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
     let s = &payload.settings;
     let values = serde_json::to_value(s).expect("serialize theme settings");
     let appearance = ui.global::<Appearance>();
+    let key = appearance.get_instant_key();
+    let keyboard_choice = values.get(key.as_str()).is_some_and(|value| {
+        let expected = appearance.get_instant_value();
+        value.as_str() == Some(expected.as_str()) || value.as_bool().is_some_and(|b| b.to_string() == expected.as_str())
+    });
+    if keyboard_choice { appearance.set_instant_key(Default::default()); }
     appearance.invoke_transition(
         previous,
         theme.get_roles(),
-        ui.global::<pp_ui::Shell>().get_ready() && !s.instant && !theme.get_reduced_motion(),
+        ui.global::<pp_ui::Shell>().get_ready() && !s.instant && !keyboard_choice && !theme.get_reduced_motion(),
     );
     appearance.set_seed(s.seed.as_str().into());
     appearance.set_omarchy(payload.omarchy_available);
@@ -142,9 +148,12 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
             ("very-high", "Very high"),
         ],
     );
-    add(
+    appearance.set_setup_options(model(rows[..2].to_vec()));
+    appearance.set_colour_options(model(rows));
+    let mut player_options = vec![group(
         "nowPlaying",
         "Now playing colours",
+        values["nowPlaying"].as_str().unwrap_or_default(),
         &[
             ("disabled", "Disabled"),
             ("material", "Material"),
@@ -152,7 +161,8 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
             ("dominant", "Dominant"),
             ("vibrant", "Vibrant"),
         ],
-    );
+        true,
+    )];
     let fonts = ui.global::<Fonts>();
     let labels = fonts.get_labels().iter().collect::<Vec<_>>();
     let font_choices = FONTS
@@ -171,7 +181,7 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
     } else {
         fonts.get_names().row_data(index).unwrap_or_default()
     });
-    rows.push(group("font", "Font", font, &font_choices, true));
+    appearance.set_font_option(group("font", "Font", font, &font_choices, true));
     for (key, label, style) in [
         (
             "progressTransport",
@@ -184,7 +194,7 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
             prefs.progress_now_playing,
         ),
     ] {
-        rows.push(group(
+        player_options.push(group(
             key,
             label,
             if style == ProgressStyle::Bar {
@@ -200,8 +210,7 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
         .set_waveform(prefs.progress_transport == ProgressStyle::Waveform);
     ui.global::<pp_ui::NowPlayingModel>()
         .set_waveform(prefs.progress_now_playing == ProgressStyle::Waveform);
-    appearance.set_setup_options(model(rows[..2].to_vec()));
-    appearance.set_settings(model(rows));
+    appearance.set_player_options(model(player_options));
     tracing::info!(
         revision = payload.rev,
         mode = payload.mode,
