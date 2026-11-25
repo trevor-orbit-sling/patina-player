@@ -1,0 +1,30 @@
+import { Theme } from "theme.slint";
+import { Label, Caption } from "base.slint";
+import { Switch } from "buttons.slint";
+
+export component SettingsGroup inherits Rectangle {
+    in property <string> title;
+    border-radius: Theme.radius-l;
+    background: Theme.roles.surface-container-low;
+    preferred-height: body.preferred-height;
+    body := VerticalLayout {
+        padding: Theme.space-4; spacing: Theme.space-3; alignment: start;
+        Label { text: root.title; font-weight: 650; font-size: Theme.text-l; }
+        @children
+    }
+}
+export component SettingsRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> help;
+    spacing: Theme.space-3;
+    VerticalLayout { alignment: center; horizontal-stretch: 1;
+        Label { text: root.title; wrap: word-wrap; font-weight: 550; }
+        if root.help != "": Caption { text: root.help; wrap: word-wrap; }
+    }
+    @children
+}
+export component SettingsToggle inherits SettingsRow {
+    in property <bool> checked;
+    callback change(bool);
+    Switch { y: (parent.height - self.height)/2; label: root.title; selected: root.checked; activated => { root.change(!root.checked); } }
+}

@@ -1,0 +1,45 @@
+import { Theme, SettingsGroup, SettingsRow, SettingsToggle, Label, Caption, Button, Segmented, Skeleton } from "../../../crates/pp-ui/ui/patina.slint";
+
+export global General {
+    in-out property <bool> loaded;
+    in-out property <bool> restore;
+    in-out property <bool> notify;
+    in-out property <bool> background;
+    in-out property <[string]> limits;
+    in-out property <[int]> values;
+    in-out property <int> limit-index;
+    in-out property <string> usage;
+    in-out property <bool> clearing;
+    callback load();
+    callback toggle(string,bool);
+    callback limit(int);
+    callback clear();
+}
+export component GeneralPanel inherits VerticalLayout {
+    init => { General.load(); }
+    spacing: Theme.space-3;
+    property <bool> confirm;
+    if !General.loaded: Skeleton { height: 96px; accessible-label: "Loading settings"; }
+    if General.loaded: SettingsGroup {
+        title: "Start-up";
+        SettingsToggle { title: "Pick up where you stopped"; help: "Restore the last queue, paused at the same place in the same track."; checked: General.restore; change(v) => { General.toggle("restore",v); } }
+    }
+    if General.loaded: SettingsGroup {
+        title: "Desktop";
+        SettingsToggle { title: "Notify when the track changes"; help: "Show the title, artist and cover while Patina is in the background."; checked: General.notify; change(v) => { General.toggle("notifications",v); } }
+        SettingsToggle { title: "Keep playing when the window is closed"; help: "With music playing, closing hides the window. With nothing playing, closing quits."; checked: General.background; change(v) => { General.toggle("background",v); } }
+    }
+    if General.loaded: SettingsGroup {
+        title: "Cache";
+        SettingsRow { title: "Audio kept on disk"; help: "The oldest audio is dropped first when the cache fills."; }
+        Segmented { options: General.limits; current: General.limit-index; label: "Audio cache limit"; changed(i) => { General.limit(General.values[i]); } }
+        SettingsRow { title: "In use now"; help: General.usage;
+            if !root.confirm: Button { label: "Clear cache…"; activated => { root.confirm = true; } }
+        }
+        if root.confirm: Caption { text: "Clear cached audio and covers? Your library, playlists and settings stay."; wrap: word-wrap; }
+        if root.confirm: HorizontalLayout { alignment: end; spacing: Theme.space-2;
+            Button { label: "Keep"; enabled: !General.clearing; activated => { root.confirm = false; } }
+            Button { label: "Clear"; kind: danger; busy: General.clearing; activated => { root.confirm = false; General.clear(); } }
+        }
+    }
+}

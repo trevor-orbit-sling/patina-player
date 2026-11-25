@@ -2,20 +2,22 @@ import { Theme, Icons, Button, Caption, Label, Segmented, Field, LibraryRow, Swi
 import { Shell } from "../state.slint";
 import { Connection, ConnectForm } from "onboarding.slint";
 import { AppearancePanel } from "appearance.slint";
+import { GeneralPanel } from "general.slint";
 export component SettingsPage inherits Rectangle {
+    private property <string> tab: Shell.page-id;
+    changed tab => { view.viewport-y = 0px; }
     private property <string> removal-id;
     private property <string> removal-name;
     VerticalLayout { padding: Theme.space-5; spacing: Theme.space-3;
-        HorizontalLayout {
-            Label { text: "Settings"; font-size: Theme.text-2xl; font-weight: 650; horizontal-stretch: 1; }
-            Segmented { width: 212px; y: (parent.height - self.height)/2; label: "Settings tab"; options: ["Server","Appearance"]; current: Shell.page-id == "Server" ? 0 : 1;
-                changed(i) => { Shell.navigate("Settings",i == 0 ? "Server" : "Appearance"); }
-            }
+        Label { text: "Settings"; font-size: Theme.text-2xl; font-weight: 650; }
+        tabs := Segmented { height: Theme.control; label: "Settings tab"; options: ["General","Server","Appearance"]; current: Shell.page-id == "General" ? 0 : Shell.page-id == "Server" ? 1 : 2;
+            changed(i) => { Shell.navigate("Settings",self.options[i]); }
         }
         view := Flickable {
             vertical-stretch: 1; viewport-width: self.width; viewport-height: max(self.height, sheet.preferred-height);
             sheet := VerticalLayout { x: 0px; width: min(680px,view.width - 4px); height: self.preferred-height; alignment: start; spacing: Theme.space-3;
-                if Shell.page-id != "Server": AppearancePanel {}
+                if Shell.page-id == "" || Shell.page-id == "Appearance": AppearancePanel {}
+                if Shell.page-id == "General": GeneralPanel {}
                 if Shell.page-id == "Server": VerticalLayout {
                     spacing: 10px;
                     for item in Connection.servers: LibraryRow {
