@@ -5456,10 +5456,12 @@ dependencies = [
  "pp-app",
  "pp-audio",
  "pp-styles",
+ "pp-subsonic",
  "pp-theme",
  "pp-ui",
  "serde_json",
  "slint",
+ "tempfile",
  "tokio",
  "tracing",
 ]
