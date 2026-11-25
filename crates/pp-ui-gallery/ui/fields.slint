@@ -1,0 +1,65 @@
+import { Caption, Field, Glyph, Icons, Label, PreviewState, SectionHeader, Slider, Theme, Scrollbar } from "../../pp-ui/ui/patina.slint";
+import { Samples } from "samples.slint";
+
+export component Fields inherits VerticalLayout {
+    spacing: Theme.space-4; alignment: start;
+    in-out property <string> query <=> jump.value;
+    public function focus-search() { jump.focus-input(); }
+    HorizontalLayout {
+        spacing: Theme.space-6;
+        VerticalLayout {
+            alignment: start; spacing: Theme.space-3; width: (root.width - Theme.space-6) / 2;
+            SectionHeader { title: "Fields and keys"; }
+            for state[i] in [PreviewState.rest, PreviewState.hover, PreviewState.pressed, PreviewState.focus, PreviewState.disabled, PreviewState.invalid]: HorizontalLayout {
+                spacing: Theme.space-3; height: Theme.control;
+                Caption { text: i == 5 ? "Invalid" : Samples.labels[i]; width: 66px; }
+                Field {
+                    icon: Icons.server; label: "Server address"; preview: state;
+                    value: i == 5 ? "music.example" : "https://music.example.net";
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-2; height: Theme.control;
+                Glyph { source: Icons.triangle-alert; ink: Theme.roles.error; }
+                Caption { text: "No server answered at that address. Check it and try again."; color: Theme.roles.error; horizontal-stretch: 1; wrap: word-wrap; }
+            }
+            SectionHeader { title: "Search"; }
+            jump := Field { search: true; placeholder: "Jump to anything"; label: "Jump to anything"; }
+            for state[i] in [PreviewState.hover,PreviewState.pressed,PreviewState.focus,PreviewState.disabled]: Field {
+                search: true; placeholder: Samples.labels[i + 1]; label: "Search"; preview: state;
+            }
+        }
+        VerticalLayout {
+            alignment: start; spacing: Theme.space-3; width: (root.width - Theme.space-6) / 2;
+            SectionHeader { title: "Sliders"; }
+            for state[i] in [PreviewState.rest, PreviewState.hover, PreviewState.pressed, PreviewState.focus, PreviewState.disabled]: HorizontalLayout {
+                spacing: Theme.space-3; height: Theme.control;
+                Caption { text: Samples.labels[i]; width: 68px; }
+                Slider { width: (root.width / 2 - 116px) * 0.37; label: "Volume"; value: 40; preview: state; }
+                Slider { horizontal-stretch: 1; label: "Track position"; maximum: 399; step: 5; page-step: 30; value: 103; waveform: true; peaks: Samples.peaks; preview: state; }
+            }
+            SectionHeader { title: "Waveform progress"; }
+            HorizontalLayout {
+                spacing: Theme.space-3; height: Theme.control;
+                Caption { text: floor(seek.value / 60) + ":" + (Math.mod(floor(seek.value),60) < 10 ? "0" : "") + Math.mod(floor(seek.value),60); }
+                seek := Slider { horizontal-stretch: 1; label: "Track position"; maximum: 399; value: 103; step: 5; page-step: 30; waveform: true; peaks: Samples.peaks; value-description: round(self.value) + " of 399 seconds"; }
+                Caption { text: "6:39"; }
+            }
+            HorizontalLayout {
+                height: Theme.control; spacing: Theme.space-3;
+                Caption { text: "Loading"; }
+                Slider { label: "Waveform loading"; waveform: true; maximum: 574; step: 5; page-step: 30; }
+                Caption { text: "9:34"; }
+            }
+            SectionHeader { title: "Scrollbars"; }
+            HorizontalLayout {
+                height: 100px; spacing: Theme.space-3;
+                for state[i] in [PreviewState.rest, PreviewState.hover, PreviewState.pressed, PreviewState.focus, PreviewState.disabled]: VerticalLayout {
+                    spacing: Theme.space-2; width: (root.width / 2 - 80px) / 5;
+                    Scrollbar { x: (parent.width - self.width) / 2; preview: state; position: 0.35; visible-fraction: 0.5; height: 68px; }
+                    Caption { text: Samples.labels[i]; font-size: Theme.text-xs; horizontal-alignment: center; }
+                }
+            }
+        }
+    }
+}

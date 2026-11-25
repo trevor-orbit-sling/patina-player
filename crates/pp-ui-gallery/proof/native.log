@@ -1,0 +1,50 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] before: nothing is mounted under /tmp/pp-headless-P61CCB
+ 08:57:40 up 2 days, 11 min,  1 user,  load average: 12.29, 14.16, 13.64
+PASS pointer selects Light
+PASS arrow selects Dark
+PASS pointer selects Rose
+PASS primary button activates
+PASS disabled and busy samples reject activation
+PASS Ctrl+K opens Inputs
+PASS Ctrl+K focuses editable search
+PASS pointer opens Library
+1360 × 860  crates/pp-ui-gallery/proof/interaction-context.png
+PASS context menu accepts keyboard selection
+PASS pointer opens Feedback
+PASS opens modal confirmation
+1360 × 860  crates/pp-ui-gallery/proof/interaction-dialog.png
+PASS Escape dismisses dialog
+PASS font picker selects JetBrains Mono
+PASS font applied to Theme
+1360 × 860  crates/pp-ui-gallery/proof/interaction-font.png
+PASS 900 × 600 native window
+900 × 600  crates/pp-ui-gallery/proof/interaction-900.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-light-controls.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-light-inputs.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-light-library.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-light-feedback.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-dark-controls.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-dark-inputs.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-dark-library.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-dark-feedback.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-black-controls.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-black-inputs.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-black-library.png
+1360 × 860  crates/pp-ui-gallery/proof/native-verdigris-black-feedback.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-light-controls.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-light-inputs.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-light-library.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-light-feedback.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-dark-controls.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-dark-inputs.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-dark-library.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-dark-feedback.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-black-controls.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-black-inputs.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-black-library.png
+1360 × 860  crates/pp-ui-gallery/proof/native-rose-black-feedback.png
+ 08:58:11 up 2 days, 12 min,  1 user,  load average: 10.34, 13.47, 13.42
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] after: nothing is mounted under /tmp/pp-headless-P61CCB
+[headless] runtime dir left in place: /tmp/pp-headless-P61CCB

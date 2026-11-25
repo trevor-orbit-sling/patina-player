@@ -1,0 +1,124 @@
+import { PatinaWindow, Theme, ThemeMode, Fonts, Button, Caption, Label, Icons, Segmented, Scrollbar, Popover, Menu, MenuAction, ConfirmDialog, Toast } from "../../pp-ui/ui/patina.slint";
+export { PatinaWindow, Theme, ThemeMode, MaterialRoles, MenuAction, MenuNavigation } from "../../pp-ui/ui/patina.slint";
+import { Controls } from "controls.slint";
+import { Fields } from "fields.slint";
+import { Library } from "library.slint";
+import { Feedback } from "feedback.slint";
+
+export component Gallery inherits PatinaWindow {
+    title: "Patina Player · Native components";
+    preferred-width: 1360px; preferred-height: 860px; min-width: 900px; min-height: 600px; max-width: 10000px; max-height: 10000px;
+    in-out property <int> mode-index: 1;
+    in-out property <int> seed-index;
+    in-out property <int> page;
+    in-out property <int> font-index;
+    callback palette-requested(int,int);
+    out property <int> activation-count;
+    out property <string> notice;
+    public function reset-samples() { fields.query = ""; commands.focus(); root.notice = ""; }
+    out property <string> query: fields.query;
+    out property <bool> dialog-open: confirm-popup.is-open;
+    function notify(message: string) { activation-count += 1; notice = message; expiry.restart(); }
+    changed page => { viewport.viewport-y = 0px; notice = ""; }
+    changed font-index => { Theme.font-ui = font-index == 0 ? "" : Fonts.names[font-index]; }
+    expiry := Timer { interval: 2700ms; running: false; triggered => { root.notice = ""; self.stop(); } }
+    commands := FocusScope {
+        init => { self.focus(); }
+        capture-key-pressed(e) => {
+            if e.modifiers.control && e.text.to-lowercase() == "k" {
+                root.page = 1; fields.focus-search(); return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            bar := Rectangle {
+                height: Theme.headerbar + Theme.space-2; background: Theme.roles.surface-container;
+                HorizontalLayout {
+                    padding-left: Theme.space-5; padding-right: Theme.space-5; spacing: Theme.space-3;
+                    Label { text: "Patina Player"; font-weight: 700; }
+                    Caption { text: "Native components"; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Caption { text: "Mode"; font-size: Theme.text-xs; }
+                    Segmented { y: (parent.height - self.height) / 2; width: 174px; label: "Mode"; options: ["Light","Dark","Black"]; current <=> root.mode-index; changed(i) => { root.mode-index = i; root.palette-requested(i,root.seed-index); } }
+                    Caption { text: "Seed"; font-size: Theme.text-xs; }
+                    Segmented { y: (parent.height - self.height) / 2; width: root.font-index == 0 ? 150px : 190px; label: "Seed"; options: ["Verdigris","Rose"]; current <=> root.seed-index; changed(i) => { root.seed-index = i; root.palette-requested(root.mode-index,i); } }
+                    font := Button {
+                        y: (parent.height - self.height) / 2;
+                        label: root.font-index == 0 ? "System font" : Fonts.labels[root.font-index]; icon: Icons.type;
+                        activated => { font-popup.show(); }
+                        font-popup := PopupWindow {
+                            x: font.width - self.width; y: font.height + 4px; width: 256px; height: 320px;
+                            close-policy: close-on-click-outside; forward-focus: picker;
+                            Popover {
+                                picker := FocusScope {
+                                    init => { self.focus(); font-list.viewport-y = -max(0px, min(font-list.viewport-height - font-list.height, Theme.row * root.font-index)); }
+                                    key-pressed(e) => {
+                                        if e.text == Key.Escape { font-popup.close(); return accept; }
+                                        if e.text == Key.DownArrow || e.text == Key.UpArrow {
+                                            root.font-index = Math.mod(root.font-index + Fonts.names.length + (e.text == Key.DownArrow ? 1 : -1), Fonts.names.length);
+                                            font-list.viewport-y = -clamp(Theme.row * root.font-index,0px,font-list.viewport-height - font-list.height);
+                                            return accept;
+                                        }
+                                        if e.text == Key.Return { font-popup.close(); return accept; } return reject;
+                                    }
+                                    font-list := Flickable {
+                                        x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+                                        viewport-width: self.width; viewport-height: Theme.row * Fonts.names.length;
+                                        VerticalLayout {
+                                            width: font-list.width; alignment: start;
+                                            for name[i] in Fonts.labels: Button {
+                                                height: Theme.row; label: name; selected: i == root.font-index; kind: segment;
+                                                activated => { root.font-index = i; font-popup.close(); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.roles.outline-variant; }
+            HorizontalLayout {
+                padding-left: Theme.space-5; padding-right: Theme.space-5; spacing: Theme.space-4; height: 60px;
+                Label { text: "Components"; font-size: Theme.text-xl; font-weight: 650; }
+                Rectangle { horizontal-stretch: 1; }
+                Segmented { y: (parent.height - self.height) / 2; width: 380px; label: "Component group"; options: ["Controls","Inputs","Library","Feedback"]; current <=> root.page; changed(i) => { root.page = i; } }
+            }
+            canvas := Rectangle {
+                vertical-stretch: 1;
+                viewport := Flickable {
+                    width: parent.width; height: parent.height;
+                    viewport-width: self.width;
+                    viewport-height: max(self.height, sheet.height + 40px);
+                    sheet := Rectangle {
+                        x: Theme.space-5; y: 8px; width: viewport.width - 2 * Theme.space-5;
+                        height: root.page == 0 ? controls.preferred-height : root.page == 1 ? fields.preferred-height : root.page == 2 ? library.preferred-height : feedback.preferred-height;
+                        controls := Controls { visible: root.page == 0; message(s) => { root.notify(s); } }
+                        fields := Fields { visible: root.page == 1; }
+                        library := Library { visible: root.page == 2; message(s) => { root.notify(s); } }
+                        feedback := Feedback {
+                            visible: root.page == 3; message(s) => { root.notify(s); }
+                            open-dialog => { confirm-popup.open(); }
+                        }
+                    }
+                }
+                if viewport.viewport-height > viewport.height: Scrollbar {
+                    x: parent.width - self.width; height: parent.height;
+                    visible-fraction: viewport.height / viewport.viewport-height;
+                    position: -viewport.viewport-y / max(1px, viewport.viewport-height - viewport.height);
+                    scrolled(v) => { viewport.viewport-y = -v * (viewport.viewport-height - viewport.height); }
+                }
+            }
+        }
+    }
+    if root.notice != "": Toast {
+        x: (parent.width - self.width) / 2; y: parent.height - self.height - Theme.space-5;
+        width: min(420px, parent.width); message: root.notice; action: "Dismiss"; action-invoked => { root.notice = ""; }
+    }
+    confirm-popup := ConfirmDialog {
+        title: "Delete playlist?"; message: "The tracks will stay in your library.";
+        destructive: true; confirm: "Delete playlist";
+        confirmed => { root.notify("Playlist deleted"); }
+    }
+}

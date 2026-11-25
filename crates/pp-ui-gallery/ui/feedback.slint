@@ -1,0 +1,61 @@
+import { Banner, Button, Caption, DialogBody, EmptyState, Glyph, Icons, Label, Menu, Popover, PopoverAnchor, SectionHeader, Theme, Toast, Tooltip } from "../../pp-ui/ui/patina.slint";
+import { Samples } from "samples.slint";
+
+export component Feedback inherits VerticalLayout {
+    callback message(string);
+    callback open-dialog();
+    spacing: Theme.space-4; alignment: start;
+    HorizontalLayout {
+        spacing: Theme.space-6;
+        VerticalLayout {
+            width: (root.width - Theme.space-6 * 2) * 0.23; alignment: start; spacing: Theme.space-3;
+            SectionHeader { title: "Menu"; }
+            Menu { actions: Samples.actions; label: "Track actions"; current: 0; invoked(i) => { root.message(Samples.actions[i].title); } }
+            SectionHeader { title: "Popover and tooltip"; }
+            Popover {
+                height: 78px;
+                VerticalLayout { padding: Theme.space-3; spacing: Theme.space-1;
+                    Label { text: "Home server"; font-weight: 650; }
+                    Caption { text: "Local Navidrome · Synced"; }
+                }
+            }
+            HorizontalLayout { alignment: start; Tooltip { message: "Queue"; shortcut: "Ctrl Q"; } }
+        }
+        VerticalLayout {
+            width: (root.width - Theme.space-6 * 2) * 0.42; alignment: start; spacing: Theme.space-3;
+            SectionHeader { title: "Messages"; }
+            Banner { error: true; message: "Can’t reach Home server. Your library is still here; streaming is paused."; action: "Try again"; action-invoked => { root.message("Retry requested"); } }
+            Banner { message: "Syncing library · 18,400 of 48,213 tracks"; progress: 0.38; }
+            Toast { message: "Added 2 tracks to the queue"; action: "Undo"; action-invoked => { root.message("Removed 2 tracks from the queue"); } }
+            SectionHeader { title: "Dialog"; }
+            DialogBody {
+                title: "Delete playlist?"; message: "The tracks will stay in your library."; confirm: "Delete playlist"; destructive: true;
+                dismissed => { root.message("Cancelled"); } confirmed => { root.open-dialog(); }
+            }
+            HorizontalLayout {
+                alignment: start; spacing: Theme.space-2;
+                Button { label: "Open dialog"; activated => { root.open-dialog(); } }
+                anchor := Button {
+                    label: "Server details"; icon: Icons.server;
+                    activated => { pop.open(); }
+                    pop := PopoverAnchor {
+                        popup-width: 255px; popup-height: 96px;
+                        VerticalLayout {
+                            padding: Theme.space-4; spacing: Theme.space-1;
+                            Label { text: "Home server"; font-weight: 650; }
+                            Caption { text: "Local Navidrome"; }
+                            Caption { text: "Synced · Just now"; }
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            width: (root.width - Theme.space-6 * 2) * 0.35; alignment: start; spacing: Theme.space-4;
+            SectionHeader { title: "Empty and no match"; }
+            EmptyState { title: "This playlist is empty"; message: "Drag tracks here, or right-click a track and choose Add to playlist."; icon: Icons.list-music; action: "Browse albums"; action-invoked => { root.message(self.action); } }
+            Rectangle { height: 1px; background: Theme.roles.outline-variant; }
+            EmptyState { title: "No albums match these filters"; message: "Lossless · Ambient · 1990s"; icon: Icons.list-filter; action: "Clear filters"; action-invoked => { root.message(self.action); } }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+import { Icons, MenuAction, PreviewState } from "../../pp-ui/ui/patina.slint";
+
+export global Samples {
+    out property <[PreviewState]> states: [PreviewState.rest, PreviewState.hover, PreviewState.pressed, PreviewState.focus, PreviewState.disabled, PreviewState.selected, PreviewState.busy];
+    out property <[string]> labels: ["Default", "Hover", "Pressed", "Focus", "Disabled", "Selected", "Busy"];
+    out property <[MenuAction]> actions: [
+        { title: "Play now", icon: Icons.play, hint: "↵" },
+        { title: "Play next", icon: Icons.list-start, hint: "Ctrl ↵" },
+        { title: "Add to queue", icon: Icons.list-end, hint: "Alt ↵" },
+        { title: "Add to playlist", icon: Icons.list-plus, divider-before: true },
+        { title: "Go to album", icon: Icons.disc-3 },
+        { title: "Go to artist", icon: Icons.mic-vocal },
+        { title: "Favourite", icon: Icons.heart, hint: "F", divider-before: true },
+        { title: "Download for offline", icon: Icons.download, disabled: true },
+        { title: "Track details", icon: Icons.info, hint: "Ctrl I", divider-before: true }
+    ];
+    out property <[image]> covers: [@image-url("../assets/heaven.png"), @image-url("../assets/blue.png"), @image-url("../assets/idler.png"), @image-url("../assets/knives.png"), @image-url("../assets/green.png"), @image-url("../assets/lamp.png"), @image-url("../assets/satchidananda.png"), @image-url("../assets/illinois.png")];
+    out property <[float]> peaks: [0.08,0.18,0.32,0.5,0.39,0.65,0.82,0.54,0.33,0.62,0.39,0.72,0.66,0.91,0.5,0.64,0.76,0.99,0.78,0.63,0.48,0.7,0.38,0.26,0.35,0.22,0.6,0.72,0.48,0.84,0.68,0.9,0.54,0.69,0.45,0.31,0.42,0.28,0.24,0.08,0.13,0.31,0.54,0.69,0.77,0.52,0.8,0.47,0.6,0.37,0.51,0.72,0.91,0.79,0.57,0.78,0.32,0.43,0.36,0.15,0.3,0.19,0.4,0.27,0.12];
+}

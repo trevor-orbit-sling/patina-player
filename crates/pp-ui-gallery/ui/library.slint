@@ -1,0 +1,72 @@
+import { AlbumTile, Button, Caption, ContextMenu, Icons, LibraryRow, PreviewState, SectionHeader, Theme } from "../../pp-ui/ui/patina.slint";
+import { Samples } from "samples.slint";
+
+export component Library inherits Rectangle {
+    callback message(string);
+    private property <int> album-selected: -1;
+    private property <int> row-selected: -1;
+    private property <string> subject;
+    preferred-height: body.preferred-height;
+    function context(title: string, x: length, y: length) {
+        root.subject = title;
+        menu.open-at(x - root.absolute-position.x, y - root.absolute-position.y);
+    }
+    body := VerticalLayout {
+        alignment: start; spacing: Theme.space-3;
+        SectionHeader { title: "Album tiles"; }
+        HorizontalLayout {
+            spacing: Theme.space-4;
+            for name[i] in ["Heaven or Las Vegas", "Blue", "GREEN", "The Idler Wheel Is Wiser Than the Driver of the Screw and Whipping Cords Will Serve You More Than Ropes Will Ever Do", "Illinois", "千のナイフ", "Dots and Loops", "Loading"]: VerticalLayout {
+                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: Theme.space-2;
+                Caption { height: 20px; font-size: Theme.text-xs; text: ["Default", "Hover", "Pressed", "Focus", "Disabled", "Selected", "Missing cover", "Loading"][i]; }
+                tile := AlbumTile {
+                    width: (root.width - 7 * Theme.space-4) / 8; title: name;
+                    artist: ["Cocteau Twins · 1990", "Joni Mitchell", "吉村弘", "Fiona Apple", "Sufjan Stevens", "坂本龍一", "Stereolab"][i];
+                    art: i >= 6 ? @image-url("") : Samples.covers[[0,1,4,2,7,3][i]];
+                    preview: i == 7 ? PreviewState.busy : i < 6 ? Samples.states[i] : PreviewState.rest;
+                    selected: root.album-selected == i; favourite: i == 1;
+                    activated => { root.album-selected = i; }
+                    play => { root.message("Play " + name); }
+                    context-requested(x,y) => { root.context(name, self.absolute-position.x + x, self.absolute-position.y + y); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-6;
+            VerticalLayout {
+                width: (root.width - Theme.space-6 * 2) * 3 / 9; alignment: start; spacing: 2px;
+                SectionHeader { title: "Two-line rows"; }
+                for name[i] in ["GREEN", "雨降る夜の向こう", "Journey in Satchidananda", "A Case of You", "Illinois", "Cherry-coloured Funk", "The Black Hawk War, or, How to Demolish an Entire Civilization and Still Feel Good About Yourself in the Morning"]: LibraryRow {
+                    kind: two-line; title: name; artist: ["吉村弘","Lamp","Alice Coltrane","Joni Mitchell","Sufjan Stevens","Cocteau Twins","Sufjan Stevens"][i];
+                    time: ["5:03","4:11","6:39","4:20","2:14","3:12","2:14"][i];
+                    art: Samples.covers[[4,5,6,1,7,0,7][i]]; preview: i == 6 ? PreviewState.dragging : Samples.states[i];
+                    activated => { root.message(name); }
+                    context-requested(x,y) => { root.context(name, self.absolute-position.x + x, self.absolute-position.y + y); }
+                }
+            }
+            VerticalLayout {
+                width: (root.width - Theme.space-6 * 2) * 2 / 9; alignment: start; spacing: 2px;
+                SectionHeader { title: "List rows"; }
+                for name[i] in ["Albums", "Artists", "Playlists", "Settings", "Offline", "Tracks", "Drop tracks here"]: LibraryRow {
+                    title: name; icon: [Icons.disc-3,Icons.mic-vocal,Icons.list-music,Icons.settings,Icons.download,Icons.music,Icons.list-plus][i];
+                    preview: i == 6 ? PreviewState.drop-target : Samples.states[i]; current: i == 5;
+                    activated => { root.message(name); }
+                }
+            }
+            VerticalLayout {
+                width: (root.width - Theme.space-6 * 2) * 4 / 9; alignment: start; spacing: 2px;
+                SectionHeader { title: "Track table"; }
+                for name[i] in ["Journey in Satchidananda","A Case of You","GREEN","Cherry-coloured Funk","雨降る夜の向こう","The Black Hawk War"]: LibraryRow {
+                    kind: track; title: name; number: i + 1;
+                    artist: ["Alice Coltrane","Joni Mitchell","吉村弘","Cocteau Twins","Lamp","Sufjan Stevens"][i];
+                    album: ["Journey in Satchidananda","Blue","GREEN","Heaven or Las Vegas","ランプ幻想","Illinois"][i];
+                    art: Samples.covers[[6,1,4,0,5,7][i]]; time: ["6:39","4:20","5:03","3:12","4:11","2:14"][i];
+                    preview: Samples.states[i]; current: i == 0; selected: root.row-selected == i;
+                    activated => { root.row-selected = i; }
+                    context-requested(x,y) => { root.context(name, self.absolute-position.x + x, self.absolute-position.y + y); }
+                }
+            }
+        }
+    }
+    menu := ContextMenu { x: 0px; y: 0px; actions: Samples.actions; label: root.subject; invoked(i) => { root.message(Samples.actions[i].title + " · " + root.subject); } }
+}

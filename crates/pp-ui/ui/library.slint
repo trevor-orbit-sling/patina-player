@@ -1,0 +1,114 @@
+import { Theme } from "theme.slint";
+import { ActionSurface, Caption, Glyph, Label, PreviewState } from "base.slint";
+import { Icons } from "icons.slint";
+import { Button, ButtonKind } from "buttons.slint";
+
+export component SectionHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> detail;
+    spacing: Theme.space-3; height: Theme.control;
+    Label { text: root.title; font-size: Theme.text-l; font-weight: 650; }
+    if root.detail != "": Caption { text: root.detail; }
+    Rectangle { horizontal-stretch: 1; }
+    @children
+}
+export component Cover inherits Rectangle {
+    in property <image> art;
+    clip: true;
+    border-radius: Theme.radius-m; background: Theme.roles.surface-container-highest;
+    if root.art.width > 0: Image { source: root.art; image-fit: cover; }
+    if root.art.width == 0: Glyph { source: Icons.disc-album; width: parent.width * 0.34; }
+}
+export component Skeleton inherits Rectangle {
+    background: Theme.roles.surface-container-highest;
+    border-radius: Theme.radius-xs;
+}
+export component AlbumTile inherits ActionSurface {
+    in property <string> title;
+    in property <string> artist;
+    in property <image> art;
+    in property <bool> favourite;
+    callback play();
+    label: title + " · " + artist;
+    width: Theme.tile; height: self.width + 46px;
+    border-radius: Theme.radius-m;
+    Tooltip { Rectangle {
+        width: min(460px, hint.preferred-width + 16px); height: hint.preferred-height + 10px;
+        border-radius: Theme.radius-xs; background: Theme.roles.inverse-surface;
+        hint := Caption { x: 8px; y: 5px; width: parent.width - 16px; text: root.label; color: Theme.roles.inverse-on-surface; wrap: word-wrap; }
+    } }
+    double-activated => { root.play(); }
+    key-input(e) => { if e.text == Key.Return { root.play(); return accept; } return reject; }
+    if root.working: VerticalLayout {
+        spacing: Theme.space-1;
+        Skeleton { height: self.width; border-radius: Theme.radius-m; }
+        Skeleton { x: 0px; width: root.width * 0.8; height: 12px; }
+        Skeleton { x: 0px; width: root.width * 0.5; height: 10px; }
+        Rectangle {}
+    }
+    if !root.working: Rectangle {
+        opacity: root.available ? 1 : 0.4;
+        art := Cover { y: 0px; height: self.width; art: root.art; }
+        if root.on: Rectangle {
+            x: -3px; y: -3px; width: art.width + 6px; height: self.width;
+            border-radius: Theme.radius-m + 3px; border-width: 2px; border-color: Theme.roles.primary;
+        }
+        if root.favourite: Rectangle {
+            width: 22px; height: self.width; x: art.width - self.width - Theme.space-2; y: Theme.space-2;
+            border-radius: self.height / 2; background: Theme.roles.surface;
+            Glyph { source: Icons.heart-filled; width: 12px; ink: Theme.roles.primary; }
+        }
+        if root.hot || root.focused || root.down: Button {
+            x: Theme.space-2; y: art.height - self.height - Theme.space-2;
+            width: Theme.control; height: self.width; kind: ButtonKind.play; icon: Icons.play; label: "Play " + root.title;
+            activated => { root.play(); }
+        }
+        Label { x: 0px; width: parent.width; horizontal-alignment: left; y: art.height + 4px; height: 21px; text: root.title; font-weight: 600; }
+        Caption { x: 0px; width: parent.width; horizontal-alignment: left; y: art.height + 25px; height: 18px; text: root.artist; }
+    }
+}
+
+export enum RowKind { list, two-line, track }
+export component LibraryRow inherits ActionSurface {
+    in property <RowKind> kind;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    in property <string> time;
+    in property <string> number;
+    in property <image> art;
+    in property <image> icon;
+    in property <bool> current;
+    in property <bool> dragging;
+    in property <bool> drop-target;
+    private property <bool> lifted: dragging || root.preview == PreviewState.dragging;
+    private property <bool> target: drop-target || root.preview == PreviewState.drop-target;
+    private property <bool> tinted: root.on || (current && kind != RowKind.track);
+    private property <color> ink: !root.available ? Theme.ink-disabled : tinted ? Theme.roles.on-secondary-container : Theme.roles.on-surface;
+    label: title + (artist == "" ? "" : " · " + artist) + (time == "" ? "" : " · " + time);
+    accessible-role: list-item; accessible-item-selectable: true; accessible-item-selected: root.on;
+    height: kind == RowKind.two-line ? Theme.row-2 : Theme.row;
+    border-radius: Theme.radius-s;
+    background: lifted ? Theme.roles.surface-container-highest : tinted ? Theme.roles.secondary-container :
+        root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
+    border-color: Theme.roles.primary; border-width: target ? 2px : 0px;
+    drop-shadow-blur: lifted ? Theme.shadow-float.blur : 0px;
+    drop-shadow-offset-y: lifted ? Theme.shadow-float.y : 0px; drop-shadow-color: Theme.shadow-float.ink;
+    HorizontalLayout {
+        padding-left: Theme.space-2; padding-right: Theme.space-2; spacing: Theme.space-3;
+        if root.kind == RowKind.track: Rectangle { width: 24px; if root.current: Glyph { source: Icons.play; ink: Theme.roles.primary; } if !root.current: Caption { text: root.number; } }
+        if root.kind != RowKind.list: Cover {
+            y: (parent.height - self.height) / 2; art: root.art; width: root.kind == RowKind.track ? 24px : 36px; height: self.width; border-radius: Theme.radius-xs;
+        }
+        if root.kind == RowKind.list && root.icon.width > 0: Glyph { y: (parent.height - self.height) / 2; source: root.icon; ink: root.ink; }
+        VerticalLayout {
+            horizontal-stretch: 3; min-width: 0px; preferred-width: 0px; alignment: center;
+            Label { text: root.title; font-weight: root.current ? 650 : 550; color: root.current && root.kind == RowKind.track ? Theme.roles.primary : root.ink; }
+            if root.kind == RowKind.two-line: Caption { text: root.artist; color: root.tinted ? root.ink : Theme.roles.on-surface-variant; }
+        }
+        if root.kind == RowKind.track: Caption { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: root.artist; }
+        if root.kind == RowKind.track: Caption { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: root.album; }
+        if root.time != "": Caption { text: root.time; width: 34px; font-size: Theme.text-xs; horizontal-alignment: right; }
+        if root.kind == RowKind.two-line && (root.hot || root.lifted): Glyph { y: (parent.height - self.height) / 2; source: Icons.grip-vertical; }
+    }
+}
