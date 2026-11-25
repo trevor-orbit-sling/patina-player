@@ -15,11 +15,30 @@ export component TableHeading inherits ActionSurface {
     in property <bool> descending;
     callback resize(float, bool);
     callback move-column(int);
+    callback shift-pointer(length, int);
+    private property <length> pointer-down;
+    private property <bool> dragging;
+    out property <bool> moved-by-pointer;
+    pointer-input(e,x,y) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            self.pointer-down = x; self.dragging = false; self.moved-by-pointer = false;
+        }
+        if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && self.dragging {
+            self.dragging = false;
+            root.shift-pointer(self.absolute-position.x + x, e.kind == PointerEventKind.up ? 1 : -1);
+        }
+    }
+    pointer-moved(x,y,pressed) => {
+        if pressed && (self.dragging || abs(x - self.pointer-down) > 7px) {
+            self.dragging = true; self.moved-by-pointer = true;
+            root.shift-pointer(self.absolute-position.x + x, 0);
+        }
+    }
     height: Theme.control;
     label: column.label;
     accessible-role: button;
     border-radius: Theme.radius-xs;
-    background: root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
+    background: root.dragging ? Theme.roles.surface-container-highest : root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
     HorizontalLayout {
         spacing: Theme.space-1; padding-left: Theme.space-2; padding-right: Theme.space-2;
         Caption { text: root.label; font-weight: 650; }

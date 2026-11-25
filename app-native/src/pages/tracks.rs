@@ -256,7 +256,7 @@ impl Table {
             .sum::<f32>()
             .max(1.0);
         let mut start = 0.0;
-        let columns = shown
+        let columns: Vec<_> = shown
             .into_iter()
             .map(|i| {
                 let column = COLUMNS[i];
@@ -278,7 +278,16 @@ impl Table {
             .collect();
         let m = ui.global::<TracksModel>();
         m.set_table_width(start);
-        m.set_columns(model(columns));
+        let current = m.get_columns();
+        if current.row_count() == columns.len() {
+            for (index, column) in columns.into_iter().enumerate() {
+                if current.row_data(index).as_ref() != Some(&column) {
+                    current.set_row_data(index, column);
+                }
+            }
+        } else {
+            m.set_columns(model(columns));
+        }
     }
 }
 
@@ -495,7 +504,9 @@ async fn selected_ids(
     let mut pending = indices.into_iter().peekable();
     while let Some(first) = pending.next() {
         let mut wanted = vec![first];
-        while pending.peek().is_some_and(|next| *next - first < BLOCK) {
+        while pending.peek().is_some_and(|next| {
+            *next - first < 5000 && *next - *wanted.last().unwrap_or(&first) < BLOCK
+        }) {
             wanted.extend(pending.next());
         }
         let span = (wanted.last().copied().unwrap_or(first) - first + 1) as u32;
@@ -712,11 +723,36 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         let weak = ui.as_weak();
         let state = state.clone();
         let ctx = ctx.clone();
+        m.on_place_column(move |key, x| {
+            let Some(ui) = weak.upgrade() else { return };
+            let Some(index) = column_index(&key) else {
+                return;
+            };
+            let columns = ui.global::<TracksModel>().get_columns();
+            let before = columns.iter().find(|c| x < c.start + c.width / 2.0);
+            if before.as_ref().is_some_and(|column| column.key == key) {
+                return;
+            }
+            let mut state = state.borrow_mut();
+            state.order.retain(|&c| c != index);
+            let at = before
+                .and_then(|c| column_index(&c.key))
+                .and_then(|i| state.order.iter().position(|&c| c == i))
+                .unwrap_or(state.order.len());
+            state.order.insert(at, index);
+            state.publish_columns(&ui);
+            state.save_columns(&ctx);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let state = state.clone();
+        let ctx = ctx.clone();
         m.on_order(move |sort, direction| {
             let Some(ui) = weak.upgrade() else { return };
             let mut state = state.borrow_mut();
             state.query.desc = if direction < 0 {
-                state.query.sort == sort && !state.query.desc
+                sort == state.query.sort && !state.query.desc
             } else {
                 direction == 1
             };

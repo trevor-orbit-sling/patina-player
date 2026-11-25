@@ -5,6 +5,7 @@ import { Connection } from "onboarding.slint";
 
 export component TracksPage inherits Rectangle {
     private property <string> account: Connection.active-id;
+    private property <bool> has-filters: filter.value != "" || TracksModel.favourite || TracksModel.lossless;
     private property <int> revision: Shell.library-revision;
     function mount() {
         TracksModel.mount("Tracks", "");
@@ -45,6 +46,10 @@ export component TracksPage inherits Rectangle {
             }
             Rectangle { horizontal-stretch: 1; }
         }
-        TrackTable { label: "Tracks"; vertical-stretch: 1; }
+        TrackTable {
+            label: "Tracks"; vertical-stretch: 1;
+            empty-title: root.has-filters ? "No tracks match" : "No tracks yet";
+            empty-message: root.has-filters ? "Change or clear the filters to see more tracks." : "Tracks appear here after your library syncs.";
+        }
     }
 }

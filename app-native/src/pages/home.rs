@@ -9,10 +9,16 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     let home = ui.global::<HomeModel>();
     {
         let ctx = ctx.clone();
+        let weak = ui.as_weak();
         home.on_play(move |kind, id, command| {
+            let Some(ui) = weak.upgrade() else { return };
+            let target = ui.global::<Connection>().get_active_id().to_string();
             let kind = kind.to_string();
             let id = id.to_string();
             ctx.submit(move |app, _| async move {
+                if account(&app) != target {
+                    return Ok(());
+                }
                 let tracks = actions::tracks(&app, &kind, id).await?;
                 actions::play(&app, tracks, command).await
             });

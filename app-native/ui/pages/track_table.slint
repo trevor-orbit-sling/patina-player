@@ -27,6 +27,7 @@ export global TracksModel {
     callback layout(float);
     callback resize(string, float, bool);
     callback move-column(string, int);
+    callback place-column(string, float);
     callback order(string, int);
     callback retry();
     callback choose(int, bool, bool);
@@ -49,6 +50,7 @@ export component TrackTable inherits Rectangle {
     private property <TableTrack> picked;
     private property <string> column-key;
     private property <bool> column-sortable;
+    private property <length> column-target: -1px;
     private property <int> request: TracksModel.request-id;
     private property <length> available: root.width - 14px;
     changed available => { TracksModel.layout(max(0, root.available / 1px)); }
@@ -108,19 +110,31 @@ export component TrackTable inherits Rectangle {
                 else { return reject; }
                 return accept;
             }
-            Rectangle {
+            header := Rectangle {
                 clip: true; height: Theme.control; y: 0px; width: root.available;
                 background: Theme.roles.surface-container-low;
                 for column in TracksModel.columns: heading := TableHeading {
                     column: column; order: TracksModel.sort; descending: TracksModel.descending;
                     x: column.start * 1px - viewport.scroll-x; width: column.width * 1px;
-                    activated => { if column.sortable { viewport.scroll-to(0px); TracksModel.order(column.key, -1); } }
+                    activated => { if column.sortable && !self.moved-by-pointer { viewport.scroll-to(0px); TracksModel.order(column.key, -1); } }
+                    changed focused => { if self.focused { viewport.reveal-column(column.start * 1px, column.width * 1px); } }
+                    shift-pointer(x,drop) => {
+                        if drop == 1 {
+                            TracksModel.place-column(column.key, (x - header.absolute-position.x + viewport.scroll-x) / 1px);
+                            root.column-target = -1px;
+                        } else {
+                            root.column-target = drop == 0 ? x - header.absolute-position.x : -1px;
+                        }
+                    }
                     resize(w,save) => { TracksModel.resize(column.key, w, save); }
                     move-column(step) => { TracksModel.move-column(column.key, step); }
                     context-requested(x,y) => {
                         root.column-key = column.key; root.column-sortable = column.sortable;
                         column-menu.open-at(self.absolute-position.x - column-menu.absolute-position.x + x, self.absolute-position.y - column-menu.absolute-position.y + y);
                     }
+                }
+                if root.column-target >= 0px && root.column-target < header.width: Rectangle {
+                    x: root.column-target; width: 2px; height: parent.height; background: Theme.roles.primary;
                 }
             }
             viewport := VirtualViewport {
@@ -197,7 +211,7 @@ export component TrackTable inherits Rectangle {
             { title: "Go to artist", icon: Icons.mic-vocal, hint: "", disabled: root.picked.artist-id == "" || TracksModel.selected-count > 1, divider-before: false }
         ];
         invoked(i) => {
-            if i == 3 { Shell.navigate("Album", root.picked.album-id); }
+            if i == 3 { Shell.navigate("Album", root.picked.album-id + "\n" + root.picked.id); }
             else if i == 4 { Shell.navigate("Artist", root.picked.artist-id); }
             else { TracksModel.perform(root.menu-index, i, ""); }
         }

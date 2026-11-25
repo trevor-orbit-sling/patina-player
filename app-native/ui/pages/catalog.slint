@@ -1,4 +1,4 @@
-import { Theme, Icons, Label, Caption, SectionHeader, Button, Field, Segmented, Slider, AlbumTile, LibraryRow, Skeleton, Banner, EmptyState, ContextMenu, MenuAction, FocusRing } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, ButtonKind, Label, Caption, SectionHeader, Button, Field, Segmented, Slider, AlbumTile, LibraryRow, Skeleton, Banner, EmptyState, ContextMenu, MenuAction, FocusRing } from "../../../crates/pp-ui/ui/patina.slint";
 import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
 import { Shell } from "../state.slint";
 import { Connection } from "onboarding.slint";
@@ -80,7 +80,10 @@ export component CatalogPage inherits Rectangle {
         padding: Theme.space-5; spacing: Theme.space-3;
         HorizontalLayout {
             spacing: Theme.space-1;
-            Label { text: root.title; font-size: Theme.text-2xl; font-weight: 650; }
+            Label {
+                text: root.title; font-size: Theme.text-2xl; font-weight: 650;
+                max-width: root.fixed-genre == "" ? 235px : max(92px, parent.width - 520px);
+            }
             Caption { text: Catalog.count; }
             Rectangle { horizontal-stretch: 1; }
             sort := Button {
@@ -93,7 +96,7 @@ export component CatalogPage inherits Rectangle {
                 }
             }
             Button {
-                kind: icon; label: Catalog.descending ? "Sorted descending. Switch to ascending" : "Sorted ascending. Switch to descending";
+                kind: ButtonKind.icon; label: Catalog.descending ? "Sorted descending. Switch to ascending" : "Sorted ascending. Switch to descending";
                 icon: Catalog.descending ? Icons.arrow-down : Icons.arrow-up;
                 activated => { root.active-index = 0; grid.scroll-to(0px); Catalog.order(Catalog.sort, true); }
             }
@@ -116,7 +119,7 @@ export component CatalogPage inherits Rectangle {
                 label: "Filter " + root.plural; placeholder: self.label; icon: Icons.search;
                 edited => { root.update-filter(); }
             }
-            if text.value != "": Button { kind: icon; label: "Clear text filter"; icon: Icons.x; activated => { text.value = ""; root.update-filter(); text.focus-input(); } }
+            if text.value != "": Button { kind: ButtonKind.icon; label: "Clear text filter"; icon: Icons.x; activated => { text.value = ""; root.update-filter(); text.focus-input(); } }
             if root.quality-filters: Button {
                 kind: chip; label: "Favourites"; selected: Catalog.favourite;
                 activated => { Catalog.favourite = !Catalog.favourite; root.update-filter(); }
@@ -127,6 +130,7 @@ export component CatalogPage inherits Rectangle {
             }
             if root.fixed-genre != "": Button {
                 kind: chip; label: Catalog.filter-label + " · Remove"; selected: true;
+                max-width: min(230px, parent.width / 3);
                 activated => { Shell.navigate("Albums", ""); }
             }
             Rectangle { horizontal-stretch: 1; }
@@ -163,12 +167,12 @@ export component CatalogPage inherits Rectangle {
                 grid := VirtualViewport {
                     property <length> gap: Theme.space-3;
                     property <length> usable: max(1px, self.width - 14px);
-                    property <length> cell-width: (usable + gap) / columns - gap;
+                    property <length> cell-width: (usable + gap) / self.columns - gap;
                     count: Catalog.error != "" && Catalog.total < 0 ? 0 : Catalog.total < 0 ? 16 : Catalog.total;
                     columns: Catalog.grid ? max(1, floor((usable + gap) / ((Catalog.tile + 112) * 1px + gap))) : 1;
                     row-height: Catalog.grid ? cell-width + 56px : Theme.row-2;
                     window-changed => { root.request(); }
-                    for i in grid.slot-count: Rectangle {
+                    for i in grid.slot-count: slot := Rectangle {
                         property <int> index: grid.first + i;
                         property <CatalogItem> record: Catalog.rows[index - Catalog.offset];
                         property <bool> missing: record.id == "";
@@ -190,8 +194,8 @@ export component CatalogPage inherits Rectangle {
                                 item-menu.open-at(self.absolute-position.x - item-menu.absolute-position.x + x, self.absolute-position.y - item-menu.absolute-position.y + y);
                             }
                         }
-                        if !Catalog.grid && parent.missing: Skeleton { x: 4px; height: 30px; width: parent.width * 0.8; }
-                        if !Catalog.grid && !parent.missing: LibraryRow {
+                        if !Catalog.grid && slot.missing: Skeleton { x: 4px; height: 30px; width: parent.width * 0.8; }
+                        if !Catalog.grid && !slot.missing: LibraryRow {
                             x: 2px; y: 2px; width: max(1px, parent.width - 4px); height: Theme.row-2 - 4px;
                             tab-stop: false; kind: two-line;
                             title: parent.record.title; artist: parent.record.subtitle; art: parent.record.art; time: parent.record.metadata;

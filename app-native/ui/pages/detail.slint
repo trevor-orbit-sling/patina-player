@@ -1,4 +1,4 @@
-import { Theme, Icons, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, ButtonKind, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu } from "../../../crates/pp-ui/ui/patina.slint";
 import { CatalogItem } from "catalog.slint";
 import { TrackTable, TracksModel } from "track_table.slint";
 import { Shell } from "../state.slint";
@@ -132,7 +132,7 @@ export component LibraryDetail inherits Rectangle {
                     }
                     Caption { text: Details.header.subtitle; horizontal-stretch: 1; min-width: 0px; }
                     if Details.header.genre-id != "": Button {
-                        kind: text; label: Details.header.genre; preferred-width: 100px;
+                        kind: text; label: Details.header.genre; preferred-width: 120px; max-width: 120px;
                         activated => { Shell.navigate("Genre", Details.header.genre-id); }
                     }
                 }
@@ -143,7 +143,7 @@ export component LibraryDetail inherits Rectangle {
                         enabled: TracksModel.total > 0; activated => { Details.action(root.kind, root.id, 0); }
                     }
                     if root.kind == "Album": Button {
-                        kind: icon; icon: Icons.shuffle; label: "Shuffle"; enabled: TracksModel.total > 0;
+                        kind: ButtonKind.icon; icon: Icons.shuffle; label: "Shuffle"; enabled: TracksModel.total > 0;
                         activated => { Details.action(root.kind, root.id, 3); }
                     }
                     Button {
@@ -156,9 +156,9 @@ export component LibraryDetail inherits Rectangle {
                     }
                     if root.kind == "Artist": Rectangle {
                         width: Theme.control; height: Theme.control;
-                        Button { kind: icon; icon: Icons.info; label: "Artist information"; activated => { Details.info(root.id); info.open(); } }
+                        Button { kind: ButtonKind.icon; icon: Icons.info; label: "Artist information"; activated => { Details.info(root.id); info.open(); } }
                         info := PopoverAnchor {
-                            popup-width: 400px; popup-height: body.preferred-height;
+                            popup-width: 400px; popup-height: 420px;
                             body := ArtistInfo { artist-id: root.id; }
                         }
                     }
@@ -170,12 +170,12 @@ export component LibraryDetail inherits Rectangle {
             SectionHeader {
                 title: "Albums";
                 Button {
-                    kind: icon; icon: Icons.chevron-left; label: "Previous albums";
+                    kind: ButtonKind.icon; icon: Icons.chevron-left; label: "Previous albums";
                     enabled: album-strip.viewport-x < 0px;
                     activated => { album-strip.viewport-x = min(0px, album-strip.viewport-x + album-strip.width * 0.8); }
                 }
                 Button {
-                    kind: icon; icon: Icons.chevron-right; label: "More albums";
+                    kind: ButtonKind.icon; icon: Icons.chevron-right; label: "More albums";
                     enabled: album-strip.viewport-x > album-strip.width - album-strip.viewport-width;
                     activated => { album-strip.viewport-x = max(album-strip.width - album-strip.viewport-width, album-strip.viewport-x - album-strip.width * 0.8); }
                 }

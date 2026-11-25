@@ -81,7 +81,7 @@ export component QueuePanel inherits Rectangle {
         }
         keys := FocusScope {
             vertical-stretch: 1; visible: QueueModel.current.id != "" || QueueModel.next.length > 0;
-            accessible-role: list; accessible-label: "Queue tracks";
+            accessible-role: AccessibleRole.list; accessible-label: "Queue tracks";
             key-pressed(e) => {
                 let item = root.active < 0 ? QueueModel.current : QueueModel.next[root.active];
                 if e.modifiers.alt && e.text == Key.UpArrow { root.nudge(root.active, -1); }

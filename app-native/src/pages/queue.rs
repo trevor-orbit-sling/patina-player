@@ -94,11 +94,17 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         });
     }
     let ctx = ctx.clone();
+    let weak = ui.as_weak();
     m.on_command(move |cmd, id, before| {
+        let Some(ui) = weak.upgrade() else { return };
+        let account = ui.global::<Connection>().get_active_id().to_string();
         if cmd == "move" && id == before {
             return;
         }
         ctx.submit(move |app, _| async move {
+            if !super::albums::active(&app, &account) {
+                return Ok(());
+            }
             match cmd.as_str() {
                 "clear" => app.queue().clear().await,
                 "play" => app.queue().play_item(id.to_string()).await,

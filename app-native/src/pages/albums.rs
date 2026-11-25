@@ -162,7 +162,7 @@ struct State {
     grid: bool,
     tile: f32,
     window: (i32, i32, i32),
-    block: (i32, i32, i32),
+    block: (i32, i32, i32, i32),
     serial: Arc<AtomicI32>,
     generation: i32,
 }
@@ -177,7 +177,7 @@ impl Default for State {
             grid: true,
             tile: 48.0,
             window: (0, 16, 160),
-            block: (-1, 0, 0),
+            block: (-1, 0, 0, 0),
             serial: Arc::default(),
             generation: 0,
         }
@@ -201,7 +201,7 @@ impl State {
     }
 
     fn invalidate(&mut self, ui: &MainWindow) {
-        self.block = (-1, 0, 0);
+        self.block = (-1, 0, 0, 0);
         self.window.0 = 0;
         let catalog = ui.global::<Catalog>();
         catalog.set_total(-1);
@@ -267,7 +267,7 @@ fn request(ctx: &Context, state: &mut State, delay: Duration) {
     let size = ((pixels.max(1) + 31) / 32 * 32).clamp(32, 320);
     // Artwork is loaded for the visible band, with one small runway on either side.
     let art_band = first / 12 * 12;
-    let signature = (start, art_band, size);
+    let signature = (start, art_band, size, (visible + 11) / 12);
     if state.block == signature {
         return;
     }
@@ -307,11 +307,13 @@ fn request(ctx: &Context, state: &mut State, delay: Duration) {
 
 async fn run_request(app: App, view: View, request: Request, serial: Arc<AtomicI32>) {
     let current = {
+        let serial = serial.clone();
         let account = request.account.clone();
         let route = request.collection.route;
         let generation = request.generation;
         move |ui: &MainWindow| {
-            ui.global::<Connection>().get_active_id() == account
+            serial.load(AtomicOrdering::Relaxed) == generation
+                && ui.global::<Connection>().get_active_id() == account
                 && ui.global::<pp_ui::Shell>().get_page() == route
                 && ui.global::<Catalog>().get_request_id() == generation
         }
@@ -584,16 +586,21 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         let ctx = ctx.clone();
         catalog.on_retry(move || {
             let mut state = state.borrow_mut();
-            state.block = (-1, 0, 0);
+            state.block = (-1, 0, 0, 0);
             request(&ctx, &mut state, Duration::ZERO);
         });
     }
     {
         let ctx = ctx.clone();
         catalog.on_play(move |id, cmd| {
-            let route = state.borrow().collection.detail;
+            let snapshot = state.borrow();
+            let route = snapshot.collection.detail;
+            let account = snapshot.account.clone();
             let id = id.to_string();
             ctx.submit(move |app, _| async move {
+                if !active(&app, &account) {
+                    return Ok(());
+                }
                 let tracks = actions::tracks(&app, route, id).await?;
                 actions::play(&app, tracks, cmd).await
             });
