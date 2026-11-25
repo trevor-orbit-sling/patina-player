@@ -14,7 +14,7 @@ The default run covers:
 - Jump result activation and dismissal, Home, grid and list browsing, filter controls, track table selection and context actions, album, artist, genre and playlist routes.
 - Mini player seek and playback, button and shortcut return to the main window, and collapse back to the library.
 - The server switcher, the connection editor and confirmation dialog, every Settings tab, style failure feedback and dismissible diagnostic toasts.
-- A synced fixture based on the approved mockup. It selects Lyrics left, Over colour and Under cover from Settings, seeks from the waveform and the next lyric cue, toggles the full list, scrolls and resumes follow, nudges the offset, exits with Escape and Collapse, and checks that reopening returns to 3 lines. It also exercises automatic cue advancement and keyboard seeking, plus a 400-line CJK fixture at 900×600 with reduced motion.
+- A synced fixture based on the approved mockup. It selects Lyrics left, Over colour and Under cover from Settings, seeks from the waveform and the next lyric cue, toggles the full list, scrolls and resumes follow, nudges the offset, and exits with Escape and Collapse. It verifies that Mini restores the active lyric view and that returning from the library opens 3 lines. It also exercises automatic cue advancement and keyboard seeking, plus a 400-line CJK fixture at 900×600 with reduced motion.
 
 For a local retest after the initial mirror sync, run `just native-interactions --replay <printed-profile-basename>`. Replay is restricted to this proof's directories under `target/native-proof` and verifies the saved server address. For development, `--phase narrow`, `--phase library` and `--phase settings` limit the walk. `just native-interactions --phase lyrics` runs the synced fixtures in the private compositor without syncing the library. The default command uses a fresh profile and runs all phases.
 
@@ -60,3 +60,11 @@ The long-title fixture recorded `FIXTURE_SEEK 496.0` for the waveform click and 
 - [Mini player at 400×160](interaction-audit/mini.webp)
 
 The walk uses one local account and exercises the controls available on that fixture. Alternate server capabilities, destructive confirmations and every settings permutation remain outside the automated coverage.
+
+## Returning from Now Playing
+
+`just native-interactions --phase now-playing-exit` enters through the transport cover and Ctrl+N. It opens both kinds of popover and seeks before leaving via Collapse, Escape and Back. After each exit, it checks the first sidebar click, an album tile, a compact transport seek and Settings. It also exercises Jump navigation while a quality popover is open and collapse with the queue open at 900×600. The `lyrics` phase covers showing and hiding synced lyrics and leaving Now Playing with each layout active. The default run includes both phases.
+
+At 900×600 the old route carried the open queue into Albums, and its outside-dismiss surface consumed the first tile click. The regression expects that click to open the album. Navigation now closes the overlay queue, clears the player’s transient state and dismisses outstanding window popups before changing routes. A docked queue keeps its reserved space.
+
+The same first tile click in the isolated 900×600 session [before the fix](interaction-audit/now-playing-exit-before.webp) and [after the fix](interaction-audit/now-playing-exit-after.webp).

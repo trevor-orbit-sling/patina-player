@@ -2,6 +2,7 @@ export struct Entry { id: string, title: string, detail: string }
 export global Shell {
     in-out property <length> window-width: 1280px;
     in-out property <length> window-height: 800px;
+    out property <bool> queue-docked: root.window-width >= 1200px;
     in-out property <bool> ready;
     in-out property <int> step: -1;
     in-out property <string> page: "Home";

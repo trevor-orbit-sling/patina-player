@@ -162,7 +162,7 @@ export component NowPlayingPage inherits Rectangle {
     property <bool> lyric-available: self.lyric-state == "ready" && LyricsModel.lines.length > 0;
     property <int> layout: LyricsModel.open && self.lyric-available ? LyricsModel.layout : -1;
     property <bool> has-colour: self.layout == 1;
-    property <bool> queue-docked: root.width >= 1200px;
+    property <bool> queue-docked: Shell.queue-docked;
     property <color> field: root.has-colour ? Theme.roles.primary-container : Theme.roles.surface;
     background: root.field;
     if root.has-colour && NowPlayingModel.cover.width > 0: Rectangle {

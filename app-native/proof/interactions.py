@@ -507,6 +507,89 @@ def now_playing_edges(w, baseline):
     w.node("Open Now Playing")
 
 
+def now_playing_exit(w):
+    """Verify the first real click after returning to the library."""
+
+    def sidebar(name):
+        w.click(
+            lambda label: label == name or label.startswith(name + " · "),
+            ("list item",),
+            region=lambda rect: rect.x < 232,
+        )
+
+    def open_player(keyboard):
+        if keyboard:
+            w.session.chord(0xFFE3, ord("n"))
+        else:
+            w.click("Open Now Playing")
+        w.node("Back to library")
+
+    def quality():
+        w.click(lambda label: label.startswith("Stream quality:"))
+        w.node("Stream quality")
+
+    def check_library():
+        w.node("Open Now Playing")
+        sidebar("Albums")
+        w.node("Filter albums", ("entry",))
+        w.fill("Filter albums", "The Sine Suite")
+        w.click(
+            lambda label: (
+                label == "The Sine Suite" or label.startswith("The Sine Suite · ")
+            ),
+            ("button", "list item"),
+            region=lambda rect: rect.x >= 232,
+            fy=0.3,
+        )
+        w.node("Play album", BUTTON_ROLES)
+        w.click("Playback position", ("slider",), fx=0.32)
+        w.position_is(6 * 0.32)
+        sidebar("Settings")
+        w.node("Theme mode")
+        sidebar("Home")
+        w.node("Recently added")
+
+    open_player(False)
+    w.node("No lyrics for this song")
+    quality()
+    w.click("Close stream quality")
+    w.click("Playback position", ("slider",), fx=0.68)
+    w.position_is(6 * 0.68)
+    w.click("Back to library")
+    check_library()
+    print("PASS first library clicks after pointer entry and collapse", flush=True)
+
+    open_player(True)
+    w.click("About The Sine Suite")
+    w.node("Open album", ("button",))
+    w.key(ESC)
+    w.absent("Open album", ("button",))
+    w.key(ESC)
+    check_library()
+    print("PASS first library clicks after Ctrl+N and Escape", flush=True)
+
+    open_player(False)
+    w.session.chord(0xFFE9, 0xFF51)  # Alt+Left, the shell's Back shortcut.
+    check_library()
+    print("PASS first library clicks after Back", flush=True)
+
+    # Jump has a window-level shortcut. It can navigate while a page popup is
+    # open, leaving the popup's anchor in the discarded player.
+    open_player(True)
+    quality()
+    w.session.ctrl_k()
+    w.node("Jump search", ("entry",))
+    w.fill("Jump search", "The Sine Suite")
+    w.click(
+        lambda label: label.startswith("The Sine Suite · "),
+        ("list item",),
+        region=lambda rect: rect.x >= 320 and 156 < rect.y < 520,
+    )
+    w.node("Play album", BUTTON_ROLES)
+    check_library()
+    print("PASS Jump navigation clears a live Now Playing popup", flush=True)
+
+
 def shell_and_jump(w):
     # The blank titlebar must reach the Wayland compositor. Its controls must
     # keep the same pointer press inside Slint.
@@ -988,6 +1071,33 @@ def narrow(w, config, baseline):
     w.absent("Close queue")
     print("PASS narrow queue outside dismissal and collapse", flush=True)
 
+    if not baseline:
+        w.click(lambda label: label.startswith("Albums · "), ("list item",))
+        w.click("Grid", ("radio button",))
+
+        def behind_overlay(rect):
+            return (
+                232 <= rect.x < 470
+                and 140 < rect.y < 390
+                and rect.width >= 100
+                and rect.height >= 100
+            )
+
+        # Browse can change the saved album sort and grid size earlier in the walk.
+        first_album = w.node(
+            bool, ("button", "list item"), region=behind_overlay
+        ).get_name()
+        w.click("Open Now Playing")
+        w.click("Toggle queue")
+        w.node("Close queue")
+        w.click("Back to library")
+        w.node("Open Now Playing")
+        w.click(first_album, ("button", "list item"), region=behind_overlay, fy=0.3)
+        w.node("Play album")
+        w.absent("Close queue")
+        w.screenshot("now-playing-exit-first-click")
+        print("PASS first album click after collapse with an overlay queue", flush=True)
+
 
 def mockup_fixture(profile):
     """Use the approved demo's own cues and artwork in the Slint proof window."""
@@ -1087,6 +1197,16 @@ def synced_lyrics(w):
             flush=True,
         )
 
+    # The fixture uses Slint's size limits for Mini. Returning can leave it
+    # at the minimum window size, so verify the reading mode after the layout walk.
+    open_player()
+    w.click("Full list", ("radio button",))
+    w.checked("Full list", True, ("radio button",))
+    w.click("Open mini player")
+    w.click("Return to main window")
+    w.checked("Full list", True, ("radio button",))
+    print("PASS Mini returns to the active lyrics view", flush=True)
+
     # Exercise the long-title and CJK data independently of the mockup fixture.
     w.app.terminate()
     w.app.wait(15)
@@ -1154,7 +1274,7 @@ def main():
     )
     parser.add_argument(
         "--phase",
-        choices=("all", "narrow", "library", "settings", "lyrics"),
+        choices=("all", "narrow", "library", "settings", "lyrics", "now-playing-exit"),
         default="all",
     )
     args = parser.parse_args()
@@ -1190,12 +1310,14 @@ def main():
                 failures = now_playing(walk, args.baseline)
                 now_playing_edges(walk, args.baseline)
                 assert not failures, failures
-            if not args.baseline:
+            if args.phase in ("all", "now-playing-exit") and not args.baseline:
+                now_playing_exit(walk)
+            if args.phase != "now-playing-exit" and not args.baseline:
                 shell_and_jump(walk)
                 browse(walk)
                 queue_and_transport(walk)
                 settings(walk)
-        if args.phase in ("all", "narrow") and (
+        if args.phase in ("all", "narrow", "now-playing-exit") and (
             not args.baseline or args.phase == "narrow"
         ):
             narrow(walk, config, args.baseline)

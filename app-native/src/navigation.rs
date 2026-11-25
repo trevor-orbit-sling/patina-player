@@ -1,11 +1,12 @@
-use pp_ui::{LyricsModel, MainWindow, Shell};
-use slint::ComponentHandle;
+use pp_ui::{LyricsModel, MainWindow, Shell, WindowChrome};
+use slint::{ComponentHandle, private_unstable_api::re_exports::WindowInner};
 use std::{cell::RefCell, rc::Rc};
 
 #[derive(Default)]
 struct History {
     entries: Vec<(String, String)>,
     index: usize,
+    mini_lyrics: Option<(bool, bool)>,
 }
 impl History {
     fn visit(&mut self, page: String, id: String) {
@@ -31,15 +32,38 @@ impl History {
         self.entries.push((page, id));
         self.index = self.entries.len() - 1;
     }
-    fn apply(&self, ui: &MainWindow) {
+    fn apply(&mut self, ui: &MainWindow) {
         let shell = ui.global::<Shell>();
         let (page, id) = &self.entries[self.index];
-        shell.set_page_id(id.as_str().into());
-        if page == "Now Playing" && shell.get_page() != "Now Playing" && shell.get_page() != "Mini"
-        {
-            let lyrics = ui.global::<LyricsModel>();
-            lyrics.set_open(true);
+        let current = shell.get_page();
+        let lyrics = ui.global::<LyricsModel>();
+        if current == "Now Playing" && page != "Now Playing" {
+            if page == "Mini" {
+                // Keep the reading choice for the return from the temporary window.
+                self.mini_lyrics = Some((lyrics.get_open(), lyrics.get_full_list()));
+            }
+            // Slint keeps popup input in the window's popup stack. Dismiss it
+            // while its anchors still belong to the outgoing route.
+            WindowInner::from_pub(ui.window()).close_all_popups();
+            ui.global::<WindowChrome>().set_jump_open(false);
+            lyrics.set_open(false);
             lyrics.set_full_list(false);
+            // The narrow drawer is modal. A docked queue can follow the user
+            // because it reserves space and has no outside-dismiss surface.
+            if !shell.get_queue_docked() {
+                shell.invoke_show_queue(false, false);
+            }
+        }
+        shell.set_page_id(id.as_str().into());
+        let mini_lyrics = if current == "Mini" && page != "Mini" {
+            self.mini_lyrics.take()
+        } else {
+            None
+        };
+        if page == "Now Playing" && current != "Now Playing" {
+            let (open, full_list) = mini_lyrics.unwrap_or((true, false));
+            lyrics.set_open(open);
+            lyrics.set_full_list(full_list);
         }
         shell.set_page(page.as_str().into());
         shell.set_can_back(self.index > 0);
