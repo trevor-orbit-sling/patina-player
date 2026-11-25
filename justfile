@@ -19,6 +19,12 @@ quick CRATE:
 cargo +ARGS:
 	flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" cargo {{ARGS}}
 
+# Drive the native UI with a virtual pointer against the seeded local Navidrome.
+[positional-arguments]
+native-interactions *ARGS:
+	CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just cargo build -p patina-player-native --bin patina-player-native --example np_fixture
+	PP_HEADLESS_SIZE=1744x921 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/interactions.py "$@"
+
 # UI-only loop: no Rust build. Open http://localhost:1420/?mock in a browser.
 ui:
 	cd app && pnpm dev

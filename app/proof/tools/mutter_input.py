@@ -3,7 +3,8 @@
 Real compositor input: Mutter delivers these as pointer events with serials, which is what
 xdg_toplevel move/resize need. Only ever talks to the session bus it is started on; headless.sh makes
 that the private one. Runs under the system python (needs gi). Commands on stdin, one per line:
-  move DX DY | down | up | shift | key EVDEV_CODE | quit      ("ok" is printed after each)
+  move DX DY | down [BUTTON] | up [BUTTON] | wheel STEPS | shift | key EVDEV_CODE | quit
+"ok" is printed after each command. The default button is BTN_LEFT (272).
 "shift" taps Left Shift: the first key event makes Mutter add a keyboard to the seat, without which
 no window in a headless session ever receives keyboard focus.
 """
@@ -25,7 +26,10 @@ for line in sys.stdin:
     if parts[0] == "move":
         call("NotifyPointerMotionRelative", GLib.Variant("(dd)", (float(parts[1]), float(parts[2]))))
     elif parts[0] in ("down", "up"):
-        call("NotifyPointerButton", GLib.Variant("(ib)", (272, parts[0] == "down")))  # BTN_LEFT
+        button = int(parts[1]) if len(parts) > 1 else 272
+        call("NotifyPointerButton", GLib.Variant("(ib)", (button, parts[0] == "down")))
+    elif parts[0] == "wheel":
+        call("NotifyPointerAxisDiscrete", GLib.Variant("(ui)", (0, int(parts[1]))))
     elif parts[0] == "key":  # evdev keycode, tap
         for state in (True, False):
             call("NotifyKeyboardKeycode", GLib.Variant("(ub)", (int(parts[1]), state)))

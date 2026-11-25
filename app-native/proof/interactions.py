@@ -1,0 +1,1111 @@
+#!/usr/bin/python3
+"""Drive the native window with Mutter's virtual seat and read back app state."""
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import time
+from pathlib import Path
+
+from PIL import Image
+
+from session import Atspi, GLib, ROOT, WORK, Session
+
+BUTTON_ROLES = (
+    "button",
+    "toggle button",
+    "list item",
+    "radio button",
+    "page tab",
+    "check box",
+    "switch",
+)
+POINTER = re.compile(
+    r"wl_pointer#\d+\.(?:enter\(\d+, wl_surface#\d+, |motion\(\d+, )([\d.]+), ([\d.]+)\)"
+)
+GEOMETRY = re.compile(r"xdg_surface#\d+\.set_window_geometry\(0, 0, (\d+), (\d+)\)")
+TRACK = "Continuous Sine Part "
+SERVER = "http://127.0.0.1:4533"
+ESC = 1
+
+
+def until(predicate, description, timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            value = predicate()
+            if value:
+                return value
+        except GLib.Error:
+            pass  # A virtual row or the popup may be replaced during the read.
+        time.sleep(0.08)
+    raise AssertionError(description)
+
+
+class Walk:
+    def __init__(self, session, binary):
+        self.session = session
+        self.binary = binary
+        self.app = None
+        with (session.profile / "input.log").open("w") as log:
+            self.pointer = subprocess.Popen(
+                ["/usr/bin/python3", ROOT / "app/proof/tools/mutter_input.py"],
+                env=session.env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=log,
+                text=True,
+            )
+        session.processes.append(self.pointer)
+        assert self.pointer.stdout.readline().strip() == "ok"
+        self.trace = None
+        self.position = None
+        self.size = None
+
+    def start(self, binary=None, log="native"):
+        if self.trace:
+            self.trace.close()
+        self.session.env["WAYLAND_DEBUG"] = "1"
+        self.session.env["PATINA_BUTTON_LAYOUT"] = ":minimize,maximize,close"
+        self.app = self.session.start([binary or self.binary], log)
+        self.trace = (self.session.profile / f"{log}.log").open()
+        self.size = None
+        self.session.find("Patina Player", "frame", timeout=45)
+        self.input("shift")
+        self.calibrate()
+
+    def input(self, command):
+        self.pointer.stdin.write(command + "\n")
+        self.pointer.stdin.flush()
+        assert self.pointer.stdout.readline().strip() == "ok", command
+
+    def move(self, dx, dy):
+        self.input(f"move {dx} {dy}")
+        time.sleep(0.075)
+        self.read_trace()
+        return self.position
+
+    def read_trace(self):
+        for line in self.trace:
+            if re.search(r"wl_pointer#\d+\.leave\(", line):
+                self.position = None
+            if match := POINTER.search(line):
+                self.position = tuple(map(float, match.groups()))
+            if match := GEOMETRY.search(line):
+                self.size = tuple(map(int, match.groups()))
+
+    def calibrate(self):
+        self.position = None
+        self.move(-10000, -10000)
+        for row in range(14):
+            for _ in range(16):
+                if self.move(128 if row % 2 == 0 else -128, 0):
+                    return
+            if self.move(0, 88):
+                return
+        raise AssertionError("Could not locate the private Wayland window")
+
+    def point(self, x, y):
+        self.move(0, 0)
+        if not self.position:
+            self.calibrate()
+        for _ in range(8):
+            if abs(self.position[0] - x) < 2 and abs(self.position[1] - y) < 2:
+                return
+            if not self.move(x - self.position[0], y - self.position[1]):
+                self.calibrate()
+        raise AssertionError(f"Pointer at {self.position}, expected {(x, y)}")
+
+    def button(self, command, code=272):
+        self.input(f"{command} {code}")
+        time.sleep(0.055)
+
+    def click_at(self, x, y, code=272, count=1):
+        self.point(x, y)
+        for _ in range(count):
+            self.button("down", code)
+            self.button("up", code)
+        time.sleep(0.14)
+
+    def drag_at(self, start, end):
+        self.point(*start)
+        self.button("down")
+        try:
+            for step in range(1, 8):
+                self.point(*(a + (b - a) * step / 7 for a, b in zip(start, end)))
+        finally:
+            self.button("up")
+
+    def key(self, code):
+        self.input(f"key {code}")
+        time.sleep(0.15)
+
+    def lookup(self, name, roles=(), region=None):
+        pred = name if callable(name) else lambda label: label == name
+        for label, role, node in self.session.nodes():
+            if not pred(label) or (roles and role not in roles):
+                continue
+            if region:
+                rect = self.rect(node)
+                if not region(rect):
+                    continue
+            return node
+        return None
+
+    def node(self, name, roles=(), region=None, timeout=10):
+        return until(
+            lambda: self.lookup(name, roles, region),
+            f"Missing {name!r} {roles}; inspect {self.session.profile}",
+            timeout,
+        )
+
+    def absent(self, name, roles=()):
+        until(lambda: not self.lookup(name, roles), f"{name!r} stayed open")
+
+    @staticmethod
+    def rect(node):
+        return node.get_component_iface().get_extents(1)  # Window coordinates
+
+    def click(self, name, roles=BUTTON_ROLES, region=None, fx=0.5, fy=0.5, **kwargs):
+        node = self.node(name, roles, region)
+        label = node.get_name()
+        assert node.get_state_set().contains(Atspi.StateType.ENABLED), label
+        x, y = self.coordinates(node, fx, fy)
+        self.click_at(x, y, **kwargs)
+        return label
+
+    def coordinates(self, node, fx=0.5, fy=0.5):
+        rect = self.rect(node)
+        width, height = self.dimensions()
+        x, y = rect.x + rect.width * fx, rect.y + rect.height * fy
+        assert rect.width and rect.height and 0 <= x < width and 0 <= y < height, (
+            node.get_name(),
+            (x, y),
+            (width, height),
+        )
+        return x, y
+
+    def dimensions(self):
+        self.read_trace()
+        return self.size
+
+    def fill(self, name, value):
+        self.click(name, ("entry", "password text"))
+        self.session.chord(0xFFE3, ord("a"))
+        self.session.type(value)
+
+    def checked(self, name, expected, roles=BUTTON_ROLES, region=None):
+        def selected():
+            states = self.node(name, roles, region).get_state_set()
+            return states.contains(Atspi.StateType.CHECKED) or states.contains(
+                Atspi.StateType.PRESSED
+            )
+
+        until(
+            lambda: selected() == expected,
+            f"{name!r} checked state did not become {expected}",
+        )
+
+    def screenshot(self, name):
+        destination = self.session.profile / f"{name}.png"
+        self.session.capture(destination)
+        width, height = self.dimensions()
+        with Image.open(destination) as shot:
+            cropped = shot.crop((0, 0, width, height))
+        cropped.save(destination)
+        print(f"Screenshot {destination.relative_to(ROOT)}", flush=True)
+
+    def mpris(self, name):
+        return self.session.bus.call_sync(
+            "org.mpris.MediaPlayer2.PatinaPlayer",
+            "/org/mpris/MediaPlayer2",
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            GLib.Variant("(ss)", ("org.mpris.MediaPlayer2.Player", name)),
+            None,
+            0,
+            3000,
+            None,
+        ).unpack()[0]
+
+    def position_is(self, seconds):
+        until(
+            lambda: abs(self.mpris("Position") / 1_000_000 - seconds) < 0.18,
+            f"Player position did not reach {seconds:.2f}s (was {self.mpris('Position') / 1_000_000:.2f}s)",
+        )
+
+    def playing(self, title):
+        until(
+            lambda: self.mpris("Metadata").get("xesam:title") == title,
+            f"Current track did not become {title}",
+        )
+
+
+def onboard(w):
+    w.click("Get started")
+    w.fill("Server address", SERVER)
+    w.fill("Username", "admin")
+    w.fill("Password or API key", "patina-dev-only")
+    w.click("Allow plain HTTP", ("check box",))
+    w.click("Test connection")
+    w.node(lambda n: "extensions" in n)
+    w.click("Connect")
+    w.click(lambda n: n.startswith("Continue"))
+    w.click("Open Home")
+    print("Onboarding pointer flow reached Home", flush=True)
+
+
+def prepare_queue(w, config, size=(1280, 800)):
+    mirror = config / "library.sqlite"
+
+    def sine_ids():
+        with sqlite3.connect(mirror) as db:
+            rows = db.execute(
+                "SELECT id FROM items WHERE kind='track' AND title LIKE ? ORDER BY title",
+                (TRACK + "%",),
+            ).fetchall()
+            return [row[0] for row in rows] if len(rows) == 3 else None
+
+    until(
+        lambda: (
+            "library sync complete"
+            in (w.session.profile / "native.log").read_text(errors="replace")
+        ),
+        "Navidrome fixture sync did not finish",
+        timeout=480,
+    )
+    ids = until(sine_ids, "The Sine Suite fixture is missing")
+    w.click("close")
+    w.app.wait(15)
+    path = config / "views.json"
+    views = json.loads(path.read_text()) if path.exists() else {}
+    views["session.queue"] = {"ids": ids, "index": 0, "positionSecs": 0}
+    path.write_text(json.dumps(views))
+    prefs_path = config / "prefs.json"
+    prefs = json.loads(prefs_path.read_text()) if prefs_path.exists() else {}
+    prefs["restoreQueue"] = True
+    prefs_path.write_text(json.dumps(prefs))
+    config.joinpath("window.json").write_text(
+        json.dumps(
+            dict(
+                width=size[0],
+                height=size[1],
+                maximised=False,
+                x=None,
+                y=None,
+                sidebar_width=232,
+                queue_width=320,
+            )
+        )
+    )
+    w.start()
+    w.playing(TRACK + "1")
+
+
+def now_playing(w, baseline=False):
+    w.click("Open Now Playing")
+    w.node("Back to library")
+    until(
+        lambda: w.rect(w.node("Playback position", ("slider",))).height > 32,
+        "No waveform arrived",
+    )
+    w.screenshot("now-playing")
+    failures = []
+
+    def check(label, action):
+        try:
+            action()
+        except (AssertionError, RuntimeError) as error:
+            if not baseline:
+                raise
+            failures.append(label)
+            print(f"FAIL {label}: {error}", flush=True)
+        else:
+            print(f"PASS {label}", flush=True)
+
+    def seek(fraction):
+        w.click("Playback position", ("slider",), fx=fraction, fy=0.2)
+        w.position_is(6 * fraction)
+
+    def drag():
+        node = w.node("Playback position", ("slider",))
+        w.drag_at(w.coordinates(node, 0.28, 0.25), w.coordinates(node, 0.73, 0.45))
+        w.position_is(6 * 0.73)
+        w.key(105)  # Left decreases five seconds from the engine's actual position.
+        w.position_is(0)
+
+    check("waveform click", lambda: seek(0.42))
+    check("waveform drag and keyboard seek", drag)
+
+    def transport():
+        w.click("Play")
+        w.node("Pause", BUTTON_ROLES)
+        w.click("Pause")
+        w.node("Play", BUTTON_ROLES)
+        w.click("Next")
+        w.playing(TRACK + "2")
+        w.click("Previous")
+        w.playing(TRACK + "1")
+        w.click("Shuffle")
+        until(lambda: w.mpris("Shuffle"), "Shuffle remained off")
+        w.click("Shuffle")
+        until(lambda: not w.mpris("Shuffle"), "Shuffle remained on")
+        for mode in ("Playlist", "Track", "None"):
+            w.click("Repeat")
+            until(
+                lambda: w.mpris("LoopStatus") == mode, f"Repeat did not become {mode}"
+            )
+
+    check("play, pause, next, previous, shuffle and repeat", transport)
+
+    def tools():
+        w.click("Mute")
+        w.click("Unmute")
+        w.click("Volume", ("slider",), fx=0.45)
+        until(
+            lambda: abs(w.mpris("Volume") - 0.45) < 0.03,
+            "Volume slider did not change the player volume",
+        )
+        w.input("wheel -1")
+        until(
+            lambda: abs(w.mpris("Volume") - 0.45) > 0.035,
+            "Volume wheel did not change the player volume",
+        )
+        w.click("Add to favourites")
+        w.click("Remove from favourites")
+        w.node("Add to favourites")
+        spectrum = w.lookup("Turn spectrum off") or w.lookup("Turn spectrum on")
+        if spectrum:
+            label = spectrum.get_name()
+            other = "Turn spectrum on" if label.endswith("off") else "Turn spectrum off"
+            w.click(label)
+            w.click(other)
+            w.node(label)
+
+    check("mute, volume, favourite and spectrum", tools)
+
+    def popups():
+        def quality(n):
+            return n.startswith("Stream quality:")
+
+        w.click(quality)
+        w.node("Stream quality")
+        w.screenshot("quality")
+        w.key(ESC)
+        w.absent("Stream quality")
+        w.node("Back to library")
+        if not baseline:
+            w.click(quality)
+            w.click("Close stream quality")
+            w.absent("Stream quality")
+            w.click(quality)
+            w.click("From the next song")
+            w.absent("Stream quality")
+        w.click(quality)
+        w.click_at(300, 100)
+        w.absent("Stream quality")
+        for credit, action in (
+            ("The Sine Suite", "Open album"),
+            ("Patina Test Ensemble", "Open artist"),
+        ):
+            w.click("About " + credit)
+            w.node(action)
+            if baseline:
+                w.key(ESC)
+            else:
+                w.click("Close information")
+            w.absent(action)
+
+    check("quality and credits, Escape and outside dismissal", popups)
+
+    def lyrics():
+        w.click("Show lyrics", region=lambda r: r.width < 60)
+        w.node("Lyrics layout")
+        w.click("Immersive", ("radio button",))
+        w.checked("Immersive", True, ("radio button",))
+        w.screenshot("lyrics-immersive")
+        seek(0.42)
+        w.click("Split", ("radio button",))
+        w.checked("Split", True, ("radio button",))
+        w.click("Hide lyrics", region=lambda r: r.y > 330)
+        w.absent("Lyrics layout")
+        w.click("Show lyrics", region=lambda r: r.width > 100)
+        w.node("Lyrics layout")
+        w.click("Back to library")
+        w.node("Open Now Playing")
+        w.click("Open Now Playing")
+        w.node("Back to library")
+        w.key(ESC)
+        w.node("Open Now Playing")
+
+    check("lyrics modes, close, collapse and Escape", lyrics)
+
+    def collapse():
+        if not w.lookup("Back to library"):
+            w.click("Open Now Playing")
+        w.click("Back to library")
+        w.node("Open Now Playing")
+        w.click("Open Now Playing")
+        w.node("Back to library")
+        w.key(ESC)
+        w.node("Open Now Playing")
+
+    check("collapse button and Escape", collapse)
+    return failures
+
+
+def now_playing_edges(w, baseline):
+    w.click("Open Now Playing")
+    if w.lookup("Lyrics layout"):
+        w.click("Hide lyrics", region=lambda r: r.width < 60)
+        w.absent("Lyrics layout")
+    seek = w.node("Playback position", ("slider",))
+    slider_before = w.rect(seek)
+    until(
+        lambda: w.rect(w.node("Playback position", ("slider",))).height > 32,
+        "No waveform arrived",
+    )
+    assert slider_before.height > 32 or baseline, (
+        "The progress target changed size when peaks arrived"
+    )
+    w.click("Toggle queue")
+    w.node("Close queue")
+    time.sleep(0.3)
+    w.screenshot("now-playing-queue")
+    w.click("Playback position", ("slider",), fx=0.82)
+    try:
+        w.position_is(6 * 0.82)
+    except AssertionError as error:
+        if not baseline:
+            raise
+        print(f"FAIL seek while queue is open: {error}", flush=True)
+    else:
+        print("PASS seek while queue is open", flush=True)
+    w.click("Back to library")
+    w.node("Open Now Playing")
+    w.click("Close queue")
+    w.absent("Close queue")
+    w.click("Open Now Playing")
+    w.click(lambda n: n.startswith("Stream quality:"))
+    w.node("Stream quality")
+    w.click("Back to library")
+    w.absent("Stream quality")
+    if w.lookup("Back to library"):
+        if baseline:
+            print("FAIL collapse press consumed by the open quality popup", flush=True)
+        w.click("Back to library")
+    w.node("Open Now Playing")
+
+
+def shell_and_jump(w):
+    # The blank titlebar must reach the Wayland compositor. Its controls must
+    # keep the same pointer press inside Slint.
+    w.point(245, 23)
+    w.button("down")
+    w.move(37, 26)
+    w.button("up")
+    log = w.session.profile / "native.log"
+    until(
+        lambda: re.search(r"xdg_toplevel#\d+\.move\(", log.read_text()),
+        "Titlebar did not request a window move",
+    )
+    w.click_at(245, 23, code=273)
+    until(
+        lambda: ".show_window_menu(" in log.read_text(),
+        "Titlebar did not request a window menu",
+    )
+    w.key(ESC)
+    w.click_at(245, 23, count=2)
+    until(lambda: w.dimensions() == (1744, 921), "Double-click did not maximise")
+    w.click_at(245, 23, count=2)
+    until(lambda: w.dimensions() == (1280, 800), "Double-click did not restore")
+    w.click("maximize")
+    until(lambda: w.dimensions() == (1744, 921), "Maximise button did not maximise")
+    w.click("maximize")
+    until(lambda: w.dimensions() == (1280, 800), "Maximise button did not restore")
+    print(
+        "PASS titlebar drag, window menu and double-click maximise/restore", flush=True
+    )
+
+    w.click("Jump")
+    w.node("Jump search", ("entry",))
+    w.fill("Jump search", "The Sine Suite")
+    w.node("Top hit")
+    w.click(
+        lambda n: n.startswith("The Sine Suite · "),
+        ("list item",),
+        region=lambda r: r.x >= 320 and 156 < r.y < 520,
+    )
+    w.node("Play album", BUTTON_ROLES)
+    w.click("Back")
+    w.node("Recently added")
+    w.click("Forward")
+    w.node("Play album", BUTTON_ROLES)
+    w.click("Jump")
+    w.click("Close Jump")
+    w.absent("Jump search")
+    w.click("Jump")
+    w.click_at(100, 125)
+    w.absent("Jump search")
+    w.session.ctrl_k()
+    w.node("Jump search", ("entry",))
+    w.key(ESC)
+    w.absent("Jump search")
+    print("PASS Jump search, result, all dismissals and back/forward", flush=True)
+
+
+def seed_playlist(w):
+    config = w.session.profile / "config/player"
+    until(
+        lambda: (
+            "library sync complete"
+            in (w.session.profile / "native.log").read_text(errors="replace")
+        ),
+        "Startup refresh did not finish",
+        timeout=60,
+    )
+    with sqlite3.connect(config / "library.sqlite") as db:
+        account, address = db.execute("SELECT id, address FROM servers").fetchone()
+        assert address.rstrip("/") == SERVER
+        ids = [
+            row[0]
+            for row in db.execute(
+                "SELECT id FROM items WHERE kind='track' AND title LIKE ? ORDER BY title",
+                (TRACK + "%",),
+            )
+        ]
+        assert len(ids) == 3
+        playlist = db.execute(
+            """INSERT INTO items(server,kind,id,title,folded,duration,data,revision)
+               VALUES(?, 'playlist', 'interaction-proof', 'Interaction fixture',
+                      'interaction fixture', 18, ?, zeroblob(32))
+               ON CONFLICT(server,kind,id) DO UPDATE SET revision=excluded.revision
+               RETURNING rowid""",
+            (
+                account,
+                json.dumps(
+                    dict(
+                        id="interaction-proof", name="Interaction fixture", songCount=3
+                    )
+                ),
+            ),
+        ).fetchone()[0]
+        db.executemany(
+            "INSERT OR REPLACE INTO playlist_entries VALUES(?,?,?)",
+            [(playlist, i, track) for i, track in enumerate(ids)],
+        )
+
+
+def browse(w):
+    seed_playlist(w)
+
+    def sidebar(name):
+        w.click(
+            lambda n: n == name or n.startswith(name + " · "),
+            ("list item",),
+            region=lambda r: r.x < 232,
+        )
+
+    def filter_page(name):
+        sidebar(name)
+        w.node("Filter " + name.lower(), ("entry",))
+
+    def detail(name, aria, search):
+        w.fill("Filter " + name.lower(), search)
+        w.click(
+            lambda n: n == search or n.startswith(search + " · "),
+            ("button", "list item"),
+            region=lambda r: r.x >= 232,
+            fy=0.3,
+        )
+        w.node(aria)
+
+    sidebar("Home")
+    w.node("Recently added")
+    forward = w.lookup("Scroll Recently added forward", BUTTON_ROLES)
+    if forward and forward.get_state_set().contains(Atspi.StateType.ENABLED):
+        w.click("Scroll Recently added forward")
+        w.click("Scroll Recently added back")
+    filter_page("Albums")
+    w.click("List", ("radio button",))
+    w.checked("List", True, ("radio button",))
+    w.click("Grid", ("radio button",))
+    w.checked("Grid", True, ("radio button",))
+    w.click("Grid size", ("slider",), fx=0.75)
+    w.click(
+        lambda n: n.startswith("Sorted ascending") or n.startswith("Sorted descending")
+    )
+    prefs = w.session.profile / "config/player/views.json"
+
+    def lossless():
+        return (
+            json.loads(prefs.read_text())
+            .get("browse:albums", {})
+            .get("lossless", False)
+        )
+
+    before = lossless()
+    w.click("Lossless")
+    until(lambda: lossless() != before, "Lossless filter preference did not change")
+    if lossless():
+        w.click("Lossless")
+        until(lambda: not lossless(), "Lossless filter stayed on")
+    w.fill("Filter albums", "patina missing fixture")
+    w.node("No albums match")
+    w.click("Clear text filter")
+    w.absent("No albums match")
+    detail("Albums", "Play album", "The Sine Suite")
+    w.click("Patina Test Ensemble")
+    w.node("Artist information")
+    w.click("Artist information")
+    w.node("About this artist")
+    w.key(ESC)
+    w.absent("About this artist")
+    w.click("Back")
+    w.node("Play album")
+    w.click("Toggle queue")
+    w.node(lambda n: n.startswith("2 tracks up next"))
+    w.click("Play next", region=lambda r: r.y < 260)
+    w.node(lambda n: n.startswith("5 tracks up next"))
+    w.click("Add to queue", region=lambda r: r.y < 260)
+    w.node(lambda n: n.startswith("8 tracks up next"))
+    w.click("Close queue")
+    print(
+        "PASS Home, album grid/list, filter, album actions and artist popover",
+        flush=True,
+    )
+
+    filter_page("Artists")
+    detail("Artists", "Play all", "Patina Test Ensemble")
+    filter_page("Album artists")
+    detail("Album artists", "Play all", "Patina Test Ensemble")
+    filter_page("Genres")
+    detail("Genres", "Filter albums", "Ambient")
+    w.click(lambda n: n.endswith(" · Remove"))
+    w.absent(lambda n: n.endswith(" · Remove"))
+    filter_page("Playlists")
+    detail("Playlists", "Play playlist", "Interaction fixture")
+    print("PASS artist, album artist, genre and playlist routes", flush=True)
+
+    filter_page("Tracks")
+    w.fill("Filter tracks", "Continuous Sine Part")
+    w.node("3 tracks")
+
+    def row(n):
+        return n.startswith(TRACK + "2 ·")
+
+    w.click(row, ("list item",), fx=0.2)
+    until(
+        lambda: (
+            w.node(row, ("list item",))
+            .get_state_set()
+            .contains(Atspi.StateType.SELECTED)
+        ),
+        "Track was not selected",
+    )
+    w.click(row, ("list item",), code=273, fx=0.2)
+    w.node("Go to album", ("button",))
+    w.click("Go to album", ("button",))
+    w.node("Play album")
+    w.click("Back")
+    w.node("Filter tracks", ("entry",))
+    w.fill("Filter tracks", "Continuous Sine Part 2")
+    w.node("1 track")
+    w.click(row, ("list item",), count=2, fx=0.2)
+    w.playing(TRACK + "2")
+    w.click("Pause", region=lambda r: r.y > 720)
+    w.click(row, ("list item",), code=273, fx=0.2)
+    w.click("Go to album", ("button",))
+    w.click("Play album")
+    w.playing(TRACK + "1")
+    w.click("Pause", region=lambda r: r.y > 720)
+    print(
+        "PASS tracks filter, click selection, row menu and double-click playback",
+        flush=True,
+    )
+
+
+def queue_and_transport(w):
+    w.click("Open Now Playing")
+    w.click(lambda n: n.startswith("Next up · " + TRACK + "2"))
+    w.playing(TRACK + "2")
+    w.click("Previous")
+    w.playing(TRACK + "1")
+    w.click("Toggle queue")
+    w.node("Close queue")
+
+    def queue(r):
+        return r.x >= 960
+
+    def upcoming(track):
+        return w.node(
+            lambda n: n.startswith(TRACK + track), ("list item",), region=queue
+        )
+
+    second, third = (w.coordinates(upcoming(track)) for track in ("2", "3"))
+    w.drag_at(second, (third[0], third[1] + 13))
+    until(
+        lambda: w.rect(upcoming("3")).y < w.rect(upcoming("2")).y,
+        "Queue drag did not change the next-up order",
+    )
+    w.click(lambda n: n.startswith(TRACK + "2"), ("list item",), region=queue, code=273)
+    w.node("Remove from queue")
+    w.key(ESC)
+    w.absent("Remove from queue")
+    w.click(lambda n: n.startswith(TRACK + "2"), ("list item",), region=queue, code=273)
+    w.click("Play next")
+    until(
+        lambda: w.rect(upcoming("2")).y < w.rect(upcoming("3")).y,
+        "Queue menu's Play next did not change the next-up order",
+    )
+    w.click("Close queue")
+    w.absent("Close queue")
+    w.click("Open mini player")
+    until(lambda: w.dimensions() == (400, 160), "Mini player did not resize")
+    w.screenshot("mini")
+    w.click("Playback position", ("slider",), fx=0.32)
+    w.position_is(6 * 0.32)
+    w.click("Next")
+    w.playing(TRACK + "2")
+    w.click("Previous")
+    w.playing(TRACK + "1")
+    w.click("Play")
+    w.click("Pause")
+    w.click("Return to main window")
+    until(lambda: w.dimensions() == (1280, 800), "Main window did not restore")
+    w.click("Open mini player")
+    until(lambda: w.dimensions() == (400, 160), "Mini player did not reopen")
+    w.session.chord(0xFFE3, ord("n"))
+    w.node("Back to library")
+    until(
+        lambda: w.dimensions() == (1280, 800), "Ctrl+N did not restore the main window"
+    )
+    w.click("Back to library")
+    w.node("Open Now Playing")
+
+    def transport(r):
+        return r.y >= 720
+
+    w.click("Playback position", ("slider",), region=transport, fx=0.55)
+    w.position_is(6 * 0.55)
+    w.click("Mute", region=transport)
+    w.click("Unmute", region=transport)
+    w.click(lambda n: n.startswith("Stream quality:"), region=transport)
+    w.node("Stream quality")
+    w.key(ESC)
+    w.absent("Stream quality")
+    w.click("Lyrics", region=transport)
+    w.node("Lyrics layout")
+    w.key(ESC)
+    w.node("Open Now Playing")
+    w.click("Toggle queue")
+    w.node("Queue tracks")
+    w.click(
+        lambda n: n.startswith("Tracks · "), ("list item",), region=lambda r: r.x < 232
+    )
+    w.fill("Filter tracks", "Continuous Sine Part 3")
+    w.node("1 track")
+    row = w.node(
+        lambda n: n.startswith(TRACK + "3"),
+        ("list item",),
+        region=lambda r: 232 < r.x < 960,
+    )
+    x, y = w.coordinates(upcoming("3"))
+    w.drag_at(w.coordinates(row, fx=0.2), (x, y + 30))
+    w.node(lambda n: n.startswith("3 tracks up next"))
+    w.click(lambda n: n.startswith(TRACK + "3"), ("list item",), region=queue, code=273)
+    w.click("Remove from queue")
+    w.node(lambda n: n.startswith("2 tracks up next"))
+    w.click("Clear queue")
+    w.node("The queue is empty")
+    w.click("Close queue")
+    print(
+        "PASS queue menu/clear, compact transport and mini-player resize, seek and playback",
+        flush=True,
+    )
+
+
+def settings(w):
+    w.click(
+        lambda n: n.startswith("127.0.0.1") and " · " in n,
+        ("button",),
+        region=lambda r: r.x < 232,
+    )
+    w.click("Close server switcher")
+    w.absent("Close server switcher")
+    w.click(
+        lambda n: n.startswith("127.0.0.1") and " · " in n,
+        ("button",),
+        region=lambda r: r.x < 232,
+    )
+    w.click("Server settings")
+    w.click("Remove server…")
+    w.node("Remove server", ("button",))
+    w.click("Cancel", ("button",))
+    w.absent("Remove server", ("button",))
+    w.click("Remove server…")
+    w.key(ESC)
+    w.absent("Remove server", ("button",))
+    w.click("Edit connection")
+    w.node("Server address", ("entry",))
+    w.click("Cancel", ("button",))
+    w.absent("Server address", ("entry",))
+
+    def tab(title, expected):
+        w.click(title, ("page tab", "tab"))
+        w.node(expected)
+
+    tab("General", "Pick up where you stopped")
+    restore = "Pick up where you stopped"
+    prefs = w.session.profile / "config/player/prefs.json"
+
+    def restore_enabled():
+        return (
+            json.loads(prefs.read_text()).get("restoreQueue", True)
+            if prefs.exists()
+            else True
+        )
+
+    original = restore_enabled()
+    w.click(restore)
+    until(
+        lambda: restore_enabled() != original, "Queue restore preference did not change"
+    )
+    w.click(restore)
+    until(
+        lambda: restore_enabled() == original, "Queue restore preference stayed changed"
+    )
+    w.click("Clear cache…")
+    w.click("Keep")
+    w.absent("Keep", BUTTON_ROLES)
+    tab("Playback", "ReplayGain mode")
+    w.click("Per track", ("radio button",))
+    w.checked("Per track", True, ("radio button",))
+    w.click("Automatic", ("radio button",))
+    w.checked("Automatic", True, ("radio button",))
+    preamp = w.node("Preamp", ("slider",))
+    w.drag_at(w.coordinates(preamp, 0.23, 0.15), w.coordinates(preamp, 0.8, 0.89))
+    until(
+        lambda: abs(json.loads(prefs.read_text())["gainPreampDb"] - 9) < 0.4,
+        "Settings scrolling interrupted the ReplayGain preamp drag",
+    )
+    w.click("Restore defaults")
+    until(
+        lambda: json.loads(prefs.read_text())["gainPreampDb"] == 0,
+        "ReplayGain defaults were not restored",
+    )
+    tab("Appearance", "Theme mode")
+    w.click("Light")
+    w.checked("Light", True)
+    w.click("Dark")
+    w.checked("Dark", True)
+    tab("Now Playing", "Now Playing progress style")
+
+    def bar_row(r):
+        return r.y > 350
+
+    w.click("Bar", ("radio button",), region=bar_row)
+    w.checked("Bar", True, ("radio button",), region=bar_row)
+    w.click("Waveform", ("radio button",), region=bar_row)
+    w.checked("Waveform", True, ("radio button",), region=bar_row)
+    tab("Shortcuts", "Jump to music or an action")
+    tab("Styles", "Import style")
+    w.fill("Style file", str(w.session.profile / "missing-style.json"))
+    w.click("Review style")
+    w.node(lambda n: "os error 2" in n)
+    tab("About", "Copy diagnostics")
+    w.click("Copy diagnostics")
+    w.node("Diagnostics copied.")
+    w.click("Dismiss")
+    w.absent("Diagnostics copied.")
+    print(
+        "PASS server switcher, server editor and confirmation, settings tabs, toggles, style error and toast",
+        flush=True,
+    )
+
+
+def narrow(w, config, baseline):
+    prepare_queue(w, config, size=(900, 600))
+    w.click("Open Now Playing")
+    w.node("Back to library")
+    w.point(440, 420)
+    w.input("wheel 3")
+    time.sleep(0.25)
+    node = w.node("Playback position", ("slider",))
+    w.drag_at(w.coordinates(node, 0.26, 0.24), w.coordinates(node, 0.76, 0.84))
+    try:
+        w.position_is(6 * 0.76)
+    except AssertionError as error:
+        if not baseline:
+            raise
+        print(f"FAIL diagonal seek at minimum size: {error}", flush=True)
+    else:
+        print("PASS diagonal seek at minimum size", flush=True)
+        w.screenshot("narrow-seek")
+    w.click("Toggle queue")
+    w.node("Close queue")
+    if not baseline:
+        time.sleep(0.3)
+        w.click_at(800, 490)
+        w.node("Close queue", timeout=2)
+    w.click_at(180, 250)
+    w.absent("Close queue")
+    w.click("Back to library")
+    w.node("Open Now Playing")
+    w.click("Toggle queue")
+    w.node("Close queue")
+    w.click_at(300, 210)
+    w.absent("Close queue")
+    print("PASS narrow queue outside dismissal and collapse", flush=True)
+
+
+def synced_lyrics(w):
+    fixture = ROOT / "target/debug/examples/np_fixture"
+    w.start(fixture, "lyrics-fixture")
+    log = w.session.profile / "lyrics-fixture.log"
+    seekbar = w.rect(w.node("Playback position", ("slider",)))
+    layout = w.rect(w.node("Lyrics layout"))
+    assert seekbar.y + seekbar.height <= layout.y, (
+        "Split lyrics overlap the playback controls"
+    )
+    w.click("Playback position", ("slider",), fx=0.62)
+
+    def sought():
+        positions = re.findall(r"FIXTURE_SEEK (\d+\.\d+)", log.read_text())
+        return positions and abs(float(positions[-1]) - 496) < 3
+
+    until(sought, "Split lyrics swallowed the playback seek")
+    w.click(lambda n: n.startswith("Stream quality:"))
+    w.click("Close stream quality")
+    w.absent("Stream quality")
+    bounds = w.rect(w.node("Lyrics lines"))
+    w.point(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+    w.input("wheel 3")
+    w.node("Back to current line")
+    line = w.click(
+        lambda n: n.startswith("Line "),
+        ("button",),
+        region=lambda r: (
+            bounds.y + 8 < r.y and r.y + r.height < bounds.y + bounds.height
+        ),
+    )
+    timecode = int(line.split()[1]) * 2
+    until(
+        lambda: f"FIXTURE_SEEK {timecode:.1f}" in log.read_text(),
+        "Lyric click did not seek",
+    )
+    w.click("Advance lyrics by half a second")
+    w.node("0.5 s")
+    w.click("Delay lyrics by half a second")
+    w.node("0 s")
+    w.screenshot("lyrics-synced")
+    w.click("Immersive", ("radio button",))
+    w.checked("Immersive", True, ("radio button",))
+    w.click("Hide lyrics")
+    w.absent("Lyrics layout")
+    print("PASS synced-lyric wheel, cue seek, offset and dismiss", flush=True)
+
+
+def minimize(w):
+    w.click("minimize")
+    log = w.session.profile / "native.log"
+    until(
+        lambda: ".set_minimized()" in log.read_text(),
+        "Minimise did not request a compositor action",
+    )
+    w.app.terminate()
+    w.app.wait(15)
+    print("PASS title bar minimise", flush=True)
+
+
+def main():
+    def a11y_warning(domain, level, message):
+        # The Fedora registry logs these for Slint's tree-change events. State
+        # queries work normally and other accessibility warnings stay visible.
+        if not message.removeprefix("AT-SPI: ").startswith(
+            (
+                "AddAccessible with unknown signature",
+                "Unknown signature so for RemoveAccessible",
+            )
+        ):
+            GLib.log_default_handler(domain, level, message, None)
+
+    GLib.log_set_handler("atspi", GLib.LogLevelFlags.LEVEL_WARNING, a11y_warning)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--baseline",
+        action="store_true",
+        help="report independent Now Playing failures",
+    )
+    parser.add_argument(
+        "--replay",
+        metavar="PROFILE",
+        help="reuse a private interaction proof profile under target/native-proof",
+    )
+    parser.add_argument(
+        "--binary", type=Path, default=ROOT / "target/debug/patina-player-native"
+    )
+    parser.add_argument(
+        "--phase", choices=("all", "narrow", "library", "settings"), default="all"
+    )
+    args = parser.parse_args()
+    profile_name = (
+        args.replay or "interaction-" + Path(os.environ["XDG_RUNTIME_DIR"]).name
+    )
+    assert profile_name.startswith("interaction-pp-headless-")
+    session = Session(profile_name)
+    assert session.profile.resolve().parent == WORK.resolve()
+    print(f"Private proof output {session.profile.relative_to(ROOT)}", flush=True)
+    config = session.profile / "config/player"
+    if args.replay:
+        with sqlite3.connect(config / "library.sqlite") as db:
+            assert {
+                row[0].rstrip("/") for row in db.execute("SELECT address FROM servers")
+            } == {SERVER}
+    else:
+        config.mkdir()
+    try:
+        session.prepare()
+        walk = Walk(session, args.binary)
+        walk.start()
+        if not args.replay:
+            onboard(walk)
+        if args.phase == "settings":
+            settings(walk)
+        elif args.phase != "narrow":
+            prepare_queue(walk, config)
+            if args.phase == "all":
+                failures = now_playing(walk, args.baseline)
+                now_playing_edges(walk, args.baseline)
+                assert not failures, failures
+            if not args.baseline:
+                shell_and_jump(walk)
+                browse(walk)
+                queue_and_transport(walk)
+                settings(walk)
+        if args.phase in ("all", "narrow") and (
+            not args.baseline or args.phase == "narrow"
+        ):
+            narrow(walk, config, args.baseline)
+        if args.phase == "all" and not args.baseline:
+            minimize(walk)
+            synced_lyrics(walk)
+        else:
+            walk.click("close")
+            walk.app.wait(15)
+    except Exception:
+        if "walk" in locals() and walk.app and walk.app.poll() is None:
+            try:
+                walk.screenshot("failure")
+            except Exception as error:
+                print(f"Failure screenshot unavailable ({error})", flush=True)
+        raise
+    finally:
+        session.close()
+
+
+if __name__ == "__main__":
+    main()
