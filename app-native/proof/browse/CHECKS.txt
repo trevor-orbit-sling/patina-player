@@ -1,0 +1,36 @@
+$ git merge --no-edit main
+Already up to date.
+
+$ just check
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo deny check
+advisories ok, bans ok, licenses ok, sources ok
+svelte-check found 0 errors and 0 warnings
+  ✔ done
+
+$ just quick patina-player-native
+cargo clippy -p patina-player-native --all-targets -- -D warnings
+cargo test -p patina-player-native
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo build -p patina-player-native
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 32.72s
+
+$ app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/browse/interaction.py
+Jump Tab, Enter to a track, recents and Escape focus return
+Track range selection and End navigation
+Queue pointer reorder changed the next-up order
+Dragged a filtered track across to the queue
+Jump Shift/Ctrl/Alt+Enter and queue clear
+Catalogue and track no-match states
+Mirrored-library read error and recovery
+
+$ app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/browse/run.py
+Real dev mirror {'album': 8003, 'artist': 2003, 'genre': 9, 'track': 100006}
+Real dev mirror {'album': 8003, 'artist': 2003, 'genre': 9, 'track': 100006}
+Completed screenshot matrix
+
+$ PP_BROWSE_FLING_SMOKE=1 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/browse/fling.py
+Album grid drag scrolled to a different window and loaded new tiles
