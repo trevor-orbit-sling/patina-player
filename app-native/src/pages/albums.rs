@@ -25,6 +25,8 @@ mod artists;
 mod genres;
 #[path = "browse_support/people.rs"]
 mod people;
+#[path = "browse_support/playlists.rs"]
+mod playlists;
 use actions::{counted, duration};
 
 const BLOCK: i32 = 96;
@@ -104,6 +106,7 @@ fn collection(route: &str) -> Collection {
         "Artists" => artists::COLLECTION,
         "Album artists" => album_artists::COLLECTION,
         "Genres" => genres::COLLECTION,
+        "Playlists" => playlists::COLLECTION,
         _ => ALBUMS,
     }
 }
@@ -113,6 +116,7 @@ async fn read(app: &App, route: &str, request: Browse) -> Result<Page<Entry>, Fa
         "Artists" => artists::read(app, request).await,
         "Album artists" => album_artists::read(app, request).await,
         "Genres" => genres::read(app, request).await,
+        "Playlists" => playlists::read(app, request).await,
         _ => Ok(project(app.library().albums(Some(request)).await?)),
     }
 }
