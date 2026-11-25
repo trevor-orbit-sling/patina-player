@@ -21,7 +21,7 @@ ui:
 	cd app && pnpm dev
 
 bundle:
-	flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" bash -c 'cd app && pnpm tauri build --bundles appimage,deb,rpm'
+	flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" ./scripts/package-native.sh
 
 navidrome-up:
 	./dev/navidrome/navidrome.sh up
@@ -39,6 +39,9 @@ install-test:
 
 release VERSION:
 	./scripts/release.sh "{{VERSION}}"
+
+install-matrix STAGE:
+	./scripts/install-test.sh "{{STAGE}}"
 
 # Run the app in development mode (opens a window)
 run:

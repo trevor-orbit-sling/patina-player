@@ -38,7 +38,6 @@ def version_files(version: str) -> None:
     replace_once(ROOT / "Cargo.toml", r'^version = "[^"]+"$', f'version = "{version}"')
     library_manifest = ROOT / "crates/pp-library/Cargo.toml"
     replace_once(library_manifest, r'^(pp-subsonic = \{ path = "\.\./pp-subsonic", version = ")[^"]+(" \})$', rf'\g<1>{version}\g<2>')
-    replace_once(ROOT / "app/src-tauri/tauri.conf.json", r'^  "version": "[^"]+",$', f'  "version": "{version}",')
     package = ROOT / "app/package.json"
     data = json.loads(package.read_text())
     data["version"] = version
@@ -147,9 +146,9 @@ def main() -> None:
     stage = ROOT / "dist" / version
     stage.mkdir(parents=True, exist_ok=True)
     artifacts = [
-        copy_one("target/release/bundle/appimage/*.AppImage", stage, f"patina-player-{version}-x86_64.AppImage"),
-        copy_one("target/release/bundle/deb/*.deb", stage, f"patina-player_{version}_amd64.deb"),
-        copy_one("target/release/bundle/rpm/*.rpm", stage, f"patina-player-{version}-1.x86_64.rpm"),
+        copy_one("target/release/*.AppImage", stage, f"patina-player-{version}-x86_64.AppImage"),
+        copy_one("target/debian/*.deb", stage, f"patina-player_{version}_amd64.deb"),
+        copy_one("target/generate-rpm/*.rpm", stage, f"patina-player-{version}-1.x86_64.rpm"),
     ]
     source_tar = stage / f"patina-player-{version}.tar.gz"
     make_source_tarball(version, source_tar)
