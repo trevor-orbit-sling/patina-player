@@ -202,7 +202,13 @@ impl PlayerControl for Bridge {
                 Intent::SetPosition(id.into(), micros as f64 / 1_000_000.0)
             }
             Command::Volume(volume) => Intent::Volume(volume as f32),
-            Command::Shuffle(shuffle) => Intent::Shuffle(shuffle),
+            Command::Shuffle(shuffle) => {
+                let runtime = app.core.runtime.clone();
+                runtime.spawn(async move {
+                    let _ = app.player().set_shuffle(shuffle).await;
+                });
+                return;
+            }
             Command::LoopStatus(value) => Intent::Repeat(match value.as_str() {
                 "Track" => Repeat::One,
                 "Playlist" => Repeat::All,

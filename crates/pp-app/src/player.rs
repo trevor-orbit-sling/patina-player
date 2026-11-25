@@ -11,7 +11,7 @@ use pp_audio::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     sync::{
         Arc,
@@ -197,10 +197,13 @@ pub(crate) enum Intent {
     Volume(f32),
     Mute(bool),
     Shuffle(bool),
+    ApplyShuffle(Vec<String>, u64),
     Repeat(Repeat),
     Replace(Vec<Prepared>, usize, bool),
+    StartShuffle(Vec<Prepared>, u64),
     InsertNext(Vec<Prepared>),
     Append(Vec<Prepared>, Option<String>),
+    SessionAppend(Vec<Prepared>, u64),
     GoTo(String),
     Move(String, Option<String>),
     Remove(String),
@@ -254,6 +257,8 @@ impl Control {
                 }
             })?;
         let (tx, rx) = mpsc::channel();
+        let generation = Arc::new(AtomicU64::new(0));
+        let worker_generation = generation.clone();
         let (view, snapshot) = watch::channel(Snapshot::default());
         std::thread::Builder::new()
             .name("patina-playback".into())
@@ -273,7 +278,18 @@ impl Control {
                             let _ = player.engine();
                         }
                         Ok(Request::Command(intent, reply)) => {
-                            let result = player.apply(intent);
+                            let stale = match &intent {
+                                Intent::SessionAppend(_, expected)
+                                | Intent::StartShuffle(_, expected) => {
+                                    worker_generation.load(Ordering::SeqCst) != *expected
+                                }
+                                _ => false,
+                            };
+                            let result = if stale {
+                                Err(Failure::new("queue", "The shuffle session changed."))
+                            } else {
+                                player.apply(intent)
+                            };
                             player.publish(&settings, &events, &view);
                             if let Some(reply) = reply {
                                 let _ = reply.send(result);
@@ -306,7 +322,7 @@ impl Control {
         Ok(Self {
             tx,
             view: snapshot,
-            generation: Arc::new(AtomicU64::new(0)),
+            generation,
         })
     }
 
@@ -329,7 +345,11 @@ impl Control {
     pub(crate) async fn request(&self, intent: Intent) -> Result<(), Failure> {
         if matches!(
             intent,
-            Intent::Replace(..) | Intent::Restore(..) | Intent::Clear
+            Intent::Replace(..)
+                | Intent::Restore(..)
+                | Intent::Clear
+                | Intent::Shuffle(..)
+                | Intent::ApplyShuffle(..)
         ) {
             self.generation.fetch_add(1, Ordering::SeqCst);
         }
@@ -704,6 +724,15 @@ impl Playback {
                 }
             }
             Shuffle(shuffle) => self.shuffle(shuffle),
+            ApplyShuffle(order, revision) => {
+                if revision != self.view.queue_revision {
+                    return Err(Failure::new(
+                        "queue",
+                        "The queue changed. Try shuffle again.",
+                    ));
+                }
+                self.apply_shuffle_order(order)?;
+            }
             Repeat(repeat) => {
                 self.view.repeat = repeat;
                 if let Some(engine) = &mut self.engine {
@@ -732,8 +761,10 @@ impl Playback {
                 self.unshuffled = original;
                 self.stopped = false;
             }
+            StartShuffle(tracks, _) => return self.apply(Replace(tracks, 0, true)),
             InsertNext(tracks) => self.insert(tracks, true, None)?,
             Append(tracks, before) => self.insert(tracks, false, before.as_deref())?,
+            SessionAppend(tracks, _) => self.insert(tracks, false, None)?,
             GoTo(queue_id) => {
                 if let Some(index) = self.order.iter().position(|id| id == &queue_id) {
                     self.restart_at(index, false);
@@ -921,6 +952,46 @@ impl Playback {
         Ok(())
     }
 
+    fn apply_shuffle_order(&mut self, selected: Vec<String>) -> Result<(), Failure> {
+        let Some(engine) = &mut self.engine else {
+            self.view.shuffle = true;
+            return Ok(());
+        };
+        let snapshot = engine.audio.queue();
+        let start = snapshot
+            .current
+            .and_then(|id| snapshot.tracks.iter().position(|v| *v == id))
+            .map_or(0, |i| i + 1);
+        let mut ids = queue_ids(&engine.ordered());
+        self.unshuffled = Some(ids.clone());
+        engine.audio.set_shuffle(pp_audio::Shuffle::Off);
+        // Remove filtered upcoming rows, retaining the current track and anything already played.
+        for id in ids[start..]
+            .iter()
+            .filter(|id| !selected.contains(id))
+            .cloned()
+            .collect::<Vec<_>>()
+        {
+            if let Some(track) = engine.id_for(&id) {
+                engine.audio.remove(track);
+                engine.entries.remove(&track);
+            }
+        }
+        ids.retain(|id| engine.id_for(id).is_some());
+        for (offset, id) in selected.iter().enumerate() {
+            let target = start + offset;
+            if let Some(from) = ids.iter().position(|v| v == id)
+                && from != target
+            {
+                engine.audio.move_track(from, target);
+                let row = ids.remove(from);
+                ids.insert(target, row);
+            }
+        }
+        self.view.shuffle = true;
+        Ok(())
+    }
+
     fn shuffle(&mut self, shuffle: bool) {
         if self.view.shuffle == shuffle {
             return;
@@ -936,7 +1007,8 @@ impl Playback {
             engine.audio.set_shuffle(pp_audio::Shuffle::Off);
             if let Some(original) = self.unshuffled.take() {
                 let mut current = queue_ids(&engine.ordered());
-                for (index, id) in original.iter().enumerate() {
+                let surviving: Vec<_> = original.iter().filter(|id| current.contains(id)).collect();
+                for (index, id) in surviving.into_iter().enumerate() {
                     if current.get(index) != Some(id)
                         && let Some(from) = current.iter().position(|key| key == id)
                     {
@@ -1292,8 +1364,15 @@ async fn prepare_rows(app: &App, track_ids: Vec<String>) -> Result<Vec<Option<Pr
                     quality: quality.clone(),
                 };
                 let mut audio = pp_audio::QueueItem::new(media.source());
-                audio.artist = Some(track.artist_id.clone());
+                audio.artist = Some(if track.artist_id.is_empty() {
+                    track.artist.clone()
+                } else {
+                    track.artist_id.clone()
+                });
                 audio.album = Some(track.album_id.clone());
+                audio.track_number = track
+                    .track_number
+                    .and_then(|number| u32::try_from(number).ok());
                 audio.duration = (track.duration_secs > 0)
                     .then(|| Duration::from_secs(track.duration_secs as u64));
                 if let Some(gain) = raw.replay_gain {
@@ -1339,10 +1418,18 @@ macro_rules! action {
 
 async fn replace(app: &App, track_ids: Vec<String>, index: usize) -> Result<(), Failure> {
     let entries = prepare(app, track_ids).await?;
+    let was_shuffled = app.core.control.view.borrow().state.shuffle;
+    if was_shuffled {
+        app.core.control.request(Intent::Shuffle(false)).await?;
+    }
     app.core
         .control
         .request(Intent::Replace(entries, index, false))
-        .await
+        .await?;
+    if was_shuffled {
+        app.player().set_shuffle(true).await?;
+    }
+    Ok(())
 }
 
 fn refill_end(remaining: usize, next: usize, total: usize) -> Option<usize> {
@@ -1377,7 +1464,7 @@ async fn refill_shuffle(app: App, ids: Vec<String>, mut next: usize, generation:
                 return;
             }
             if control
-                .request(Intent::Append(entries, None))
+                .request(Intent::SessionAppend(entries, generation))
                 .await
                 .is_err()
             {
@@ -1528,7 +1615,62 @@ impl crate::QueueApi<'_> {
 
 impl crate::PlayerApi<'_> {
     action!(set_repeat(repeat: Repeat) => Intent::Repeat(repeat));
-    action!(set_shuffle(shuffle: bool) => Intent::Shuffle(shuffle));
+    pub async fn set_shuffle(&self, shuffle: bool) -> Result<(), Failure> {
+        let app = self.0;
+        if !shuffle {
+            return app.core.control.request(Intent::Shuffle(false)).await;
+        }
+        if app.core.control.view.borrow().state.shuffle {
+            return Ok(());
+        }
+        let state = app.core.control.view.borrow().state.clone();
+        let queue = app.core.control.queue().await?;
+        let start = (state.index + 1).max(0) as usize;
+        let upcoming = queue.get(start..).unwrap_or_default();
+        let mut settings = app.core.prefs.get().shuffle;
+        settings.exclude_genres.clear(); // Genre exclusion is specific to Shuffle all.
+        let mut rows = library::shuffle_candidates(app.clone(), settings.avoid_recent_days).await?;
+        let ids: HashSet<_> = upcoming.iter().map(|item| item.track.id.as_str()).collect();
+        rows.retain(|row| ids.contains(row.id.as_str()));
+        if settings.skip_duplicates
+            && let Some(current) = state.current.as_ref()
+        {
+            let title = crate::shuffle::key(&current.track.title);
+            let artist = crate::shuffle::key(&current.track.artist);
+            rows.retain(|row| {
+                crate::shuffle::key(&row.title) != title
+                    || crate::shuffle::key(&row.artist) != artist
+            });
+        }
+        let selected = crate::shuffle::select_after(
+            rows,
+            &settings,
+            &mut fastrand::Rng::new(),
+            state
+                .current
+                .as_ref()
+                .map(|item| item.track.artist.as_str()),
+        );
+        let mut order = Vec::new();
+        for id in selected {
+            if settings.skip_duplicates {
+                if let Some(item) = upcoming.iter().find(|item| item.track.id == id) {
+                    order.push(item.queue_id.clone());
+                }
+            } else {
+                order.extend(
+                    upcoming
+                        .iter()
+                        .filter(|item| item.track.id == id)
+                        .map(|item| item.queue_id.clone()),
+                );
+            }
+        }
+        app.core
+            .control
+            .request(Intent::ApplyShuffle(order, state.queue_revision))
+            .await
+    }
     action!(set_muted(muted: bool) => Intent::Mute(muted));
     action!(set_volume(volume: f32) => Intent::Volume(volume));
     action!(previous() => Intent::Previous);
@@ -1684,14 +1826,18 @@ impl crate::PlayerApi<'_> {
         let settings = app.core.prefs.get().shuffle;
         let rows = library::shuffle_candidates(app.clone(), settings.avoid_recent_days).await?;
         let ids = crate::shuffle::select(rows, &settings, &mut fastrand::Rng::new());
-        let initial = ids.len().min(PLAY_LIST_LIMIT as usize);
+        let initial = if settings.endless {
+            ids.len().min(PLAY_LIST_LIMIT as usize)
+        } else {
+            ids.len()
+        };
         let entries = prepare(app, ids[..initial].to_vec()).await?;
+        let generation = app.core.control.generation.fetch_add(1, Ordering::SeqCst) + 1;
         app.core
             .control
-            .request(Intent::Replace(entries, 0, true))
+            .request(Intent::StartShuffle(entries, generation))
             .await?;
         if settings.endless && initial < ids.len() {
-            let generation = app.core.control.generation.load(Ordering::SeqCst);
             let app = app.clone();
             tokio::spawn(async move {
                 refill_shuffle(app, ids, initial, generation).await;
@@ -1742,12 +1888,44 @@ mod profile_tests {
 
 #[cfg(test)]
 mod refill_tests {
-    use super::refill_end;
+    use super::{Control, Intent, refill_end};
+    use std::sync::Arc;
+
     #[test]
     fn refill_starts_with_twenty_left_and_never_reuses_session_ids() {
-        assert_eq!(refill_end(21, 500, 1201), None);
-        assert_eq!(refill_end(20, 500, 1201), Some(1000));
-        assert_eq!(refill_end(19, 1000, 1201), Some(1201));
-        assert_eq!(refill_end(0, 1201, 1201), None);
+        let ids: Vec<_> = (0..1201).collect();
+        let mut queued = ids[..500].to_vec();
+        let mut next = queued.len();
+        assert_eq!(refill_end(21, next, ids.len()), None);
+        for remaining in [20, 19] {
+            let end = refill_end(remaining, next, ids.len()).unwrap();
+            queued.extend_from_slice(&ids[next..end]);
+            next = end;
+        }
+        assert_eq!(queued, ids);
+        assert_eq!(refill_end(0, next, ids.len()), None);
+    }
+
+    #[tokio::test]
+    async fn stale_refills_are_rejected_after_queue_replacement() {
+        let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+        let _library = pp_library::Library::open(dir.path().join("library.sqlite")).unwrap();
+        let mirror = crate::library::Mirror::new(dir.path()).unwrap();
+        let settings = Arc::new(crate::settings::Settings::load(dir.path()));
+        let (events, _) = tokio::sync::broadcast::channel(16);
+        let control = Control::start(Default::default(), settings, events, mirror).unwrap();
+        control.clear().await.unwrap();
+        assert!(
+            control
+                .request(Intent::SessionAppend(vec![], 0))
+                .await
+                .is_err()
+        );
+        assert!(
+            control
+                .request(Intent::SessionAppend(vec![], 1))
+                .await
+                .is_ok()
+        );
     }
 }

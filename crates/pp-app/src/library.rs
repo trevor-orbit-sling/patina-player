@@ -667,7 +667,7 @@ pub(crate) async fn shuffle_candidates(
         move |conn, server| {
             let mut query = conn.prepare(
                 "SELECT i.id,i.title,i.artist,i.parent,i.disc,i.number,i.data,
-             COALESCE(f.favourite,i.starred IS NOT NULL),i.rating,i.plays,
+             COALESCE(f.favourite,i.starred IS NOT NULL),i.rating,(i.plays + COALESCE(p.plays,0)),
              (COALESCE(unixepoch(i.played) >= unixepoch('now') - ?2 * 86400,0) OR COALESCE(p.played >= unixepoch('now') - ?2 * 86400,0))
              FROM items i LEFT JOIN patina_track_favourites f ON f.server=i.server AND f.track=i.id
              LEFT JOIN patina_track_plays p ON p.server=i.server AND p.track=i.id
@@ -706,6 +706,7 @@ pub(crate) async fn shuffle_candidates(
                     plays: row.get(9)?,
                     recent: row.get(10)?,
                     genres,
+                    order: 0,
                 })
             })?;
             Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -1075,6 +1076,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["t1", "t2"]
         );
+        mirror.record_play("one", "t2").unwrap();
+        mirror.record_play("one", "t2").unwrap();
+        let (recent, plays): (bool, i64) = conn.query_row(
+            "SELECT played >= unixepoch('now') - 86400, plays FROM patina_track_plays WHERE server=?1 AND track=?2",
+            params!["one", "t2"], |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert!(recent);
+        assert_eq!(plays, 2);
         mirror.favourite("one", "t1", true).unwrap();
         let starred: Browse = serde_json::from_value(serde_json::json!({
             "filter": { "favourite": true }
