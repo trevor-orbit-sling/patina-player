@@ -26,7 +26,7 @@ pub async fn library(app: &App, view: &View) -> Result<(), Failure> {
                 counts.playlists,
             ]
             .into_iter()
-            .map(|n| n.to_string().into())
+            .map(|n| crate::pages::albums::actions::count(n).into())
             .collect(),
         ));
         s.set_playlists(model(

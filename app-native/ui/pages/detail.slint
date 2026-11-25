@@ -128,7 +128,7 @@ export component LibraryDetail inherits Rectangle {
                     spacing: Theme.space-2; alignment: start;
                     if Details.header.artist-id != "": Button {
                         kind: text; inline-label: true; label: Details.header.artist;
-                        max-width: parent.width * 0.38;
+                        max-width: max(72px, (root.width - 216px) * 0.38);
                         Tooltip { WrappedTooltip { message: Details.header.artist; } }
                         activated => { Shell.navigate("Artist", Details.header.artist-id); }
                     }
@@ -137,7 +137,7 @@ export component LibraryDetail inherits Rectangle {
                     if Details.header.genre-id != "": Caption { text: "·"; }
                     if Details.header.genre-id != "": Button {
                         kind: text; inline-label: true; label: Details.header.genre; label-size: Theme.text-s; label-weight: 400;
-                        max-width: parent.width * 0.22;
+                        max-width: max(56px, (root.width - 216px) * 0.22);
                         Tooltip { WrappedTooltip { message: Details.header.genre; } }
                         activated => { Shell.navigate("Genre", Details.header.genre-id); }
                     }
