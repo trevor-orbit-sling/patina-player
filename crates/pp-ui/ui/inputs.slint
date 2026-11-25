@@ -65,12 +65,16 @@ export component Slider inherits Rectangle {
     in-out property <float> value;
     in property <bool> waveform;
     in property <bool> wheel-enabled;
+    in property <bool> commit-on-release;
     // Normalised peak magnitudes. Empty peaks show the master page's plain loading bar.
     in property <[float]> peaks;
     callback changed(float);
+    // Standalone sliders own their value. A changed handler can supply a
+    // controlled value without this component replacing its binding.
+    changed(next) => { root.value = next; }
     private property <bool> available: enabled && preview != PreviewState.disabled;
     private property <bool> has-bars: waveform && peaks.length > 0 && preview != PreviewState.busy;
-    private property <float> fraction: maximum > 0 ? clamp(value / maximum, 0, 1) : 0;
+    private property <float> fraction: maximum > 0 ? clamp((area.pressed ? area.pointer-value : value) / maximum, 0, 1) : 0;
     private property <color> active: available ? Theme.roles.primary : Theme.ink-disabled;
     private property <bool> hot: area.has-hover || area.pressed || preview == PreviewState.hover || preview == PreviewState.pressed;
     height: Theme.control;
@@ -82,8 +86,7 @@ export component Slider inherits Rectangle {
     accessible-action-set-value(v) => { if v.is-float() { root.adjust(v.to-float()); } }
     function adjust(next: float) {
         if available {
-            root.value = clamp(next, 0, max(0, maximum));
-            root.changed(root.value);
+            root.changed(clamp(next, 0, max(0, maximum)));
         }
     }
     if !has-bars: Rectangle {
@@ -119,6 +122,8 @@ export component Slider inherits Rectangle {
     }
     area := TouchArea {
         enabled: root.available;
+        property <bool> scrubbing;
+        property <float> pointer-value: clamp(self.mouse-x / max(1px,self.width), 0, 1) * root.maximum;
         scroll-event(e) => {
             if root.wheel-enabled && e.delta-y != 0px {
                 root.adjust(root.value + (e.delta-y > 0px ? root.step : -root.step));
@@ -126,8 +131,19 @@ export component Slider inherits Rectangle {
             }
             return reject;
         }
-        pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { keys.focus(); root.adjust(self.mouse-x / max(1px,self.width) * root.maximum); } }
-        moved => { if self.pressed { root.adjust(self.mouse-x / max(1px,self.width) * root.maximum); } }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                keys.focus();
+                self.scrubbing = root.commit-on-release;
+                if !root.commit-on-release { root.adjust(self.pointer-value); }
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && self.scrubbing {
+                self.scrubbing = false;
+                root.adjust(self.pointer-value);
+            }
+            if e.kind == PointerEventKind.cancel { self.scrubbing = false; }
+        }
+        moved => { if self.pressed && !root.commit-on-release { root.adjust(self.pointer-value); } }
     }
     if keys.has-focus || preview == PreviewState.focus: FocusRing { gap: 0px; }
 }

@@ -103,7 +103,10 @@ export component ShellWindow inherits PatinaWindow {
                 if Shell.page != "Now Playing" && Shell.page != "Mini": Sidebar {}
                 Rectangle { horizontal-stretch: 1; clip: true;
                     @children
-                    if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.queue-open && Shell.window-width < 1200px: TouchArea { clicked => { Shell.show-queue(false, true); } }
+                    if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.queue-open && Shell.window-width < 1200px: TouchArea {
+                        clicked => { Shell.show-queue(false, true); }
+                        scroll-event(_) => { return accept; }
+                    }
                     if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.window-width < 1200px: QueueDrawer { x: parent.width - self.width; }
                 }
                 if Shell.page != "Now Playing" && Shell.page != "Mini" && Shell.window-width >= 1200px: QueueDrawer {}

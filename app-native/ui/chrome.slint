@@ -101,7 +101,7 @@ export component Transport inherits Rectangle {
         Caption { font-size: Theme.text-xs; text: root.clock(Playback.position); }
         Slider { y: (parent.height - self.height)/2; horizontal-stretch: 1; label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration);
             value: Playback.position; maximum: Playback.duration; step: 5; page-step: 30;
-            waveform: Playback.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0;
+            waveform: Playback.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0; commit-on-release: true;
             changed(v) => { Playback.seek(v,Playback.queue-id); }
         }
         Caption { font-size: Theme.text-xs; text: root.clock(Playback.duration); }

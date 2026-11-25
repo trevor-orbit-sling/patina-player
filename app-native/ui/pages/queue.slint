@@ -19,6 +19,9 @@ export global QueueModel {
 
 export component QueuePanel inherits Rectangle {
     width: Theme.queue; background: Theme.roles.surface-container-low;
+    // The panel owns its empty space as well as its rows. In overlay mode a
+    // click on that space must not reach the outside-dismiss area beneath it.
+    TouchArea { scroll-event(_) => { return accept; } }
     private property <[Entry]> revision: Playback.queue;
     private property <string> current-id: Playback.queue-id;
     private property <string> account: Connection.active-id;
