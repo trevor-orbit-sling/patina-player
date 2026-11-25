@@ -65,14 +65,20 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     ui.on_phase_changed(move |phase| {
         if let Some(ui) = weak.upgrade() {
             let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(640, 160);
+            let color = ui.get_spectrum_color();
+            let pixels = buffer.make_mut_slice();
             for band in 0..64 {
                 let angle = std::f32::consts::TAU * phase + (band as f32 * 13.0).to_radians();
                 let height = (15.0 + 120.0 * angle.sin().abs()) as usize;
                 for y in (160 - height)..160 {
-                    for x in band * 10..band * 10 + 7 {
-                        buffer.make_mut_slice()[y * 640 + x] =
-                            slint::Rgba8Pixel::new(164, 209, 189, 255);
-                    }
+                    pixels[y * 640 + band * 10..y * 640 + band * 10 + 7].fill(
+                        slint::Rgba8Pixel::new(
+                            color.red(),
+                            color.green(),
+                            color.blue(),
+                            color.alpha(),
+                        ),
+                    );
                 }
             }
             ui.set_spectrum_image(slint::Image::from_rgba8(buffer));
@@ -131,6 +137,28 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             });
         }
     });
+    if let Some(path) = std::env::var_os("PP_SNAPSHOT") {
+        let weak = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_secs(2), move || {
+            if let Some(ui) = weak.upgrade() {
+                let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+                    use std::io::Write;
+                    let image = ui.window().take_snapshot()?;
+                    let mut output = std::io::BufWriter::new(std::fs::File::create(path)?);
+                    write!(output, "P6\n{} {}\n255\n", image.width(), image.height())?;
+                    for pixel in image.as_slice() {
+                        output.write_all(&[pixel.r, pixel.g, pixel.b])?;
+                    }
+                    output.flush()?;
+                    Ok(())
+                })();
+                if let Err(error) = result {
+                    eprintln!("snapshot failed: {error}");
+                }
+            }
+            let _ = slint::quit_event_loop();
+        });
+    }
     ui.run()?;
     Ok(())
 }

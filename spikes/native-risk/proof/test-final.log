@@ -1,5 +1,4 @@
-   Compiling patina-native-risk v0.1.0 (/home/trevor/Development/worktrees/patina-player-n-risk/spikes/native-risk)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.16s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.36s
      Running unittests src/main.rs (target/native-risk/debug/build/patina-native-risk/716a53be00144931/out/patina_native_risk-716a53be00144931)
 
 running 0 tests

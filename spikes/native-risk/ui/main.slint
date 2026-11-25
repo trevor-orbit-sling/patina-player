@@ -15,6 +15,7 @@ export component RiskWindow inherits Window {
     in property <[string]> left-buttons;
     in property <[string]> right-buttons;
     in property <string> spectrum-mode: "rect";
+    in property <color> spectrum-color: Theme.accent;
     in-out property <image> spectrum-image;
     in-out property <float> phase: animation-tick() / 3s;
     callback phase-changed(float);
@@ -54,7 +55,7 @@ export component RiskWindow inherits Window {
                     for n in root.spectrum-mode == "path" ? 64 : 0: Path {
                         x: n * parent.width / 64; width: parent.width / 90;
                         height: (15 + 120 * abs(sin(360deg * root.phase + n * 13deg))) * 1px;
-                        y: parent.height - self.height; fill: Theme.accent;
+                        y: parent.height - self.height; fill: Theme.accent; fit: fill;
                         commands: "M 0 0 L 1 0 L 1 1 L 0 1 Z";
                     }
                     if root.spectrum-mode == "image": Image {

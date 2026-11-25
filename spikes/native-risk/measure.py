@@ -15,7 +15,7 @@ for renderer in ('femtovg','skia-vulkan'):
                 print('waiting for load below 8:',load(),flush=True); time.sleep(10)
             print('measuring',renderer,mode,'start load',load(),flush=True)
             env=dict(os.environ,SLINT_BACKEND='winit-'+renderer,PP_SPECTRUM_MODE=mode)
-            proc=subprocess.Popen(['target/native-risk/debug/patina-native-risk'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+            proc=subprocess.Popen([os.environ.get('PP_RISK_BIN', 'target/native-risk/release/patina-native-risk')],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
             samples=[]
             try:
                 time.sleep(4)
