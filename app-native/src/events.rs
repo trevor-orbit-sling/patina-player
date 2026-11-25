@@ -1,5 +1,5 @@
 use crate::{View, model, pages, transport, window};
-use pp_app::{App, Event, Failure, server::SyncStatus};
+use pp_app::{App, Event, Failure, player::PlayerState, server::SyncStatus};
 use pp_ui::{Entry, Playback, Shell};
 use slint::{ComponentHandle, winit_030::WinitWindowAccessor};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
@@ -71,15 +71,33 @@ fn sync_status(view: &View, status: SyncStatus) {
         shell.set_status(text.into());
     });
 }
+// Position is published separately at 20 Hz. Reprojecting the entire player state
+// for each tick needlessly invalidates unrelated bindings.
+fn same_transport_state(a: &PlayerState, b: &PlayerState) -> bool {
+    let mut a = a.clone();
+    let mut b = b.clone();
+    a.position_secs = 0.;
+    b.position_secs = 0.;
+    a.revision = 0;
+    b.revision = 0;
+    a == b
+}
+
+fn position_bucket(value: f32, lyrics_open: bool) -> i64 {
+    (value.max(0.) * if lyrics_open { 4. } else { 1. }).floor() as i64
+}
+
 pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut theme_rev: u64) {
     let mut current = None;
     let mut player_rev = 0;
     let mut seek_rev = 0;
+    let mut projected: Option<PlayerState>;
     loop {
         let state = app.player().state();
         player_rev = player_rev.max(state.revision);
         seek_rev = seek_rev.max(state.seek_revision);
         transport::state(&app, &view, &state, &mut current);
+        projected = Some(state);
         if let Err(error) = transport::queue(&app, &view).await {
             view.error(error);
         }
@@ -116,14 +134,28 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                 Ok(Event::PlayerState(s)) if s.revision >= player_rev => {
                     player_rev = s.revision;
                     seek_rev = s.seek_revision;
-                    transport::state(&app, &view, &s, &mut current);
+                    if projected
+                        .as_ref()
+                        .is_none_or(|old| !same_transport_state(old, &s))
+                    {
+                        transport::state(&app, &view, &s, &mut current);
+                        projected = Some((*s).clone());
+                    }
                 }
                 Ok(Event::PlayerPosition(pos))
                     if pos.queue_id == current && pos.seek_revision >= seek_rev =>
                 {
                     view.update(move |ui| {
-                        ui.global::<Playback>()
-                            .set_position(pos.position_secs as f32)
+                        let playback = ui.global::<Playback>();
+                        let position = pos.position_secs as f32;
+                        let lyrics_open = ui.global::<pp_ui::LyricsModel>().get_open();
+                        let now_playing = ui.global::<Shell>().get_page() == "Now Playing";
+                        if !now_playing
+                            || position_bucket(playback.get_position(), lyrics_open)
+                                != position_bucket(position, lyrics_open)
+                        {
+                            playback.set_position(position);
+                        }
                     });
                 }
                 Ok(Event::PlayerQueue(_)) => {
@@ -158,5 +190,31 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod position_tests {
+    use super::{position_bucket, same_transport_state};
+    use pp_app::player::{PlayerState, Status};
+
+    #[test]
+    fn position_ticks_do_not_reproject_transport_but_seeks_and_status_do() {
+        let a = PlayerState::default();
+        let mut b = a.clone();
+        b.position_secs = 0.75;
+        b.revision = 42;
+        assert!(same_transport_state(&a, &b));
+        b.seek_revision = 1;
+        assert!(!same_transport_state(&a, &b));
+        b.seek_revision = 0;
+        b.status = Status::Playing;
+        assert!(!same_transport_state(&a, &b));
+    }
+    #[test]
+    fn positions_are_bucketed_for_closed_and_open_lyrics() {
+        assert_eq!(position_bucket(1.24, false), position_bucket(1.99, false));
+        assert_ne!(position_bucket(1.24, true), position_bucket(1.26, true));
+        assert_eq!(position_bucket(-1., false), 0);
     }
 }
