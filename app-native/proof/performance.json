@@ -1,0 +1,15 @@
+{
+  "build": "release",
+  "profile": "Home after local 100,006-track sync",
+  "first_frame_ms": 300.2,
+  "measurement": "process launch to femtovg AfterRendering acknowledgement",
+  "pss_samples_mib": [
+    105.83,
+    105.83,
+    105.83,
+    105.83,
+    105.83
+  ],
+  "idle_tree_pss_mib": 105.83,
+  "max_one_minute_load": 7.9541015625
+}

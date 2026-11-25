@@ -28,6 +28,18 @@ Mutter recorded the focused app window over PipeWire. The capture script checked
 | Dark | [Window](dark-1280x800.png) | [Window and queue](dark-1744x921.png) |
 | Black | [Window](black-1280x800.png) | [Window and queue](black-1744x921.png) |
 
+## Release measurement
+
+The synced Home window ran at 1280×800. The first-frame timer starts at process launch and stops on femtovg’s first `AfterRendering` acknowledgement. Idle memory is the median of five one-second process-tree PSS samples after incremental sync settled. The release binary SHA-256 is `32d6300c1a71ebe25cc6daf72bbbc5bd5ced914e53b612685712e109def45b7c`.
+
+| Release workload | Idle PSS | First-frame proxy |
+| --- | --- | --- |
+| Native shell, synced Home | 105.83 MiB at max load 7.95 | 300.2 ms at max load 7.95 |
+| Neutral Slint bake-off, Albums | 75.7 MiB at load 1.30 | 355 ms at load 1.00 |
+| Neutral Tauri bake-off, Albums | 404.6 MiB at load 1.10 | 3,168 ms at load 1.10 |
+
+This run exceeded both Phase N targets of <100 MiB idle and <300 ms to first frame. The shell runs the account, sync and desktop services. The Slint spike renders an Albums workload, and the Tauri proxy uses a WebDriver visible-state acknowledgement. The data cover one eligible shell launch and do not isolate the cost of individual services. [Raw samples](performance.json) · [Bake-off scorecard](../../design/plans/2026-11-24-native-bakeoff.md)
+
 ## Build checks
 
 `just quick patina-player-native` passed crate Clippy and the page history regression test. The single machine-locked `just check` invocation passed formatting, workspace Clippy and 94 Rust tests (12 ignored by their suites). It stopped at cargo-deny because the new manifest had three unversioned path dependencies. Commit `493443a` declares their existing locked versions. The remaining stages then passed individually:
