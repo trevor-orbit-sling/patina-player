@@ -54,17 +54,21 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     let worker = ctx.clone();
     ui.global::<SpectrumModel>().on_choose(move |on| {
         worker.submit(move |app, _| async move {
-            app.settings()
-                .set("spectrum".into(), serde_json::json!({"on": on}))
-                .await
+            let preferences = super::now_playing::patch_ui(
+                app.settings().get("ui".into()),
+                "spectrum",
+                "on",
+                serde_json::json!(on),
+            );
+            app.settings().set("ui".into(), preferences).await
         });
     });
     let worker = ctx.clone();
     worker.submit(|app, view| async move {
         let saved = app
             .settings()
-            .get("spectrum".into())
-            .and_then(|v| v.get("on")?.as_bool());
+            .get("ui".into())
+            .and_then(|v| v.get("spectrum")?.get("on")?.as_bool());
         view.update(move |ui| {
             let reduced = ui.global::<pp_ui::Theme>().get_reduced_motion();
             let spectrum = ui.global::<SpectrumModel>();

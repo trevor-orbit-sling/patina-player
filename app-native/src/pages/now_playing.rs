@@ -3,6 +3,23 @@ use pp_app::prefs::ProgressStyle;
 use pp_ui::{MainWindow, NowPlayingModel, Playback};
 use slint::ComponentHandle;
 
+/// Patch the shared Tauri/native view document without discarding unrelated choices.
+pub fn patch_ui(
+    document: Option<serde_json::Value>,
+    section: &str,
+    key: &str,
+    value: serde_json::Value,
+) -> serde_json::Value {
+    let mut document = document
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !document[section].is_object() {
+        document[section] = serde_json::json!({});
+    }
+    document[section][key] = value;
+    document
+}
+
 pub fn install(ui: &MainWindow, ctx: &Context) {
     let favourite = ctx.clone();
     ui.global::<NowPlayingModel>()
@@ -90,4 +107,29 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             Ok(())
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::patch_ui;
+    use serde_json::json;
+
+    #[test]
+    fn patches_shared_view_preferences_without_losing_other_fields() {
+        let original = json!({"lyrics": {"layout": "split", "future": true}, "spectrum": {"on": true}, "albums": {"view": "grid"}});
+        let updated = patch_ui(Some(original), "lyrics", "layout", json!("immersive"));
+        assert_eq!(updated["lyrics"]["layout"], "immersive");
+        assert_eq!(updated["lyrics"]["future"], true);
+        assert_eq!(updated["spectrum"]["on"], true);
+        assert_eq!(updated["albums"]["view"], "grid");
+        assert_eq!(
+            patch_ui(
+                Some(json!({"lyrics": 4})),
+                "lyrics",
+                "layout",
+                json!("split")
+            )["lyrics"]["layout"],
+            "split"
+        );
+    }
 }

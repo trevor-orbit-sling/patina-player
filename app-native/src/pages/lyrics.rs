@@ -9,8 +9,8 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         worker.submit(move |app, view| async move {
             let layout = app
                 .settings()
-                .get("lyrics".into())
-                .and_then(|v| v.get("layout")?.as_str().map(str::to_owned))
+                .get("ui".into())
+                .and_then(|v| v.get("lyrics")?.get("layout")?.as_str().map(str::to_owned))
                 .unwrap_or_else(|| "split".into());
             let source = app
                 .server()
@@ -94,12 +94,13 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     let worker = ctx.clone();
     ui.global::<LyricsModel>().on_save_layout(move |layout| {
         worker.submit(move |app, _| async move {
-            app.settings()
-                .set(
-                    "lyrics".into(),
-                    serde_json::json!({"layout": if layout == 1 { "immersive" } else { "split" }}),
-                )
-                .await
+            let preferences = super::now_playing::patch_ui(
+                app.settings().get("ui".into()),
+                "lyrics",
+                "layout",
+                serde_json::json!(if layout == 1 { "immersive" } else { "split" }),
+            );
+            app.settings().set("ui".into(), preferences).await
         });
     });
 }
