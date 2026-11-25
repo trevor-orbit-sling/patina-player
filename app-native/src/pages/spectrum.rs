@@ -33,9 +33,19 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             let pending = Arc::new(AtomicBool::new(false));
             // The proof override allows comparing both rates in the same release build.
             let limit_30 = std::env::var("PATINA_NATIVE_SPECTRUM_HZ").ok().as_deref() == Some("30");
+            let trace = std::env::var_os("PATINA_NATIVE_SPECTRUM_TRACE").is_some();
+            let mut previous = Vec::new();
+            let mut changed = 0u32;
             let id = app.spectrum().subscribe(64, move |frame| {
                 if generation.load(Ordering::SeqCst) != version {
                     return false;
+                }
+                if trace {
+                    if previous != frame.bands { changed += 1; previous.clone_from(&frame.bands); }
+                    if frame.sequence % 60 == 59 {
+                        tracing::info!(frames = 60, changing = changed, "Spectrum input sample");
+                        changed = 0;
+                    }
                 }
                 if limit_30 && frame.sequence % 2 != 0 {
                     return true;
