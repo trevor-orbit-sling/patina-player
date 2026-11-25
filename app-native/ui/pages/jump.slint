@@ -47,14 +47,15 @@ export component Jump inherits Rectangle {
                 body := VerticalLayout {
                     padding: Theme.space-3; spacing: Theme.space-2;
                     HorizontalLayout {
-                        spacing: Theme.space-2;
+                        spacing: Theme.space-2; height: 52px;
                         query := Field {
+                            y: (parent.height - self.height) / 2; height: 40px;
                             horizontal-stretch: 1; label: "Jump search"; icon: Icons.search;
                             placeholder: "Jump to an artist, album, track or action";
                             init => { JumpModel.active = 0; JumpModel.search(""); self.focus-input(); }
                             edited(v) => { JumpModel.search(v); }
                         }
-                        Button { kind: icon; icon: Icons.x; label: "Close Jump"; activated => { popup.close(); } }
+                        Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.x; label: "Close Jump"; activated => { popup.close(); } }
                     }
                     if JumpModel.error != "": Banner {
                         error: true; message: JumpModel.error; action: "Try again"; action-invoked => { JumpModel.search(query.value); query.focus-input(); }
