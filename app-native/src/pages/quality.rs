@@ -9,6 +9,10 @@ const RATES: [u32; 5] = [96, 128, 192, 256, 320];
 fn name(codec: &str) -> String {
     match codec.to_ascii_lowercase().as_str() {
         "opus" => "Opus".into(),
+        "m4a" | "mp4" => "AAC".into(),
+        "vorbis" => "Vorbis".into(),
+        "wv" => "WavPack".into(),
+        "dsf" | "dff" => "DSD".into(),
         "pcm" => "PCM".into(),
         _ if codec.starts_with("pcm_") => "PCM".into(),
         _ => codec.to_ascii_uppercase(),
@@ -18,7 +22,7 @@ fn label(codec: &str, depth: Option<u32>, sample: u32, bitrate: Option<u32>) -> 
     let lossless = codec.starts_with("pcm")
         || matches!(
             codec.to_ascii_lowercase().as_str(),
-            "flac" | "alac" | "wav" | "aiff" | "ape" | "wv"
+            "flac" | "alac" | "wav" | "aiff" | "aif" | "ape" | "wv" | "dsf" | "dff"
         );
     let codec = name(codec);
     if lossless {
@@ -64,7 +68,7 @@ fn spoken(
     let lossless = codec.starts_with("pcm")
         || matches!(
             codec.to_ascii_lowercase().as_str(),
-            "flac" | "alac" | "wav" | "aiff" | "ape" | "wv"
+            "flac" | "alac" | "wav" | "aiff" | "aif" | "ape" | "wv" | "dsf" | "dff"
         );
     if lossless {
         if let Some(depth) = depth {
@@ -79,6 +83,8 @@ fn spoken(
     }
     if converted(codec, suffix) {
         parts.push(format!("converted by the server from {}", name(suffix)));
+    } else if suffix.is_empty() {
+        parts.push("source not yet known".into());
     } else if !lossless {
         parts.push("original file".into());
     }
@@ -438,6 +444,7 @@ mod tests {
         assert!(converted("opus", "flac"));
         assert!(!converted("pcm_s16le", "wav"));
         assert!(!converted("aac", "m4a"));
+        assert_eq!(label("dsf", None, 2_822_400, None), "DSD · Lossless");
         assert_eq!(
             spoken("flac", Some(16), 44100, None, "flac"),
             "FLAC, 16-bit, 44.1 kHz, lossless"

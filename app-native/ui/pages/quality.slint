@@ -61,6 +61,7 @@ export component QualityControl inherits Rectangle {
                         ];
                         current <=> QualityModel.format;
                     }
+                    if QualityModel.mode == 1: Caption { text: "Opus is recommended when available."; }
                     Label { text: "Bitrate"; }
                     Segmented { label: "Bitrate in kbps"; enabled: QualityModel.mode == 1; options: ["96", "128", "192", "256", "320"]; current <=> QualityModel.rate; }
                     Caption { text: QualityModel.mode == 1 ? "About \{round(([96, 128, 192, 256, 320][QualityModel.rate] * 0.45))} MB per hour. Patina sets these stops; the server may cap the rate." : "The original file is played without conversion."; wrap: word-wrap; overflow: clip; }
