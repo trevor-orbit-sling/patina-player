@@ -46,8 +46,18 @@ investigation; region-only redraw is still not shipped.
 
 After the merge of main, `just quick patina-player-native` passed clippy and all five
 native tests. The software-renderer experiment was not shipped; the requested decision
-was to keep femtovg. Spectrum model updates now retain their model identity.
+was to keep femtovg. With a stable spectrum model, software rendering damaged only the
+spectrum rectangle after initialization, but its capture lost rounded cover clipping.
+Replacing the model each frame damaged the full window. Spectrum model updates now retain
+their model identity; femtovg still redraws the full surface.
 
 The post-merge quality and reduced-motion proofs passed again. `matrix-1744.log` captured
 all 15 large fixture combinations; the previous fixture-size failure was corrected by
 maximizing it on a private 1744×921 monitor.
+
+The follow-up uses the shared `QualityPickerBody` and reads the shared Now Playing settings.
+The native event projection now coalesces position-only updates and bounds running-bitrate
+updates. `quality-shared.log` records the dev-server conversion walk. A release build has
+been prepared for the load-qualified comparison; `release_preflight.py` verifies live
+spectrum input using generated pink-noise audio placed solely in the isolated proof cache.
+The fixture does not change the dev server. See `performance_fixture.py` for its construction.
