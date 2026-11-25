@@ -7,6 +7,11 @@ export component Button inherits ActionSurface {
     in property <ButtonKind> kind;
     in property <image> icon;
     in property <bool> large;
+    in property <bool> inline-label;
+    in property <length> label-size: Theme.text-m;
+    in property <int> label-weight: 600;
+    in property <length> icon-size: kind == ButtonKind.play ? 26px : large ? 20px : 16px;
+    in property <bool> compact-face;
     in property <bool> shared-thumb;
     in property <color> ink: !root.available ? Theme.ink-disabled :
         accent ? Theme.roles.on-primary : tonal ? Theme.roles.on-secondary-container :
@@ -19,14 +24,14 @@ export component Button inherits ActionSurface {
     private property <bool> bare: icon-only || kind == ButtonKind.text || kind == ButtonKind.chip || kind == ButtonKind.segment;
     private property <image> face-icon: kind == ButtonKind.chip && root.on ? Icons.check : icon;
     height: large || kind == ButtonKind.play ? Theme.control-l : Theme.control;
-    preferred-width: icon-only ? root.height : body.preferred-width + 2 * Theme.space-3;
+    preferred-width: icon-only ? root.height : body.preferred-width + (inline-label ? 0px : 2 * Theme.space-3);
     min-width: icon-only ? root.height : 0px;
     horizontal-stretch: 0;
     border-radius: large || kind == ButtonKind.play ? Theme.radius-full : Theme.radius-s;
     accessible-checkable: kind == ButtonKind.chip || kind == ButtonKind.segment || root.selected;
     accessible-checked: root.on;
     face := Rectangle {
-        width: root.width * (root.down ? 0.97 : 1); height: root.height * (root.down ? 0.97 : 1);
+        width: root.width * (root.down ? 0.97 : 1); height: (root.compact-face ? root.height - Theme.space-2 : root.height) * (root.down ? 0.97 : 1);
         animate width, height { duration: Theme.dur-press; easing: Motion.ease-out; }
         border-radius: min(root.border-radius, self.height / 2);
         background: !root.available ? (root.bare ? Theme.clear : Theme.state-hover) :
@@ -39,10 +44,10 @@ export component Button inherits ActionSurface {
         border-width: (root.kind == ButtonKind.chip && !root.on) || (root.kind == ButtonKind.segment && root.on && !root.shared-thumb) ? 1px : 0px;
         border-color: root.kind == ButtonKind.chip && root.available ? Theme.roles.outline : Theme.roles.outline-variant;
         body := HorizontalLayout {
-            alignment: center; spacing: Theme.space-2;
+            alignment: root.inline-label ? start : center; spacing: Theme.space-2;
             visible: !root.working;
-            if root.face-icon.width > 0: Glyph { y: (parent.height - self.height) / 2; source: root.face-icon; ink: root.ink; width: root.large ? 22px : 16px; }
-            if !root.icon-only: Label { text: root.label; color: root.ink; font-weight: 600; }
+            if root.face-icon.width > 0: Glyph { y: (parent.height - self.height) / 2; source: root.face-icon; ink: root.ink; width: root.icon-size; }
+            if !root.icon-only: Label { text: root.label; color: root.ink; font-size: root.label-size; font-weight: root.label-weight; }
         }
         if root.working: Glyph {
             source: Icons.refresh-cw; ink: root.ink;
@@ -120,7 +125,7 @@ component Choice inherits ActionSurface {
         if root.toggle: Rectangle {
             x: root.on ? 21px : 5px; width: 14px; height: self.width; border-radius: self.height / 2;
             background: !root.available ? Theme.ink-disabled : root.on ? Theme.roles.on-primary : Theme.roles.outline;
-            animate x { duration: Theme.dur-press; easing: Motion.ease-out; }
+            animate x { duration: root.pointer-focus ? Theme.dur-press : 0ms; easing: Motion.ease-out; }
         }
         if root.on && root.kind == ChoiceKind.checkbox: Glyph { source: Icons.check; ink: Theme.roles.on-primary; }
         if root.on && root.kind == ChoiceKind.radio: Rectangle { width: 10px; height: self.width; border-radius: self.height / 2; background: root.mark; }
