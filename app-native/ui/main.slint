@@ -14,7 +14,7 @@ export component ShellWindow inherits PatinaWindow {
     title: "Patina Player"; no-frame: true; resize-border-width: 6px;
     preferred-width: 1280px; preferred-height: 800px;
     min-width: Shell.page == "Mini" ? 320px : 900px; min-height: Shell.page == "Mini" ? 140px : 600px;
-    always-on-top: Shell.page == "Mini"; max-width: 16000px; max-height: 16000px;
+    always-on-top: Shell.page == "Mini"; max-width: Shell.page == "Mini" ? 400px : 16000px; max-height: Shell.page == "Mini" ? 160px : 16000px;
     changed width => { Shell.window-width = self.width; }
     changed height => { Shell.window-height = self.height; }
     property <bool> expanded-player: Shell.page == "Now Playing";
@@ -113,7 +113,7 @@ export component ShellWindow inherits PatinaWindow {
         }
         if Shell.notice != "": Toast {
             x: (parent.width - self.width)/2; y: parent.height - Theme.transport - self.height - Theme.space-3;
-            width: min(parent.width - 40px, 540px); message: Shell.notice; action: "Dismiss"; action-invoked => { Shell.notice = ""; }
+            width: min(parent.width - 40px, 540px, self.preferred-width); message: Shell.notice; action: "Dismiss"; action-invoked => { Shell.notice = ""; }
         }
     }
     Jump {}

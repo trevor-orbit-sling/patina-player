@@ -13,6 +13,7 @@ pub fn buttons(ui: &MainWindow, layout: &str) {
     let side = |s: &str| {
         model(
             s.split(',')
+                .map(str::trim)
                 .filter(|b| matches!(*b, "maximize" | "minimize" | "close"))
                 .map(SharedString::from)
                 .collect(),
@@ -33,15 +34,23 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
             .set_position(LogicalPosition::new(x as f32, y as f32));
     }
     ui.window().set_maximized(state.maximised);
+    ui.global::<WindowChrome>().set_maximised(state.maximised);
     let weak = ui.as_weak();
     let previous = Cell::new(None::<(slint::PhysicalSize, bool)>);
+    let mini_pending = std::rc::Rc::new(Cell::new(false));
+    let wait_for_restore = mini_pending.clone();
     ui.global::<WindowChrome>().on_mini(move |mini| {
         if let Some(ui) = weak.upgrade() {
             if mini {
                 previous.set(Some((ui.window().size(), ui.window().is_maximized())));
+                // Wayland accepts a client size only after the unmaximize configure.
+                wait_for_restore.set(ui.window().is_maximized());
                 ui.window().set_maximized(false);
-                ui.window().set_size(LogicalSize::new(400., 160.));
+                if !wait_for_restore.get() {
+                    ui.window().set_size(LogicalSize::new(400., 160.));
+                }
             } else if let Some((size, maximized)) = previous.take() {
+                wait_for_restore.set(false);
                 ui.window().set_size(size);
                 ui.window().set_maximized(maximized);
             }
@@ -94,6 +103,17 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
     ui.window().on_winit_window_event(move |window, event| {
         use slint::winit_030::{EventResult, winit::event::WindowEvent};
         match event {
+            WindowEvent::Resized(_) if mini_pending.get() && !window.is_maximized() => {
+                mini_pending.set(false);
+                let weak = weak.clone();
+                slint::Timer::single_shot(Duration::ZERO, move || {
+                    if let Some(ui) = weak.upgrade()
+                        && ui.global::<pp_ui::Shell>().get_page() == "Mini"
+                    {
+                        ui.window().set_size(LogicalSize::new(400., 160.));
+                    }
+                });
+            }
             WindowEvent::ModifiersChanged(value) => modifiers = value.state(),
             WindowEvent::Focused(false) => modifiers = Default::default(),
             WindowEvent::Occluded(occluded) => {
@@ -151,6 +171,9 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
                     .map(|p| p.to_logical::<i32>(scale))
                     .map(|p| (p.x, p.y));
                 let max = w.is_maximized();
+                if let Some(ui) = weak.upgrade() {
+                    ui.global::<WindowChrome>().set_maximised(max);
+                }
                 ctx_events.submit(move |app, _| async move {
                     app.desktop()
                         .window_changed(max, Some((size.width, size.height)), pos);
