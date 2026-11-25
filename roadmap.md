@@ -450,6 +450,60 @@ Proof method:
 
 ---
 
+## Phase N: Native UI on Slint
+
+Goal: replace the Tauri/WebKit UI with a native Slint UI that matches DESIGN.md, at under
+100 MiB idle, first frame under 300 ms and display-rate animation, reusing every backend crate.
+
+User stories:
+- As Trevor, I want the player to feel instant and use a fraction of the memory, without losing
+  any feature or the look I approved.
+
+Tracks (parallel where marked):
+
+N.1 **App core extraction** (first; others build on it). Move the UI-agnostic glue from
+`app/src-tauri/src` (player, server, library, settings, prefs, info, lyrics, covers, theme,
+desktop, logging, diagnostics, spectrum) into `crates/pp-app`: a plain Rust API (async methods +
+an event stream) with no Tauri types. `app/src-tauri` becomes a thin adapter over it and keeps
+working unchanged for Trevor.
+Done: Tauri app passes `just check` and the existing headless proofs on top of `pp-app`; `pp-app`
+has no `tauri` dependency (`cargo tree -p pp-app | grep -c tauri` = 0).
+Proof: check output, cargo tree, proof logs.
+
+N.2 **Slint design system** (parallel with N.1). `crates/pp-ui` (Slint): tokens as globals fed
+by pp-theme (all Material roles, modes, radius, density, motion durations), fonts (system +
+bundled), Lucide icons, and every component on the master page in every state (buttons, chips,
+segmented, switch, slider, fields, rows, tiles, menus, popovers, tooltips, toasts, dialogs,
+scrollbars, focus ring). A `pp-ui-gallery` binary is the native master page.
+Done: gallery renders every component and state in light/dark/black; screenshots side by side with
+design/master.html reviewed by Trevor. Proof: gallery screenshots.
+
+N.3 **Risk proofs** (parallel). Minimal Slint window proving on Trevor's GNOME Wayland and in
+headless Mutter: integrated themed title bar with drag, double-click maximise, all-edge resize,
+window menu; tiling-WM mode (no buttons); presentation pacing at 180 Hz (frame callbacks);
+a 64-band spectrum at display rate under 3% CPU; IME composition (ibus) in a text field;
+fractional scaling 125/150%; AT-SPI focus/activation.
+Done: each item passes or has a documented workaround. Proof: logs, traces, screenshots;
+Trevor's 1-minute manual check for drag/resize on the live desktop.
+
+N.4 **Packaging without Tauri** (parallel). AppImage (appimagetool/linuxdeploy), deb
+(cargo-deb), rpm (cargo-generate-rpm), AUR PKGBUILDs, desktop file, metainfo, minisign; licence
+switch to GPL-3.0-only for the app; cargo-deny allows Slint's licence expression, BSD-2-Clause,
+BSL-1.0, NCSA. Done: `just release` builds all formats from the native binary; install matrix
+passes. Proof: install logs.
+
+N.5 **Screens** (after N.1 + N.2): shell, onboarding, browse pages + virtualised grid/table,
+album/artist pages, Jump, queue panel, transport, Now Playing (balanced layout, waveform,
+spectrum, lyrics Split/Immersive, quality picker, info popovers), settings (all tabs incl.
+appearance, fonts, server, playback, general, about/diagnostics), dev overlay, MPRIS/desktop
+hooks, style import. Each screen: parity checklist against the Tauri screen, keyboard walk,
+states, worst-case data, light/dark/black screenshots.
+
+N.6 **Switch-over**: native app becomes the default build; Tauri app removed after Trevor
+uses the native one for a week without regressions.
+
+---
+
 ## Phase 2: v0.2 Make it yours
 
 ### 2.1 Style format
@@ -592,6 +646,11 @@ Design guidance:
 4. **Design:** DESIGN.md + master.html approved by Trevor (2026-11-24). Integrated, themed title bar.
 6. **Omarchy:** supported release target with an "Omarchy theme" colour source (Trevor, 2026-11-24). Trevor will get an Omarchy machine for the final hands-on check.
 5. **Fresh-install colours:** follow the playing cover by default (now playing colour source = Material); verdigris seed when nothing is playing.
+
+7. **Native UI: Slint** (Trevor, 2026-11-25), after the bake-off (`design/plans/2026-11-24-native-bakeoff.md`).
+   Accepted with it: the shipped app becomes GPL-3.0-only (Slint's open-source licence), and
+   Slint-generated code may contain `unsafe` inside one generated module only; all hand-written code
+   keeps `forbid(unsafe_code)`. The Tauri app stays the daily driver until the native app reaches parity.
 
 ## Open Decisions
 
