@@ -30,8 +30,9 @@ export global QualityModel {
 export component QualityControl inherits Rectangle {
     in property <bool> above;
     width: trigger.preferred-width; height: Theme.control;
+    function dismiss() { popup.close(); trigger.focus(); }
     property <bool> applied: QualityModel.applied;
-    changed applied => { if self.applied { popup.close(); trigger.focus(); } }
+    changed applied => { if self.applied && popup.is-open { root.dismiss(); } }
     property <string> current-id: Playback.queue-id;
     changed current-id => { QualityModel.refresh(self.current-id); }
     init => { QualityModel.refresh(Playback.queue-id); }
@@ -45,12 +46,15 @@ export component QualityControl inherits Rectangle {
         width: 360px; height: min(Shell.window-height - 32px, 470px); close-policy: close-on-click-outside; forward-focus: keys;
         keys := FocusScope {
             init => { self.focus(); }
-            capture-key-pressed(e) => { if e.text == Key.Escape { popup.close(); trigger.focus(); return accept; } return reject; }
+            capture-key-pressed(e) => { if e.text == Key.Escape { root.dismiss(); return accept; } return reject; }
             Popover {
                 scroll := Flickable {
                 viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);
                 content := VerticalLayout { width: scroll.width; padding: Theme.space-4; spacing: Theme.space-2;
-                    Label { text: "Stream quality"; font-size: Theme.text-l; font-weight: 650; }
+                    HorizontalLayout {
+                        Label { text: "Stream quality"; font-size: Theme.text-l; font-weight: 650; horizontal-stretch: 1; }
+                        Button { kind: icon; icon: Icons.x; label: "Close stream quality"; activated => { root.dismiss(); } }
+                    }
                     QualityPickerBody {
                         format: QualityModel.mode == 0 ? "" : ["opus", "mp3", "aac"][QualityModel.format];
                         rate: [96, 128, 192, 256, 320][QualityModel.rate]; rate-index: QualityModel.rate;
