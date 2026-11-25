@@ -3,6 +3,7 @@ import { Shell } from "../state.slint";
 import { Connection, ConnectForm } from "onboarding.slint";
 import { AppearancePanel } from "appearance.slint";
 import { GeneralPanel } from "general.slint";
+import { PlayingPreferencesPanel } from "playing_preferences.slint";
 export component SettingsPage inherits Rectangle {
     private property <string> tab: Shell.page-id;
     changed tab => { view.viewport-y = 0px; }
@@ -10,13 +11,14 @@ export component SettingsPage inherits Rectangle {
     private property <string> removal-name;
     VerticalLayout { padding: Theme.space-5; spacing: Theme.space-3;
         Label { text: "Settings"; font-size: Theme.text-2xl; font-weight: 650; }
-        tabs := Segmented { height: Theme.control; label: "Settings tab"; options: ["General","Server","Appearance"]; current: Shell.page-id == "General" ? 0 : Shell.page-id == "Server" ? 1 : 2;
+        tabs := Segmented { height: Theme.control; label: "Settings tab"; options: ["General", "Server", "Appearance", "Now Playing"]; current: Shell.page-id == "General" ? 0 : Shell.page-id == "Server" ? 1 : Shell.page-id == "Now Playing" ? 3 : 2;
             changed(i) => { Shell.navigate("Settings",self.options[i]); }
         }
         view := Flickable {
             vertical-stretch: 1; viewport-width: self.width; viewport-height: max(self.height, sheet.preferred-height);
             sheet := VerticalLayout { x: 0px; width: min(680px,view.width - 4px); height: self.preferred-height; alignment: start; spacing: Theme.space-3;
                 if Shell.page-id == "" || Shell.page-id == "Appearance": AppearancePanel {}
+                if Shell.page-id == "Now Playing": PlayingPreferencesPanel {}
                 if Shell.page-id == "General": GeneralPanel {}
                 if Shell.page-id == "Server": VerticalLayout {
                     spacing: 10px;
