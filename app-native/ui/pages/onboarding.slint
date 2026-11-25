@@ -69,15 +69,28 @@ export component Onboarding inherits Rectangle {
             viewport-width: self.width; viewport-height: max(self.height, body.preferred-height);
             body := VerticalLayout {
                 width: scroll.width; height: self.preferred-height; alignment: start; spacing: Theme.space-4;
-                HorizontalLayout { spacing: 10px;
-                    for name[i] in ["Welcome","Connect","Sync","Appearance"]: Caption {
-                        text: (i < Shell.step ? "✓ " : "") + name; color: i == Shell.step ? Theme.roles.primary : Theme.roles.on-surface-variant;
-                        font-weight: i == Shell.step ? 700 : 400;
+                HorizontalLayout { alignment: start; spacing: Theme.space-3;
+                    for name[i] in ["Welcome","Connect","Sync","Appearance"]: HorizontalLayout {
+                        spacing: Theme.space-1;
+                        Rectangle {
+                            width: 20px; height: self.width; border-radius: self.width / 2;
+                            background: i == Shell.step ? Theme.roles.primary : i < Shell.step ? Theme.roles.secondary-container : Theme.roles.surface-container-high;
+                            if i < Shell.step: Glyph { source: Icons.check; width: 14px; ink: Theme.roles.on-secondary-container; }
+                            if i >= Shell.step: Caption { text: "\{i+1}"; horizontal-alignment: center; font-size: Theme.text-xs;
+                                color: i == Shell.step ? Theme.roles.on-primary : Theme.roles.on-surface-variant; }
+                        }
+                        Caption { text: name; font-weight: i == Shell.step ? 650 : 400; }
                     }
-                    Rectangle { horizontal-stretch: 1; }
                 }
-                Label { text: Shell.step == 0 ? "Welcome to Patina Player" : Shell.step == 1 ? "Connect your music server" : Shell.step == 2 ? "Sync your library" : "Make Patina yours"; font-size: Theme.text-2xl; font-weight: 650; }
-                if Shell.step == 0: Caption { text: "Connect your Subsonic server to browse and play your music."; wrap: word-wrap; }
+                Label { text: Shell.step == 0 ? "Welcome to Patina Player" : Shell.step == 1 ? "Connect your music server" : Shell.step == 2 ? "Sync your library" : "Make Patina yours"; font-size: Theme.text-xl; font-weight: 650; }
+                if Shell.step == 0: VerticalLayout { spacing: Theme.space-3;
+                    for fact in [{icon: Icons.server, text: "Connect your Navidrome or Subsonic server."},
+                                 {icon: Icons.search, text: "Browse and search a local index of your library."},
+                                 {icon: Icons.palette, text: "The player takes its colours from the cover."}]: HorizontalLayout {
+                        spacing: Theme.space-3; Glyph { y: (parent.height - self.height)/2; source: fact.icon; }
+                        Label { text: fact.text; horizontal-stretch: 1; wrap: word-wrap; }
+                    }
+                }
                 if Shell.step == 1: ConnectForm {}
                 if Shell.step == 2: Label { text: Shell.status; wrap: word-wrap; }
                 if Shell.step == 2 && Shell.sync-state == "error": Button { label: "Retry sync"; activated => { Shell.sync(); } }

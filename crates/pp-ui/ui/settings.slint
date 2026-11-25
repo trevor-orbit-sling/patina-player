@@ -26,7 +26,8 @@ export component SettingsRow inherits HorizontalLayout {
 export component SettingsToggle inherits SettingsRow {
     in property <bool> checked;
     callback change(bool);
-    Switch { y: (parent.height - self.height)/2; label: root.title; selected: root.checked; activated => { root.change(!root.checked); } }
+    out property <bool> pointer-focus: toggle.pointer-focus;
+    toggle := Switch { y: (parent.height - self.height)/2; label: root.title; selected: root.checked; activated => { root.change(!root.checked); } }
 }
 
 // One keyboard stop; the selected tab follows arrow, Home and End navigation.

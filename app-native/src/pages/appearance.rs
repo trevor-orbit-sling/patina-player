@@ -70,10 +70,16 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
     let s = &payload.settings;
     let values = serde_json::to_value(s).expect("serialize theme settings");
     let appearance = ui.global::<Appearance>();
+    let key = appearance.get_instant_key();
+    let keyboard_choice = values.get(key.as_str()).is_some_and(|value| {
+        let expected = appearance.get_instant_value();
+        value.as_str() == Some(expected.as_str()) || value.as_bool().is_some_and(|b| b.to_string() == expected.as_str())
+    });
+    if keyboard_choice { appearance.set_instant_key(Default::default()); }
     appearance.invoke_transition(
         previous,
         theme.get_roles(),
-        ui.global::<pp_ui::Shell>().get_ready() && !s.instant && !theme.get_reduced_motion(),
+        ui.global::<pp_ui::Shell>().get_ready() && !s.instant && !keyboard_choice && !theme.get_reduced_motion(),
     );
     appearance.set_seed(s.seed.as_str().into());
     appearance.set_omarchy(payload.omarchy_available);
