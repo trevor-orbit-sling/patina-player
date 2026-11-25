@@ -1,11 +1,11 @@
 //! Live theming: settings in, Material 3 tokens out.
 //!
-//! The UI never does colour maths. It sends intents (`theme_set`, `theme_cover`, `theme_system`)
-//! and gets back a complete [`ThemePayload`], which is also broadcast as the `theme:changed` event
-//! so every window stays in step. Settings persist as `theme.json` in the app config directory.
+//! Shells read a complete theme and subscribe to `Event::ThemeChanged` to repaint it.
+//! Settings persist as `theme.json` in the profile directory.
 //!
 //! Fresh-install defaults follow roadmap decision 5: colours follow the playing cover (Material),
 //! and the verdigris seed is used when nothing is playing.
+use crate::{App, Event};
 
 use crate::desktop::DesktopHints;
 use pp_theme::{Contrast, Extraction, Mode, Spec, Tokens, Variant};
@@ -16,10 +16,7 @@ use std::{
     sync::Mutex,
     time::Instant,
 };
-use tauri::{Emitter, Manager, ipc::InvokeBody};
 
-/// Broadcast to every window whenever the tokens change.
-pub const THEME_EVENT: &str = "theme:changed";
 /// Verdigris, the green film on aged copper. DESIGN.md section 1.
 pub const VERDIGRIS: u32 = 0xff3e_9e8f;
 const SETTINGS_FILE: &str = "theme.json";
@@ -252,6 +249,20 @@ pub struct ThemePayload {
     pub compute_micros: u64,
 }
 
+impl ThemePayload {
+    /// Get an opaque sRGB colour by its Material role name, such as `on-surface`.
+    pub fn role_argb(&self, role: &str) -> Option<u32> {
+        let rgb = self
+            .tokens
+            .get(&format!("--md-sys-color-{role}"))?
+            .strip_prefix('#')?;
+        if rgb.len() != 6 {
+            return None;
+        }
+        Some(0xff00_0000 | u32::from_str_radix(rgb, 16).ok()?)
+    }
+}
+
 struct Cover {
     bytes: Vec<u8>,
     /// Extracted seeds, by [`Extraction`] as an index. Filled on first use.
@@ -286,7 +297,7 @@ struct Inner {
 }
 
 /// Managed state. One lock; every command is a short critical section.
-pub struct ThemeState(Mutex<Inner>);
+pub(crate) struct ThemeState(Mutex<Inner>);
 
 impl ThemeState {
     /// Load settings from `dir/theme.json`. A missing or unreadable file means a fresh install.
@@ -310,7 +321,7 @@ impl ThemeState {
         }))
     }
 
-    pub fn update_hints(&self, app: &tauri::AppHandle, hints: DesktopHints) {
+    pub fn update_hints(&self, app: &App, hints: DesktopHints) {
         let mut inner = self.lock();
         if hints == inner.hints {
             return;
@@ -320,11 +331,7 @@ impl ThemeState {
         broadcast(app, &inner.payload());
     }
 
-    pub fn update_omarchy(
-        &self,
-        app: &tauri::AppHandle,
-        palette: Option<pp_desktop::OmarchyPalette>,
-    ) {
+    pub fn update_omarchy(&self, app: &App, palette: Option<pp_desktop::OmarchyPalette>) {
         let mut inner = self.lock();
         if inner.omarchy != palette {
             inner.omarchy = palette;
@@ -333,7 +340,7 @@ impl ThemeState {
         }
     }
 
-    pub fn playing_cover(&self, app: &tauri::AppHandle, bytes: Option<Vec<u8>>) {
+    pub fn playing_cover(&self, app: &App, bytes: Option<Vec<u8>>) {
         if let Ok(payload) = self.update(|inner| {
             inner.cover = bytes.map(Cover::new);
             Ok(())
@@ -566,77 +573,14 @@ fn contrast_checks(tokens: &Tokens) -> Vec<ContrastCheck> {
         .collect()
 }
 
-fn broadcast(app: &tauri::AppHandle, payload: &ThemePayload) {
+fn broadcast(app: &App, payload: &ThemePayload) {
     // A window that is closing may not take the event. The caller still gets the payload.
-    let _ = app.emit(THEME_EVENT, payload);
-}
-
-/// Start-up read. `system_dark` is the webview's `prefers-color-scheme`.
-#[tauri::command(async)]
-pub fn theme_get(state: tauri::State<'_, ThemeState>, system_dark: Option<bool>) -> ThemePayload {
-    let mut inner = state.lock();
-    if let Some(dark) = system_dark {
-        inner.system_dark = dark;
-    }
-    inner.payload()
-}
-
-/// Replace the settings, save them, and re-theme.
-#[tauri::command(async)]
-pub fn theme_set(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, ThemeState>,
-    settings: ThemeSettings,
-) -> Result<ThemePayload, String> {
-    let payload = state.update(|inner| {
-        inner.settings = settings.sanitised();
-        inner.save()
-    })?;
-    broadcast(&app, &payload);
-    Ok(payload)
-}
-
-/// The desktop switched between light and dark.
-#[tauri::command(async)]
-pub fn theme_system(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, ThemeState>,
-    dark: bool,
-) -> Result<ThemePayload, String> {
-    let payload = state.update(|inner| {
-        inner.system_dark = dark;
-        Ok(())
-    })?;
-    broadcast(&app, &payload);
-    Ok(payload)
-}
-
-/// The playing cover changed. The body is the raw image file (JPEG, PNG or WebP); an empty body
-/// means nothing is playing.
-#[tauri::command(async)]
-pub fn theme_cover(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, ThemeState>,
-    request: tauri::ipc::Request<'_>,
-) -> Result<ThemePayload, String> {
-    if !app.state::<crate::MockMode>().enabled() {
-        return Ok(state.lock().payload());
-    }
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("theme_cover takes the image bytes as a raw body".into());
-    };
-    let payload = state.update(|inner| {
-        inner.cover = (!bytes.is_empty()).then(|| Cover::new(bytes.clone()));
-        Ok(())
-    })?;
-    broadcast(&app, &payload);
-    Ok(payload)
+    app.publish(Event::ThemeChanged(std::sync::Arc::new(payload.clone())));
 }
 
 /// The UI reports when a payload reached the screen. This is how "theme follows the track within
 /// 150 ms" is measured. Off unless `PATINA_LOG_THEME` is set: `1` logs to stderr, anything else is
 /// a file to append to.
-#[tauri::command(async)]
 pub fn theme_applied(
     rev: u64,
     reason: String,
@@ -668,6 +612,69 @@ pub fn theme_applied(
     }
 }
 
+async fn compute<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(task)
+        .await
+        .map_err(|_| "The theme worker stopped.".to_owned())?
+}
+
+impl crate::ThemeApi<'_> {
+    /// Read all Material roles. Pass the shell's current colour preference if available.
+    pub async fn get(&self, system_dark: Option<bool>) -> Result<ThemePayload, String> {
+        let app = self.0.clone();
+        compute(move || {
+            let mut inner = app.core.theme.lock();
+            if let Some(dark) = system_dark {
+                inner.system_dark = dark;
+            }
+            Ok(inner.payload())
+        })
+        .await
+    }
+
+    /// Replace the settings, save them, and re-theme.
+    pub async fn set(&self, settings: ThemeSettings) -> Result<ThemePayload, String> {
+        self.update(move |inner| {
+            inner.settings = settings.sanitised();
+            inner.save()
+        })
+        .await
+    }
+
+    /// The desktop switched between light and dark.
+    pub async fn system(&self, dark: bool) -> Result<ThemePayload, String> {
+        self.update(move |inner| {
+            inner.system_dark = dark;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Supply a preview cover for a mock session. Playback updates this automatically.
+    pub async fn cover(&self, bytes: Vec<u8>) -> Result<ThemePayload, String> {
+        self.update(move |inner| {
+            inner.cover = (!bytes.is_empty()).then(|| Cover::new(bytes));
+            Ok(())
+        })
+        .await
+    }
+
+    async fn update(
+        &self,
+        update: impl FnOnce(&mut Inner) -> Result<(), String> + Send + 'static,
+    ) -> Result<ThemePayload, String> {
+        let app = self.0.clone();
+        compute(move || {
+            let payload = app.core.theme.update(update)?;
+            broadcast(&app, &payload);
+            Ok(payload)
+        })
+        .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -685,8 +692,21 @@ mod tests {
     fn role<'a>(payload: &'a ThemePayload, name: &str) -> &'a str {
         &payload.tokens[&format!("--md-sys-color-{name}")]
     }
-    const WARM: &[u8] = include_bytes!("../../src/lib/api/mock/covers/satchidananda.png");
-    const COOL: &[u8] = include_bytes!("../../src/lib/api/mock/covers/blue.png");
+    fn cover_fixture(accent: [u8; 3]) -> Vec<u8> {
+        let image = image::RgbImage::from_fn(64, 64, |x, _| {
+            image::Rgb(match x {
+                0..36 => [90, 90, 90],
+                36..60 => accent,
+                _ => [255, 0, 0],
+            })
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    }
+
+    const WARM: [u8; 3] = [192, 113, 54];
+    const COOL: [u8; 3] = [57, 89, 187];
 
     #[test]
     fn fresh_install_follows_the_cover_and_falls_back_to_verdigris() {
@@ -704,11 +724,11 @@ mod tests {
     #[test]
     fn a_cover_rethemes_and_a_different_cover_rethemes_again() {
         let state = state(None);
-        let with = |bytes: &[u8]| {
+        let with = |accent| {
             state
                 .update(|inner| {
                     inner.cover = Some(Cover {
-                        bytes: bytes.to_vec(),
+                        bytes: cover_fixture(accent),
                         seeds: [None, None, None],
                     });
                     Ok(())
@@ -724,7 +744,7 @@ mod tests {
 
     #[test]
     fn every_role_the_ui_reads_is_emitted_in_every_mode() {
-        let css = include_str!("../../src/lib/theme/tokens.css");
+        let css = include_str!("../../../design/src/tokens.css");
         let roles: Vec<&str> = css
             .lines()
             .filter_map(|line| line.trim().strip_prefix("--md-sys-color-"))
@@ -796,7 +816,7 @@ mod tests {
                 inner.settings.now_playing = NowPlayingSource::Material;
                 inner.settings.ignore_surfaces = true;
                 inner.cover = Some(Cover {
-                    bytes: WARM.to_vec(),
+                    bytes: cover_fixture(WARM),
                     seeds: [None, None, None],
                 });
                 Ok(())
@@ -816,7 +836,7 @@ mod tests {
         state
             .update(|inner| {
                 inner.cover = Some(Cover {
-                    bytes: WARM.to_vec(),
+                    bytes: cover_fixture(WARM),
                     seeds: [None, None, None],
                 });
                 inner.settings.now_playing = NowPlayingSource::Disabled;

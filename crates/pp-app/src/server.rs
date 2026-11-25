@@ -1,4 +1,5 @@
 //! Account metadata lives in the mirror. The verified secret only lives in Secret Service.
+use crate::{App, Event};
 use pp_library::{CancellationToken, Library, Progress, Server, SyncMode};
 use pp_subsonic::{AuthMode, Client, ConnectionOptions, Error, Secret, SecretService, ServerInfo};
 use rusqlite::{Connection, params};
@@ -8,7 +9,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
 };
-use tauri::{AppHandle, Emitter, Manager, State, async_runtime};
 use tokio::sync::Mutex;
 
 #[derive(Clone, Debug, Serialize)]
@@ -28,6 +28,14 @@ impl Failure {
         }
     }
 }
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Failure {}
 
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
@@ -86,16 +94,16 @@ impl From<pp_library::Error> for Failure {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Credentials {
-    id: Option<String>,
+    pub id: Option<String>,
     #[serde(default)]
-    name: String,
-    url: String,
-    username: String,
-    password: String,
+    pub name: String,
+    pub url: String,
+    pub username: String,
+    pub password: String,
     #[serde(default)]
-    allow_plain_http: bool,
-    trusted_fingerprint: Option<String>,
-    use_api_key: Option<bool>,
+    pub allow_plain_http: bool,
+    pub trusted_fingerprint: Option<String>,
+    pub use_api_key: Option<bool>,
 }
 
 impl Credentials {
@@ -158,18 +166,18 @@ impl Credentials {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionInfo {
-    server_type: Option<String>,
-    server_version: Option<String>,
-    api_version: String,
-    open_subsonic: bool,
-    extensions: Vec<Extension>,
-    auth_mode: &'static str,
+    pub server_type: Option<String>,
+    pub server_version: Option<String>,
+    pub api_version: String,
+    pub open_subsonic: bool,
+    pub extensions: Vec<Extension>,
+    pub auth_mode: &'static str,
 }
 
 #[derive(Clone, Serialize)]
 pub struct Extension {
-    name: String,
-    versions: Vec<i64>,
+    pub name: String,
+    pub versions: Vec<i64>,
 }
 
 impl From<ServerInfo> for ConnectionInfo {
@@ -198,14 +206,14 @@ impl From<ServerInfo> for ConnectionInfo {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProfile {
-    id: String,
-    name: String,
-    url: String,
-    username: String,
-    probe: ConnectionInfo,
-    allow_plain_http: bool,
-    active: bool,
-    last_synced_at: Option<String>,
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub username: String,
+    pub probe: ConnectionInfo,
+    pub allow_plain_http: bool,
+    pub active: bool,
+    pub last_synced_at: Option<String>,
 }
 
 #[derive(Clone)]
@@ -236,7 +244,7 @@ impl From<Profile> for ServerProfile {
     }
 }
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase", tag = "status")]
 pub enum SyncStatus {
     #[default]
@@ -254,13 +262,13 @@ pub enum SyncStatus {
     },
 }
 
-#[derive(Clone, Copy, Default, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncProgress {
-    albums_seen: usize,
-    albums_fetched: usize,
-    tracks_fetched: usize,
-    tracks_compared: usize,
+    pub albums_seen: usize,
+    pub albums_fetched: usize,
+    pub tracks_fetched: usize,
+    pub tracks_compared: usize,
 }
 
 impl From<Progress> for SyncProgress {
@@ -282,7 +290,7 @@ struct SyncSlot {
     last: Option<serde_json::Value>,
 }
 
-pub struct Accounts {
+pub(crate) struct Accounts {
     pub library: Library,
     db: PathBuf,
     profiles: RwLock<Vec<Profile>>,
@@ -547,37 +555,6 @@ impl Accounts {
     }
 }
 
-#[tauri::command]
-pub async fn server_writes(state: State<'_, Accounts>, id: String) -> Result<Writes, Failure> {
-    let db = state.db.clone();
-    blocking(move || Ok(read_writes(&account_db(&db)?, &id)?)).await
-}
-
-#[tauri::command]
-pub async fn server_set_writes(
-    state: State<'_, Accounts>,
-    id: String,
-    writes: Writes,
-) -> Result<(), Failure> {
-    if state.profile(&id).is_none() {
-        return Err(Failure::new(
-            "account",
-            "That music server is no longer configured.",
-        ));
-    }
-    let db = state.db.clone();
-    blocking(move || {
-        account_db(&db)?.execute(
-            "INSERT INTO patina_account_writes(id,scrobble,favourites,playlists,play_queue)
-            VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET scrobble=excluded.scrobble,
-            favourites=excluded.favourites,playlists=excluded.playlists,play_queue=excluded.play_queue",
-            params![id, writes.scrobble, writes.favourites, writes.playlists, writes.play_queue],
-        )?;
-        Ok(())
-    })
-    .await
-}
-
 /// The part of a server address people recognise: `music.example.net`, or `127.0.0.1:4533`.
 /// No scheme, sign-in, path or trailing slash.
 pub(crate) fn host_name(address: &str) -> String {
@@ -614,35 +591,6 @@ fn display_name(typed: &str, address: &str) -> String {
     }
 }
 
-/// Rename a saved server. An empty name puts the host name back. Nothing is sent to the server.
-#[tauri::command]
-pub async fn server_rename(
-    state: State<'_, Accounts>,
-    id: String,
-    name: String,
-) -> Result<ServerProfile, Failure> {
-    let _ops = state.operations.lock().await;
-    let mut profile = state
-        .profile(&id)
-        .ok_or_else(|| Failure::new("account", "That music server is no longer configured."))?;
-    profile.name = display_name(&name, &profile.server.address);
-    let db = state.db.clone();
-    let stored = profile.clone();
-    blocking(move || Ok(save_profile(&account_db(&db)?, &stored)?)).await?;
-    if let Some(saved) = state
-        .profiles
-        .write()
-        .unwrap()
-        .iter_mut()
-        .find(|saved| saved.server.id == id)
-    {
-        saved.name.clone_from(&profile.name);
-        profile.active = saved.active;
-        profile.server.last_sync = saved.server.last_sync;
-    }
-    Ok(profile.into())
-}
-
 fn account_db(path: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open(path)?;
     db.busy_timeout(std::time::Duration::from_secs(8))?;
@@ -671,28 +619,28 @@ fn signed_out() -> Failure {
     Failure::new("signed-out", "Connect a music server first.")
 }
 
-pub async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
 ) -> Result<T, Failure> {
-    async_runtime::spawn_blocking(work)
+    tokio::task::spawn_blocking(work)
         .await
         .map_err(|_| Failure::new("worker", "A background task stopped unexpectedly."))?
 }
 
-fn publish(app: &AppHandle, state: &Accounts, generation: u64, status: SyncStatus) {
+fn publish(app: &App, state: &Accounts, generation: u64, status: SyncStatus) {
     let mut slot = state.sync.write().unwrap();
     if slot.generation == generation {
         slot.status = status.clone();
-        let _ = app.emit("library:sync", status);
+        app.publish(Event::LibrarySync(status));
     }
 }
 
-fn reset_sync(app: &AppHandle, state: &Accounts) {
+fn reset_sync(app: &App, state: &Accounts) {
     let mut slot = state.sync.write().unwrap();
     slot.cancel.cancel();
     slot.generation += 1;
     slot.status = SyncStatus::Idle;
-    let _ = app.emit("library:sync", SyncStatus::Idle);
+    app.publish(Event::LibrarySync(SyncStatus::Idle));
 }
 
 fn log_error_chain(error: &(dyn std::error::Error + 'static)) {
@@ -718,8 +666,8 @@ fn log_error_chain(error: &(dyn std::error::Error + 'static)) {
     }
 }
 
-pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
-    let state = app.state::<Accounts>();
+pub(crate) fn start_sync(app: &App) -> Result<(), Failure> {
+    let state = &app.core.accounts;
     let id = state.id().ok_or_else(signed_out)?;
     let (generation, cancel) = {
         let mut slot = state.sync.write().unwrap();
@@ -731,14 +679,14 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
         slot.status = SyncStatus::Running {
             progress: SyncProgress::default(),
         };
-        let _ = app.emit("library:sync", &slot.status);
+        app.publish(Event::LibrarySync(slot.status.clone()));
         (slot.generation, slot.cancel.clone())
     };
     let app = app.clone();
-    async_runtime::spawn(async move {
+    tokio::spawn(async move {
         let started = std::time::Instant::now();
         tracing::info!("library sync started");
-        let state = app.state::<Accounts>();
+        let state = &app.core.accounts;
         let _gate = state.sync_gate.lock().await;
         if cancel.is_cancelled() {
             return;
@@ -753,7 +701,7 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
                 .sync(&id, &client, SyncMode::Incremental, &cancel, |progress| {
                     publish(
                         &app,
-                        &state,
+                        state,
                         generation,
                         SyncStatus::Running {
                             progress: progress.into(),
@@ -816,7 +764,7 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
         }
         publish(
             &app,
-            &state,
+            state,
             generation,
             result.unwrap_or_else(|error| SyncStatus::Error { error }),
         );
@@ -824,42 +772,8 @@ pub fn start_sync(app: &AppHandle) -> Result<(), Failure> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn server_list(state: State<'_, Accounts>) -> Vec<ServerProfile> {
-    state
-        .profiles
-        .read()
-        .unwrap()
-        .iter()
-        .cloned()
-        .map(Into::into)
-        .collect()
-}
-
-#[tauri::command]
-pub async fn server_test(
-    state: State<'_, Accounts>,
-    input: Credentials,
-) -> Result<ConnectionInfo, Failure> {
-    let (_, info, _) = input.verify(&state).await?;
-    Ok(info.into())
-}
-
-#[tauri::command]
-pub async fn server_save(app: AppHandle, input: Credentials) -> Result<ServerProfile, Failure> {
-    let state = app.state::<Accounts>();
-    let _ops = state.operations.lock().await;
-    let (client, info, name) = input.verify(&state).await?;
-    let server = state.save(client, info, name).await?;
-    if server.active {
-        crate::player::warm(&app);
-        start_sync(&app)?;
-    }
-    Ok(server)
-}
-
-async fn select(app: &AppHandle, id: String, remove: bool) -> Result<(), Failure> {
-    let state = app.state::<Accounts>();
+async fn select(app: &App, id: String, remove: bool) -> Result<(), Failure> {
+    let state = &app.core.accounts;
     let _ops = state.operations.lock().await;
     let profile = state
         .profile(&id)
@@ -882,8 +796,8 @@ async fn select(app: &AppHandle, id: String, remove: bool) -> Result<(), Failure
     }
     let changes_active = !remove || profile.active;
     if changes_active {
-        app.state::<crate::player::Control>().clear().await?;
-        reset_sync(app, &state);
+        app.core.control.clear().await?;
+        reset_sync(app, state);
     }
     let mut cached = state.client.lock().await;
     let db_path = state.db.clone();
@@ -921,24 +835,7 @@ async fn select(app: &AppHandle, id: String, remove: bool) -> Result<(), Failure
     result
 }
 
-#[tauri::command]
-pub async fn server_remove(app: AppHandle, id: String) -> Result<(), Failure> {
-    select(&app, id, true).await
-}
-
-#[tauri::command]
-pub async fn server_set_active(app: AppHandle, id: String) -> Result<(), Failure> {
-    select(&app, id, false).await
-}
-
-#[tauri::command]
-pub async fn library_sync(app: AppHandle) -> Result<(), Failure> {
-    let state = app.state::<Accounts>();
-    let _ops = state.operations.lock().await;
-    start_sync(&app)
-}
-
-pub fn diagnostics_last_sync(state: &Accounts) -> Option<serde_json::Value> {
+pub(crate) fn diagnostics_last_sync(state: &Accounts) -> Option<serde_json::Value> {
     let id = state.id()?;
     let mut last = state.sync.read().unwrap().last.clone()?;
     if last["serverId"].as_str() != Some(&id) {
@@ -948,9 +845,113 @@ pub fn diagnostics_last_sync(state: &Accounts) -> Option<serde_json::Value> {
     Some(last)
 }
 
-#[tauri::command]
-pub fn library_sync_status(state: State<'_, Accounts>) -> SyncStatus {
-    state.sync.read().unwrap().status.clone()
+impl crate::ServerApi<'_> {
+    pub async fn writes(&self, id: String) -> Result<Writes, Failure> {
+        let state = &self.0.core.accounts;
+        let db = state.db.clone();
+        blocking(move || Ok(read_writes(&account_db(&db)?, &id)?)).await
+    }
+
+    pub async fn set_writes(&self, id: String, writes: Writes) -> Result<(), Failure> {
+        let state = &self.0.core.accounts;
+        if state.profile(&id).is_none() {
+            return Err(Failure::new(
+                "account",
+                "That music server is no longer configured.",
+            ));
+        }
+        let db = state.db.clone();
+        blocking(move || {
+        account_db(&db)?.execute(
+            "INSERT INTO patina_account_writes(id,scrobble,favourites,playlists,play_queue)
+            VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET scrobble=excluded.scrobble,
+            favourites=excluded.favourites,playlists=excluded.playlists,play_queue=excluded.play_queue",
+            params![id, writes.scrobble, writes.favourites, writes.playlists, writes.play_queue],
+        )?;
+        Ok(())
+    })
+    .await
+    }
+
+    /// Rename a saved server. An empty name puts the host name back. Nothing is sent to the server.
+    pub async fn rename(&self, id: String, name: String) -> Result<ServerProfile, Failure> {
+        let state = &self.0.core.accounts;
+        let _ops = state.operations.lock().await;
+        let mut profile = state
+            .profile(&id)
+            .ok_or_else(|| Failure::new("account", "That music server is no longer configured."))?;
+        profile.name = display_name(&name, &profile.server.address);
+        let db = state.db.clone();
+        let stored = profile.clone();
+        blocking(move || Ok(save_profile(&account_db(&db)?, &stored)?)).await?;
+        if let Some(saved) = state
+            .profiles
+            .write()
+            .unwrap()
+            .iter_mut()
+            .find(|saved| saved.server.id == id)
+        {
+            saved.name.clone_from(&profile.name);
+            profile.active = saved.active;
+            profile.server.last_sync = saved.server.last_sync;
+        }
+        Ok(profile.into())
+    }
+
+    pub fn list(&self) -> Vec<ServerProfile> {
+        let state = &self.0.core.accounts;
+        state
+            .profiles
+            .read()
+            .unwrap()
+            .iter()
+            .cloned()
+            .map(Into::into)
+            .collect()
+    }
+
+    pub async fn test(&self, input: Credentials) -> Result<ConnectionInfo, Failure> {
+        let state = &self.0.core.accounts;
+        let (_, info, _) = input.verify(state).await?;
+        Ok(info.into())
+    }
+
+    pub async fn save(&self, input: Credentials) -> Result<ServerProfile, Failure> {
+        let app = self.0;
+        let state = &app.core.accounts;
+        let _ops = state.operations.lock().await;
+        let (client, info, name) = input.verify(state).await?;
+        let server = state.save(client, info, name).await?;
+        if server.active {
+            crate::player::warm(app);
+            start_sync(app)?;
+        }
+        Ok(server)
+    }
+
+    pub async fn remove(&self, id: String) -> Result<(), Failure> {
+        let app = self.0;
+        select(app, id, true).await
+    }
+
+    pub async fn set_active(&self, id: String) -> Result<(), Failure> {
+        let app = self.0;
+        select(app, id, false).await
+    }
+}
+
+impl crate::LibraryApi<'_> {
+    pub async fn sync(&self) -> Result<(), Failure> {
+        let app = self.0;
+        let state = &app.core.accounts;
+        let _ops = state.operations.lock().await;
+        start_sync(app)
+    }
+
+    pub fn sync_status(&self) -> SyncStatus {
+        let state = &self.0.core.accounts;
+        state.sync.read().unwrap().status.clone()
+    }
 }
 
 #[cfg(test)]

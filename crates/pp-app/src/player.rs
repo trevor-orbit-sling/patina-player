@@ -1,8 +1,9 @@
-//! One owner pumps pp-audio and serializes playback intents from IPC and MPRIS.
+//! One worker pumps pp-audio and serializes playback intents from the shell and MPRIS.
+use crate::{App, Event};
 use crate::{
-    library::{self, Browse, Mirror, Track, tracks_for_queue},
+    library::{self, Browse, Track, tracks_for_queue},
     prefs::Transcode,
-    server::{Accounts, Failure, blocking},
+    server::{Failure, blocking},
 };
 use pp_audio::{
     DeviceOutput, DeviceSelection, Player as Audio, PlayerEvent, Spectrum, StreamCache,
@@ -15,7 +16,6 @@ use std::{
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::{oneshot, watch};
 
 const BUFFER_FRAMES: usize = 8192;
@@ -97,14 +97,14 @@ impl Default for PlayerState {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PlaybackPosition {
-    queue_id: Option<String>,
-    position_secs: f64,
-    seek_revision: u64,
+pub struct PlaybackPosition {
+    pub queue_id: Option<String>,
+    pub position_secs: f64,
+    pub seek_revision: u64,
 }
 
 #[derive(Clone, Default, PartialEq)]
-pub struct Snapshot {
+pub(crate) struct Snapshot {
     pub state: PlayerState,
     pub queue_len: usize,
     pub next_cover: Option<String>,
@@ -133,7 +133,7 @@ impl Snapshot {
 }
 
 #[derive(Clone)]
-pub struct Prepared {
+pub(crate) struct Prepared {
     audio: pp_audio::QueueItem,
     track: Track,
     media: Media,
@@ -181,7 +181,7 @@ impl Media {
     }
 }
 
-pub enum Intent {
+pub(crate) enum Intent {
     Play,
     Pause,
     Toggle,
@@ -221,16 +221,19 @@ enum Request {
 }
 
 #[derive(Clone)]
-pub struct Control {
+pub(crate) struct Control {
     tx: mpsc::Sender<Request>,
     view: watch::Receiver<Snapshot>,
 }
 
 impl Control {
-    pub fn start(app: AppHandle) -> std::io::Result<Self> {
+    pub fn start(
+        spectrum: Spectrum,
+        settings: Arc<crate::settings::Settings>,
+        events: tokio::sync::broadcast::Sender<Event>,
+    ) -> std::io::Result<Self> {
         let (tx, rx) = mpsc::channel();
         let (view, snapshot) = watch::channel(Snapshot::default());
-        let spectrum = app.state::<Spectrum>().inner().clone();
         std::thread::Builder::new()
             .name("patina-playback".into())
             .spawn(move || {
@@ -245,11 +248,11 @@ impl Control {
                         }
                         Ok(Request::Command(intent, reply)) => {
                             let result = player.apply(intent);
-                            player.publish(&app, &view);
+                            player.publish(&settings, &events, &view);
                             if let Some(reply) = reply {
                                 let _ = reply.send(result);
                             } else if let Err(error) = result {
-                                let _ = app.emit("player:error", error);
+                                let _ = events.send(Event::PlayerError(error));
                             }
                         }
                         Ok(Request::Queue(reply)) => {
@@ -262,12 +265,12 @@ impl Control {
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     }
                     if let Some(error) = player.pump() {
-                        let _ = app.emit("player:error", error);
+                        let _ = events.send(Event::PlayerError(error));
                     }
                     if player.dirty {
-                        player.publish(&app, &view);
+                        player.publish(&settings, &events, &view);
                     }
-                    player.poll_waveform(&app);
+                    player.poll_waveform(&events);
                 }
             })?;
         Ok(Self { tx, view: snapshot })
@@ -305,11 +308,11 @@ impl Control {
 }
 
 /// Open the audio backend and range cache off the UI thread while the user browses.
-pub fn warm(app: &AppHandle) {
-    let _ = app.state::<Control>().tx.send(Request::WarmOutput);
+pub(crate) fn warm(app: &App) {
+    let _ = app.core.control.tx.send(Request::WarmOutput);
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let _ = app.state::<AudioCache>().get().await;
+    tokio::spawn(async move {
+        let _ = app.core.audio_cache.get().await;
     });
 }
 
@@ -317,7 +320,7 @@ fn stopped() -> Failure {
     Failure::new("player", "The playback worker stopped.")
 }
 
-pub struct AudioCache {
+pub(crate) struct AudioCache {
     directory: PathBuf,
     limit: u64,
     cache: tokio::sync::OnceCell<StreamCache>,
@@ -902,7 +905,7 @@ impl Playback {
         engine.audio.waveform(id).ok().flatten().map(Waveform::from)
     }
 
-    fn poll_waveform(&mut self, app: &AppHandle) {
+    fn poll_waveform(&mut self, events: &tokio::sync::broadcast::Sender<Event>) {
         if self
             .waveform_checked
             .is_some_and(|since| since.elapsed() < Duration::from_millis(120))
@@ -932,7 +935,7 @@ impl Playback {
             let waveform = self.waveform(&queue_id);
             self.waveform_ready = waveform.is_some();
             if changed || self.waveform_ready {
-                let _ = app.emit("player:waveform", WaveformUpdate { queue_id, waveform });
+                let _ = events.send(Event::PlayerWaveform(WaveformUpdate { queue_id, waveform }));
             }
         }
     }
@@ -946,13 +949,18 @@ impl Playback {
         error
     }
 
-    fn publish(&mut self, app: &AppHandle, sender: &watch::Sender<Snapshot>) {
+    fn publish(
+        &mut self,
+        settings: &crate::settings::Settings,
+        events: &tokio::sync::broadcast::Sender<Event>,
+        sender: &watch::Sender<Snapshot>,
+    ) {
         self.dirty = false;
         let mut next_cover = None;
         if let Some(engine) = &mut self.engine {
             let (_, error) = engine.drain();
             if let Some(error) = error {
-                let _ = app.emit("player:error", error);
+                let _ = events.send(Event::PlayerError(error));
             }
             let queue = engine.audio.queue();
             let order: Vec<_> = queue
@@ -1050,25 +1058,20 @@ impl Playback {
         snapshot.state.revision = self.view.revision;
         sender.send_replace(snapshot);
         if checkpoint {
-            sender
-                .borrow()
-                .checkpoint(&app.state::<crate::settings::Settings>());
+            sender.borrow().checkpoint(settings);
             self.last_checkpoint = Some(Instant::now());
         }
         if queue_changed {
-            let _ = app.emit("player:queue", self.view.queue_revision);
+            let _ = events.send(Event::PlayerQueue(self.view.queue_revision));
         }
         if position_changed {
-            let _ = app.emit(
-                "player:position",
-                PlaybackPosition {
-                    queue_id: queue_id.cloned(),
-                    position_secs: self.view.position_secs,
-                    seek_revision: self.view.seek_revision,
-                },
-            );
+            let _ = events.send(Event::PlayerPosition(PlaybackPosition {
+                queue_id: queue_id.cloned(),
+                position_secs: self.view.position_secs,
+                seek_revision: self.view.seek_revision,
+            }));
         }
-        let _ = app.emit("player:state", &self.view);
+        let _ = events.send(Event::PlayerState(Arc::new(self.view.clone())));
     }
 }
 
@@ -1098,7 +1101,7 @@ fn output_error(_: pp_audio::Error) -> Failure {
     Failure::new("output", "Could not open the selected audio output.")
 }
 
-async fn prepare(app: &AppHandle, track_ids: Vec<String>) -> Result<Vec<Prepared>, Failure> {
+async fn prepare(app: &App, track_ids: Vec<String>) -> Result<Vec<Prepared>, Failure> {
     prepare_rows(app, track_ids)
         .await?
         .into_iter()
@@ -1132,25 +1135,22 @@ pub(crate) fn original_stream(
     }
 }
 
-async fn prepare_rows(
-    app: &AppHandle,
-    track_ids: Vec<String>,
-) -> Result<Vec<Option<Prepared>>, Failure> {
+async fn prepare_rows(app: &App, track_ids: Vec<String>) -> Result<Vec<Option<Prepared>>, Failure> {
     if track_ids.is_empty() {
         return Ok(vec![]);
     }
-    let (id, client) = app.state::<Accounts>().client().await?;
+    let (id, client) = app.core.accounts.client().await?;
     let search = app.clone();
     let account = id.clone();
     let tracks = blocking(move || {
-        let db = search.state::<Mirror>().open()?;
+        let db = search.core.mirror.open()?;
         let tx = db.unchecked_transaction()?;
         tracks_for_queue(&tx, &account, track_ids)
     })
     .await?;
-    let state = app.state::<AudioCache>();
+    let state = &app.core.audio_cache;
     let cache = state.get().await?;
-    let prefs = app.state::<crate::prefs::Prefs>();
+    let prefs = &app.core.prefs;
     cache.set_waveform_analysis(prefs.wants_waveform());
     let quality = prefs.transcode(&id);
     Ok(tracks
@@ -1188,37 +1188,6 @@ async fn prepare_rows(
         .collect())
 }
 
-/// Put a saved queue back without starting playback. Tracks that have left the library are skipped.
-#[tauri::command]
-pub async fn player_restore(
-    app: AppHandle,
-    track_ids: Vec<String>,
-    index: usize,
-    position_secs: f64,
-) -> Result<(), Failure> {
-    let accounts = app.state::<Accounts>();
-    let _ops = accounts.operations.lock().await;
-    if track_ids.len() > MAX_SESSION_TRACKS || !position_secs.is_finite() {
-        return Err(Failure::new(
-            "queue",
-            "That saved queue cannot be restored.",
-        ));
-    }
-    let rows = prepare_rows(&app, track_ids).await?;
-    let keep_position = rows.get(index).is_some_and(Option::is_some);
-    let surviving_before = rows.iter().take(index).flatten().count();
-    let entries: Vec<_> = rows.into_iter().flatten().collect();
-    let index = surviving_before.min(entries.len().saturating_sub(1));
-    let position = if keep_position {
-        position_secs.max(0.0)
-    } else {
-        0.0
-    };
-    app.state::<Control>()
-        .request(Intent::Restore(entries, index, position))
-        .await
-}
-
 impl AudioCache {
     /// Bytes on disk and the limit, without opening the cache if nothing has used it yet.
     pub async fn usage(&self) -> Result<u64, Failure> {
@@ -1234,213 +1203,33 @@ impl AudioCache {
     }
 }
 
-#[tauri::command]
-pub fn player_state(control: State<'_, Control>) -> PlayerState {
-    control.view.borrow().state.clone()
-}
-
-#[tauri::command]
-pub async fn player_queue(control: State<'_, Control>) -> Result<Vec<QueueItem>, Failure> {
-    control.queue().await
-}
-
 macro_rules! action {
     ($name:ident($($param:ident: $ty:ty),*) => $intent:expr) => {
-        #[tauri::command]
-        pub async fn $name(control: State<'_, Control>, $($param: $ty),*) -> Result<(), Failure> {
-            control.request($intent).await
+        pub async fn $name(&self, $($param: $ty),*) -> Result<(), Failure> {
+            self.0.core.control.request($intent).await
         }
     };
 }
 
-action!(player_play() => Intent::Play);
-action!(player_pause() => Intent::Pause);
-action!(player_next() => Intent::Next);
-action!(player_previous() => Intent::Previous);
-#[tauri::command]
-pub async fn player_seek(
-    control: State<'_, Control>,
-    position_secs: f64,
-    queue_id: Option<String>,
-) -> Result<PlayerState, Failure> {
-    let intent = match queue_id {
-        Some(queue_id) => Intent::SetPosition(queue_id, position_secs),
-        None => Intent::Seek(position_secs),
-    };
-    control.request(intent).await?;
-    Ok(control.view.borrow().state.clone())
-}
-action!(player_set_volume(volume: f32) => Intent::Volume(volume));
-action!(player_set_muted(muted: bool) => Intent::Mute(muted));
-action!(player_set_shuffle(shuffle: bool) => Intent::Shuffle(shuffle));
-action!(player_set_repeat(repeat: Repeat) => Intent::Repeat(repeat));
-action!(player_play_queue_item(queue_id: String) => Intent::GoTo(queue_id));
-action!(player_move_queue_item(queue_id: String, before_queue_id: Option<String>) => Intent::Move(queue_id, before_queue_id));
-action!(player_remove_queue_item(queue_id: String) => Intent::Remove(queue_id));
-action!(player_clear_queue() => Intent::Clear);
-
-#[tauri::command]
-pub async fn player_apply_quality(
-    queue_id: String,
-    control: State<'_, Control>,
-) -> Result<PlayerState, Failure> {
-    control.request(Intent::ReloadQuality(queue_id)).await?;
-    Ok(control.view.borrow().state.clone())
-}
-
-#[tauri::command]
-pub async fn player_play_now(
-    app: AppHandle,
-    track_ids: Vec<String>,
-    start_index: Option<usize>,
-) -> Result<(), Failure> {
-    let accounts = app.state::<Accounts>();
-    let _ops = accounts.operations.lock().await;
-    replace(&app, track_ids, start_index.unwrap_or(0)).await
-}
-
-async fn replace(app: &AppHandle, track_ids: Vec<String>, index: usize) -> Result<(), Failure> {
+async fn replace(app: &App, track_ids: Vec<String>, index: usize) -> Result<(), Failure> {
     let entries = prepare(app, track_ids).await?;
-    app.state::<Control>()
+    app.core
+        .control
         .request(Intent::Replace(entries, index))
         .await
 }
 
-#[tauri::command]
-pub async fn player_play_next(app: AppHandle, track_ids: Vec<String>) -> Result<(), Failure> {
-    let accounts = app.state::<Accounts>();
-    let _ops = accounts.operations.lock().await;
-    let entries = prepare(&app, track_ids).await?;
-    app.state::<Control>()
-        .request(Intent::InsertNext(entries))
-        .await
-}
-
-#[tauri::command]
-pub async fn player_add_to_queue(
-    app: AppHandle,
-    track_ids: Vec<String>,
-    before_queue_id: Option<String>,
-) -> Result<(), Failure> {
-    let accounts = app.state::<Accounts>();
-    let _ops = accounts.operations.lock().await;
-    let entries = prepare(&app, track_ids).await?;
-    app.state::<Control>()
-        .request(Intent::Append(entries, before_queue_id))
-        .await
-}
-
-#[tauri::command]
-pub async fn player_set_favourite(
-    app: AppHandle,
-    track_id: String,
-    favourite: bool,
-) -> Result<(), Failure> {
-    let accounts = app.state::<Accounts>();
-    let _ops = accounts.operations.lock().await;
-    let id = accounts
-        .id()
-        .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
-    let changed_id = track_id.clone();
-    let handle = app.clone();
-    blocking(move || {
-        handle
-            .state::<Mirror>()
-            .favourite(&id, &changed_id, favourite)
-    })
-    .await?;
-    app.state::<Control>()
-        .request(Intent::Favourite(track_id.clone(), favourite))
-        .await?;
-    // The favourite is kept here either way. It reaches the server only when this server's
-    // "stars" permission is on (Settings > Server), and a failure there is reported, not hidden.
-    if accounts.writes().await?.favourites {
-        let client = accounts.write_client().await?;
-        let target = pp_subsonic::StarTarget::Track(&track_id);
-        if favourite {
-            client.star(target).await?;
-        } else {
-            client.unstar(target).await?;
-        }
-    }
-    Ok(())
-}
-
 #[derive(Serialize)]
 pub struct Device {
-    id: Option<String>,
-    name: String,
-}
-
-#[tauri::command]
-pub async fn player_output_devices() -> Result<Vec<Device>, Failure> {
-    blocking(|| {
-        let mut devices = vec![Device {
-            id: None,
-            name: "System default".into(),
-        }];
-        devices.extend(
-            DeviceOutput::list_devices()
-                .map_err(output_error)?
-                .into_iter()
-                .map(|device| Device {
-                    id: Some(device.id.to_string()),
-                    name: device.name,
-                }),
-        );
-        Ok(devices)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn player_set_output_device(
-    control: State<'_, Control>,
-    device_id: Option<String>,
-) -> Result<(), Failure> {
-    let selection = match device_id {
-        Some(id) => id
-            .parse()
-            .map(DeviceSelection::Device)
-            .map_err(|_| Failure::new("output", "Choose an available audio output."))?,
-        None => DeviceSelection::SystemDefault,
-    };
-    let result = control.request(Intent::Output(selection)).await;
-    if result.is_ok() {
-        tracing::info!("audio output changed");
-    }
-    result
+    pub id: Option<String>,
+    pub name: String,
 }
 
 const PLAY_LIST_LIMIT: u32 = 500;
 
-#[tauri::command]
-pub async fn player_play_list(
-    app: AppHandle,
-    mut request: Browse,
-    start_index: u32,
-) -> Result<(), Failure> {
-    let absolute = request.offset.saturating_add(start_index);
-    request.offset = absolute.saturating_sub(20);
-    request.limit = Some(PLAY_LIST_LIMIT);
-    let index = (absolute - request.offset) as usize;
-    let accounts = app.state::<Accounts>();
-    let _ops = accounts.operations.lock().await;
-    let ids = library::library_track_ids(app.clone(), Some(request)).await?;
-    replace(&app, ids, index).await
-}
-
-#[tauri::command]
-pub async fn player_shuffle_all(app: AppHandle) -> Result<(), Failure> {
-    let accounts = app.state::<Accounts>();
-    let _ops = accounts.operations.lock().await;
-    let ids = library::random_tracks(app.clone(), PLAY_LIST_LIMIT).await?;
-    replace(&app, ids, 0).await
-}
-
 #[derive(Clone, Serialize)]
 pub struct Waveform {
-    peaks: Vec<f32>,
+    pub peaks: Vec<f32>,
 }
 
 impl From<pp_audio::Waveform> for Waveform {
@@ -1490,20 +1279,213 @@ mod waveform_tests {
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WaveformUpdate {
-    queue_id: String,
-    waveform: Option<Waveform>,
+pub struct WaveformUpdate {
+    pub queue_id: String,
+    pub waveform: Option<Waveform>,
 }
 
-#[tauri::command]
-pub async fn player_waveform(
-    queue_id: String,
-    control: State<'_, Control>,
-) -> Result<Option<Waveform>, Failure> {
-    let (reply, receiver) = oneshot::channel();
-    control
-        .tx
-        .send(Request::Waveform(queue_id, reply))
-        .map_err(|_| stopped())?;
-    receiver.await.map_err(|_| stopped())
+impl crate::QueueApi<'_> {
+    action!(clear() => Intent::Clear);
+    action!(remove_item(queue_id: String) => Intent::Remove(queue_id));
+    action!(move_item(queue_id: String, before_queue_id: Option<String>) => Intent::Move(queue_id, before_queue_id));
+    action!(play_item(queue_id: String) => Intent::GoTo(queue_id));
+    /// Put a saved queue back without starting playback. Tracks that have left the library are skipped.
+    pub async fn restore(
+        &self,
+        track_ids: Vec<String>,
+        index: usize,
+        position_secs: f64,
+    ) -> Result<(), Failure> {
+        let app = self.0;
+        let accounts = &app.core.accounts;
+        let _ops = accounts.operations.lock().await;
+        if track_ids.len() > MAX_SESSION_TRACKS || !position_secs.is_finite() {
+            return Err(Failure::new(
+                "queue",
+                "That saved queue cannot be restored.",
+            ));
+        }
+        let rows = prepare_rows(app, track_ids).await?;
+        let keep_position = rows.get(index).is_some_and(Option::is_some);
+        let surviving_before = rows.iter().take(index).flatten().count();
+        let entries: Vec<_> = rows.into_iter().flatten().collect();
+        let index = surviving_before.min(entries.len().saturating_sub(1));
+        let position = if keep_position {
+            position_secs.max(0.0)
+        } else {
+            0.0
+        };
+        app.core
+            .control
+            .request(Intent::Restore(entries, index, position))
+            .await
+    }
+
+    pub async fn items(&self) -> Result<Vec<QueueItem>, Failure> {
+        let control = &self.0.core.control;
+        control.queue().await
+    }
+
+    pub async fn play_next(&self, track_ids: Vec<String>) -> Result<(), Failure> {
+        let app = self.0;
+        let accounts = &app.core.accounts;
+        let _ops = accounts.operations.lock().await;
+        let entries = prepare(app, track_ids).await?;
+        app.core.control.request(Intent::InsertNext(entries)).await
+    }
+
+    pub async fn add(
+        &self,
+        track_ids: Vec<String>,
+        before_queue_id: Option<String>,
+    ) -> Result<(), Failure> {
+        let app = self.0;
+        let accounts = &app.core.accounts;
+        let _ops = accounts.operations.lock().await;
+        let entries = prepare(app, track_ids).await?;
+        app.core
+            .control
+            .request(Intent::Append(entries, before_queue_id))
+            .await
+    }
+}
+
+impl crate::PlayerApi<'_> {
+    action!(set_repeat(repeat: Repeat) => Intent::Repeat(repeat));
+    action!(set_shuffle(shuffle: bool) => Intent::Shuffle(shuffle));
+    action!(set_muted(muted: bool) => Intent::Mute(muted));
+    action!(set_volume(volume: f32) => Intent::Volume(volume));
+    action!(previous() => Intent::Previous);
+    action!(next() => Intent::Next);
+    action!(pause() => Intent::Pause);
+    action!(play() => Intent::Play);
+    pub fn state(&self) -> PlayerState {
+        let control = &self.0.core.control;
+        control.view.borrow().state.clone()
+    }
+
+    pub async fn seek(
+        &self,
+        position_secs: f64,
+        queue_id: Option<String>,
+    ) -> Result<PlayerState, Failure> {
+        let control = &self.0.core.control;
+        let intent = match queue_id {
+            Some(queue_id) => Intent::SetPosition(queue_id, position_secs),
+            None => Intent::Seek(position_secs),
+        };
+        control.request(intent).await?;
+        Ok(control.view.borrow().state.clone())
+    }
+
+    pub async fn apply_quality(&self, queue_id: String) -> Result<PlayerState, Failure> {
+        let control = &self.0.core.control;
+        control.request(Intent::ReloadQuality(queue_id)).await?;
+        Ok(control.view.borrow().state.clone())
+    }
+
+    pub async fn play_now(
+        &self,
+        track_ids: Vec<String>,
+        start_index: Option<usize>,
+    ) -> Result<(), Failure> {
+        let app = self.0;
+        let accounts = &app.core.accounts;
+        let _ops = accounts.operations.lock().await;
+        replace(app, track_ids, start_index.unwrap_or(0)).await
+    }
+
+    pub async fn set_favourite(&self, track_id: String, favourite: bool) -> Result<(), Failure> {
+        let app = self.0;
+        let accounts = &app.core.accounts;
+        let _ops = accounts.operations.lock().await;
+        let id = accounts
+            .id()
+            .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
+        let changed_id = track_id.clone();
+        let handle = app.clone();
+        blocking(move || handle.core.mirror.favourite(&id, &changed_id, favourite)).await?;
+        app.core
+            .control
+            .request(Intent::Favourite(track_id.clone(), favourite))
+            .await?;
+        // The favourite is kept here either way. It reaches the server only when this server's
+        // "stars" permission is on (Settings > Server), and a failure there is reported, not hidden.
+        if accounts.writes().await?.favourites {
+            let client = accounts.write_client().await?;
+            let target = pp_subsonic::StarTarget::Track(&track_id);
+            if favourite {
+                client.star(target).await?;
+            } else {
+                client.unstar(target).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn output_devices(&self) -> Result<Vec<Device>, Failure> {
+        blocking(|| {
+            let mut devices = vec![Device {
+                id: None,
+                name: "System default".into(),
+            }];
+            devices.extend(
+                DeviceOutput::list_devices()
+                    .map_err(output_error)?
+                    .into_iter()
+                    .map(|device| Device {
+                        id: Some(device.id.to_string()),
+                        name: device.name,
+                    }),
+            );
+            Ok(devices)
+        })
+        .await
+    }
+
+    pub async fn set_output_device(&self, device_id: Option<String>) -> Result<(), Failure> {
+        let control = &self.0.core.control;
+        let selection = match device_id {
+            Some(id) => id
+                .parse()
+                .map(DeviceSelection::Device)
+                .map_err(|_| Failure::new("output", "Choose an available audio output."))?,
+            None => DeviceSelection::SystemDefault,
+        };
+        let result = control.request(Intent::Output(selection)).await;
+        if result.is_ok() {
+            tracing::info!("audio output changed");
+        }
+        result
+    }
+
+    pub async fn play_list(&self, mut request: Browse, start_index: u32) -> Result<(), Failure> {
+        let app = self.0;
+        let absolute = request.offset.saturating_add(start_index);
+        request.offset = absolute.saturating_sub(20);
+        request.limit = Some(PLAY_LIST_LIMIT);
+        let index = (absolute - request.offset) as usize;
+        let accounts = &app.core.accounts;
+        let _ops = accounts.operations.lock().await;
+        let ids = app.library().track_ids(Some(request)).await?;
+        replace(app, ids, index).await
+    }
+
+    pub async fn shuffle_all(&self) -> Result<(), Failure> {
+        let app = self.0;
+        let accounts = &app.core.accounts;
+        let _ops = accounts.operations.lock().await;
+        let ids = library::random_tracks(app.clone(), PLAY_LIST_LIMIT).await?;
+        replace(app, ids, 0).await
+    }
+
+    pub async fn waveform(&self, queue_id: String) -> Result<Option<Waveform>, Failure> {
+        let control = &self.0.core.control;
+        let (reply, receiver) = oneshot::channel();
+        control
+            .tx
+            .send(Request::Waveform(queue_id, reply))
+            .map_err(|_| stopped())?;
+        receiver.await.map_err(|_| stopped())
+    }
 }

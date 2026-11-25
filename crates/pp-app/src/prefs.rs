@@ -1,5 +1,6 @@
 //! App preferences that are not about looks: start-up, closing, caches, ReplayGain, transcoding.
 //! One JSON document (`prefs.json`) beside the other settings, replaced atomically on every change.
+use crate::App;
 use crate::{
     covers, player,
     server::{Failure, blocking},
@@ -11,7 +12,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use tauri::{AppHandle, Manager, State};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -124,7 +124,7 @@ impl Document {
     }
 }
 
-pub struct Prefs {
+pub(crate) struct Prefs {
     dir: PathBuf,
     document: Mutex<Document>,
     saving: tokio::sync::Mutex<()>,
@@ -168,100 +168,103 @@ impl Prefs {
 }
 
 /// Send the saved ReplayGain settings, and whether waveforms are wanted at all, to the player. Called once at start-up and after each change.
-pub fn apply_gain(app: &AppHandle) {
-    let prefs = app.state::<Prefs>().get();
-    if let Some(control) = app.try_state::<player::Control>() {
-        control.post(player::Intent::Gain(prefs.gain()));
-        control.post(player::Intent::WaveformAnalysis(prefs.wants_waveform()));
-    }
-}
-
-#[tauri::command]
-pub fn prefs_get(state: State<'_, Prefs>) -> Document {
-    state.get()
-}
-
-#[tauri::command]
-pub async fn prefs_set(app: AppHandle, document: Document) -> Result<Document, Failure> {
-    let next = document.checked()?;
-    let state = app.state::<Prefs>();
-    let _saving = state.saving.lock().await;
-    let previous = state.get();
-    let dir = state.dir.clone();
-    let stored = next.clone();
-    blocking(move || {
-        let save = || -> std::io::Result<()> {
-            let mut scratch = tempfile::NamedTempFile::new_in(&dir)?;
-            serde_json::to_writer(&mut scratch, &stored)?;
-            scratch.flush()?;
-            scratch.persist(dir.join("prefs.json"))?;
-            Ok(())
-        };
-        save().map_err(|_| Failure::new("prefs", "Could not save the settings."))
-    })
-    .await?;
-    *state.document.lock().unwrap() = next.clone();
-    if next.transcode != previous.transcode {
-        let control = app.state::<player::Control>();
-        for id in previous.transcode.keys().chain(
-            next.transcode
-                .keys()
-                .filter(|id| !previous.transcode.contains_key(*id)),
-        ) {
-            if previous.transcode.get(id) != next.transcode.get(id) {
-                let choice = next.transcode.get(id).cloned().unwrap_or_default();
-                control
-                    .request(player::Intent::Quality(id.clone(), choice))
-                    .await?;
-            }
-        }
-    }
-    if next.gain() != previous.gain() || next.wants_waveform() != previous.wants_waveform() {
-        apply_gain(&app);
-    }
-    if next.audio_cache_mb != previous.audio_cache_mb {
-        app.state::<player::AudioCache>()
-            .set_limit(u64::from(next.audio_cache_mb) * 1024 * 1024)
-            .await?;
-    }
-    Ok(next)
+pub(crate) fn apply_gain(app: &App) {
+    let prefs = app.core.prefs.get();
+    app.core.control.post(player::Intent::Gain(prefs.gain()));
+    app.core
+        .control
+        .post(player::Intent::WaveformAnalysis(prefs.wants_waveform()));
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CacheUsage {
-    cover_files: u64,
-    cover_bytes: u64,
-    audio_bytes: u64,
-    audio_limit_bytes: u64,
+    pub cover_files: u64,
+    pub cover_bytes: u64,
+    pub audio_bytes: u64,
+    pub audio_limit_bytes: u64,
 }
 
-#[tauri::command]
-pub async fn cache_usage(app: AppHandle) -> Result<CacheUsage, Failure> {
-    let dir = app.state::<covers::Cache>().dir().to_owned();
-    let (cover_files, cover_bytes) = blocking(move || Ok(covers::usage(&dir))).await?;
-    Ok(CacheUsage {
-        cover_files,
-        cover_bytes,
-        audio_bytes: app.state::<player::AudioCache>().usage().await?,
-        audio_limit_bytes: u64::from(app.state::<Prefs>().get().audio_cache_mb) * 1024 * 1024,
-    })
-}
+impl crate::PrefsApi<'_> {
+    pub fn get(&self) -> Document {
+        let state = &self.0.core.prefs;
+        state.get()
+    }
 
-/// Empty the caches. Covers: only files this app wrote, by their own naming, one folder deep.
-/// Audio: the cache trims itself to nothing through its own index, then gets its limit back.
-#[tauri::command]
-pub async fn cache_clear(app: AppHandle) -> Result<CacheUsage, Failure> {
-    let dir = app.state::<covers::Cache>().dir().to_owned();
-    blocking(move || {
-        covers::clear(&dir);
-        Ok(())
-    })
-    .await?;
-    let audio = app.state::<player::AudioCache>();
-    audio.set_limit(0).await?;
-    audio
-        .set_limit(u64::from(app.state::<Prefs>().get().audio_cache_mb) * 1024 * 1024)
+    pub async fn set(&self, document: Document) -> Result<Document, Failure> {
+        let app = self.0;
+        let next = document.checked()?;
+        let state = &app.core.prefs;
+        let _saving = state.saving.lock().await;
+        let previous = state.get();
+        let dir = state.dir.clone();
+        let stored = next.clone();
+        blocking(move || {
+            let save = || -> std::io::Result<()> {
+                let mut scratch = tempfile::NamedTempFile::new_in(&dir)?;
+                serde_json::to_writer(&mut scratch, &stored)?;
+                scratch.flush()?;
+                scratch.persist(dir.join("prefs.json"))?;
+                Ok(())
+            };
+            save().map_err(|_| Failure::new("prefs", "Could not save the settings."))
+        })
         .await?;
-    cache_usage(app).await
+        *state.document.lock().unwrap() = next.clone();
+        if next.transcode != previous.transcode {
+            let control = &app.core.control;
+            for id in previous.transcode.keys().chain(
+                next.transcode
+                    .keys()
+                    .filter(|id| !previous.transcode.contains_key(*id)),
+            ) {
+                if previous.transcode.get(id) != next.transcode.get(id) {
+                    let choice = next.transcode.get(id).cloned().unwrap_or_default();
+                    control
+                        .request(player::Intent::Quality(id.clone(), choice))
+                        .await?;
+                }
+            }
+        }
+        if next.gain() != previous.gain() || next.wants_waveform() != previous.wants_waveform() {
+            apply_gain(app);
+        }
+        if next.audio_cache_mb != previous.audio_cache_mb {
+            app.core
+                .audio_cache
+                .set_limit(u64::from(next.audio_cache_mb) * 1024 * 1024)
+                .await?;
+        }
+        Ok(next)
+    }
+
+    pub async fn cache_usage(&self) -> Result<CacheUsage, Failure> {
+        let app = self.0;
+        let dir = app.core.covers.dir().to_owned();
+        let (cover_files, cover_bytes) = blocking(move || Ok(covers::usage(&dir))).await?;
+        Ok(CacheUsage {
+            cover_files,
+            cover_bytes,
+            audio_bytes: app.core.audio_cache.usage().await?,
+            audio_limit_bytes: u64::from(app.core.prefs.get().audio_cache_mb) * 1024 * 1024,
+        })
+    }
+
+    /// Empty the caches. Covers: only files this app wrote, by their own naming, one folder deep.
+    /// Audio: the cache trims itself to nothing through its own index, then gets its limit back.
+    pub async fn cache_clear(&self) -> Result<CacheUsage, Failure> {
+        let app = self.0;
+        let dir = app.core.covers.dir().to_owned();
+        blocking(move || {
+            covers::clear(&dir);
+            Ok(())
+        })
+        .await?;
+        let audio = &app.core.audio_cache;
+        audio.set_limit(0).await?;
+        audio
+            .set_limit(u64::from(app.core.prefs.get().audio_cache_mb) * 1024 * 1024)
+            .await?;
+        self.cache_usage().await
+    }
 }

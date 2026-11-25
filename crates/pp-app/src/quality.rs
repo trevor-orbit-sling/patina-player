@@ -4,12 +4,11 @@
 //! server asked for a format it has no converter for sends something else without saying so. So the
 //! app asks once per server for a few bytes in each format and reads what came back.
 use crate::{
-    library::{Mirror, tracks_for_queue},
-    server::{Accounts, Failure, blocking},
+    library::tracks_for_queue,
+    server::{Failure, blocking},
 };
 use serde::Serialize;
 use std::{collections::HashMap, sync::Mutex};
-use tauri::{AppHandle, Manager};
 
 /// In the order the picker shows them.
 const FORMATS: [&str; 3] = ["opus", "mp3", "aac"];
@@ -20,23 +19,23 @@ const LOSSLESS: [&str; 9] = [
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Offer {
-    format: &'static str,
-    available: bool,
+    pub format: &'static str,
+    pub available: bool,
     /// Why not, in words for the picker. `None` when available.
-    reason: Option<String>,
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Offers {
-    formats: Vec<Offer>,
+    pub formats: Vec<Offer>,
     /// The file type of the track the check was made with, for example "flac".
-    checked_with: Option<String>,
+    pub checked_with: Option<String>,
 }
 
 /// Answers kept for the life of the app, by server id.
 #[derive(Default)]
-pub struct Probes(Mutex<HashMap<String, Offers>>);
+pub(crate) struct Probes(Mutex<HashMap<String, Offers>>);
 
 /// The audio format a stream's first bytes belong to.
 fn sniff(head: &[u8]) -> Option<&'static str> {
@@ -89,110 +88,113 @@ fn judge(format: &'static str, head: Result<Vec<u8>, pp_subsonic::Error>) -> Off
     }
 }
 
-/// Which formats the active server really converts to. Checked once per server, then remembered
-/// until the app closes or `refresh` asks again. `None` for a server that is not the one in use:
-/// only the active server has a connection to ask.
-#[tauri::command]
-pub async fn quality_formats(
-    app: AppHandle,
-    server_id: String,
-    refresh: bool,
-) -> Result<Option<Offers>, Failure> {
-    let accounts = app.state::<Accounts>();
-    if accounts.id().as_deref() != Some(&server_id) {
-        return Ok(None);
-    }
-    let probes = app.state::<Probes>();
-    if !refresh && let Some(known) = probes.0.lock().unwrap().get(&server_id) {
-        return Ok(Some(known.clone()));
-    }
-    let (id, client) = accounts.client().await?;
-    let search = app.clone();
-    let account = id.clone();
-    // A lossless file if there is one: asking for MP3 from an MP3 proves nothing.
-    let sample = blocking(move || {
-        let db = search.state::<Mirror>().open()?;
-        let mut stmt = db.prepare(&format!(
-            "SELECT i.id, lower(json_extract(i.data,'$.suffix')) FROM items i
-             WHERE i.server=?1 AND i.kind='track'
-             ORDER BY lower(json_extract(i.data,'$.suffix')) IN ({}) DESC LIMIT 1",
-            LOSSLESS.map(|suffix| format!("'{suffix}'")).join(",")
-        ))?;
-        let mut rows = stmt.query([&account])?;
-        Ok(match rows.next()? {
-            Some(row) => Some((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
-            None => None,
-        })
-    })
-    .await?;
-    let Some((track, suffix)) = sample else {
-        return Err(Failure::new(
-            "quality",
-            "There is no track to check with yet. Sync the library first.",
-        ));
-    };
-    let (opus, mp3, aac) = tokio::join!(
-        client.stream_head(&track, "opus", 64),
-        client.stream_head(&track, "mp3", 64),
-        client.stream_head(&track, "aac", 64),
-    );
-    let formats: Vec<Offer> = FORMATS
-        .into_iter()
-        .zip([opus, mp3, aac])
-        .map(|(format, head)| judge(format, head))
-        .collect();
-    let offers = Offers {
-        formats,
-        checked_with: suffix,
-    };
-    // A check that reached nothing is not an answer worth keeping.
-    if offers.formats.iter().any(|offer| offer.available) {
-        probes.0.lock().unwrap().insert(id, offers.clone());
-    }
-    Ok(Some(offers))
-}
-
 /// The file on the server, as its own tags describe it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Source {
-    suffix: Option<String>,
-    bit_depth: Option<i64>,
-    sample_rate: Option<i64>,
-    bit_rate_kbps: Option<i64>,
-    channels: Option<i64>,
-    lossless: bool,
+    pub suffix: Option<String>,
+    pub bit_depth: Option<i64>,
+    pub sample_rate: Option<i64>,
+    pub bit_rate_kbps: Option<i64>,
+    pub channels: Option<i64>,
+    pub lossless: bool,
 }
 
-#[tauri::command]
-pub async fn quality_source(app: AppHandle, track_id: String) -> Result<Option<Source>, Failure> {
-    let Some(server) = app.state::<Accounts>().id() else {
-        return Ok(None);
-    };
-    blocking(move || {
-        let db = app.state::<Mirror>().open()?;
-        let found = tracks_for_queue(&db, &server, vec![track_id])?
-            .pop()
-            .flatten();
-        Ok(found.map(|(_, raw)| {
-            let suffix = raw
-                .suffix
-                .map(|suffix| suffix.to_lowercase())
-                .filter(|suffix| !suffix.is_empty());
-            let positive = |value: Option<i64>| value.filter(|value| *value > 0);
-            Source {
-                lossless: suffix
-                    .as_deref()
-                    .is_some_and(|suffix| LOSSLESS.contains(&suffix)),
-                suffix,
-                bit_depth: positive(raw.bit_depth),
-                sample_rate: positive(raw.sampling_rate),
-                bit_rate_kbps: positive(raw.bit_rate),
-                channels: positive(raw.channel_count),
-            }
-        }))
-    })
-    .await
+impl crate::PlayerApi<'_> {
+    /// Which formats the active server really converts to. Checked once per server, then remembered
+    /// until the app closes or `refresh` asks again. `None` for a server that is not the one in use:
+    /// only the active server has a connection to ask.
+    pub async fn quality_formats(
+        &self,
+        server_id: String,
+        refresh: bool,
+    ) -> Result<Option<Offers>, Failure> {
+        let app = self.0;
+        let accounts = &app.core.accounts;
+        if accounts.id().as_deref() != Some(&server_id) {
+            return Ok(None);
+        }
+        let probes = &app.core.probes;
+        if !refresh && let Some(known) = probes.0.lock().unwrap().get(&server_id) {
+            return Ok(Some(known.clone()));
+        }
+        let (id, client) = accounts.client().await?;
+        let search = app.clone();
+        let account = id.clone();
+        // A lossless file if there is one: asking for MP3 from an MP3 proves nothing.
+        let sample = blocking(move || {
+            let db = search.core.mirror.open()?;
+            let mut stmt = db.prepare(&format!(
+                "SELECT i.id, lower(json_extract(i.data,'$.suffix')) FROM items i
+             WHERE i.server=?1 AND i.kind='track'
+             ORDER BY lower(json_extract(i.data,'$.suffix')) IN ({}) DESC LIMIT 1",
+                LOSSLESS.map(|suffix| format!("'{suffix}'")).join(",")
+            ))?;
+            let mut rows = stmt.query([&account])?;
+            Ok(match rows.next()? {
+                Some(row) => Some((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+                None => None,
+            })
+        })
+        .await?;
+        let Some((track, suffix)) = sample else {
+            return Err(Failure::new(
+                "quality",
+                "There is no track to check with yet. Sync the library first.",
+            ));
+        };
+        let (opus, mp3, aac) = tokio::join!(
+            client.stream_head(&track, "opus", 64),
+            client.stream_head(&track, "mp3", 64),
+            client.stream_head(&track, "aac", 64),
+        );
+        let formats: Vec<Offer> = FORMATS
+            .into_iter()
+            .zip([opus, mp3, aac])
+            .map(|(format, head)| judge(format, head))
+            .collect();
+        let offers = Offers {
+            formats,
+            checked_with: suffix,
+        };
+        // A check that reached nothing is not an answer worth keeping.
+        if offers.formats.iter().any(|offer| offer.available) {
+            probes.0.lock().unwrap().insert(id, offers.clone());
+        }
+        Ok(Some(offers))
+    }
+
+    pub async fn quality_source(&self, track_id: String) -> Result<Option<Source>, Failure> {
+        let app = self.0;
+        let Some(server) = app.core.accounts.id() else {
+            return Ok(None);
+        };
+        let app = app.clone();
+        blocking(move || {
+            let db = app.core.mirror.open()?;
+            let found = tracks_for_queue(&db, &server, vec![track_id])?
+                .pop()
+                .flatten();
+            Ok(found.map(|(_, raw)| {
+                let suffix = raw
+                    .suffix
+                    .map(|suffix| suffix.to_lowercase())
+                    .filter(|suffix| !suffix.is_empty());
+                let positive = |value: Option<i64>| value.filter(|value| *value > 0);
+                Source {
+                    lossless: suffix
+                        .as_deref()
+                        .is_some_and(|suffix| LOSSLESS.contains(&suffix)),
+                    suffix,
+                    bit_depth: positive(raw.bit_depth),
+                    sample_rate: positive(raw.sampling_rate),
+                    bit_rate_kbps: positive(raw.bit_rate),
+                    channels: positive(raw.channel_count),
+                }
+            }))
+        })
+        .await
+    }
 }
 
 #[cfg(test)]

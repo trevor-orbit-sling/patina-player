@@ -3373,26 +3373,14 @@ dependencies = [
 name = "patina-player"
 version = "0.1.0"
 dependencies = [
- "image",
- "pp-audio",
- "pp-desktop",
- "pp-library",
- "pp-subsonic",
- "pp-theme",
- "rusqlite",
+ "pp-app",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tauri",
  "tauri-build",
- "tempfile",
- "time",
  "tokio",
  "tracing",
- "tracing-subscriber",
- "unicode-normalization",
  "webkit2gtk",
- "zip",
 ]
 
 [[package]]
@@ -3624,6 +3612,29 @@ name = "powerfmt"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
+
+[[package]]
+name = "pp-app"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "pp-audio",
+ "pp-desktop",
+ "pp-library",
+ "pp-subsonic",
+ "pp-theme",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-normalization",
+ "zip",
+]
 
 [[package]]
 name = "pp-audio"

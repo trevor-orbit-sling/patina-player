@@ -1,23 +1,21 @@
 use crate::{
-    player::{AudioCache, Control, original_stream},
-    server::{Accounts, Failure, blocking},
-    settings::Settings,
+    player::original_stream,
+    server::{Failure, blocking},
 };
 use pp_audio::EmbeddedLyrics;
 use pp_subsonic::{LyricLine, Lyrics};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Manager};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackLyrics {
-    lines: Vec<LyricLine>,
-    synced: bool,
-    offset_ms: i64,
-    adjustment_ms: i64,
-    source: &'static str,
+    pub lines: Vec<LyricLine>,
+    pub synced: bool,
+    pub offset_ms: i64,
+    pub adjustment_ms: i64,
+    pub source: &'static str,
 }
 
 impl TrackLyrics {
@@ -147,80 +145,78 @@ fn saved_offset(value: Option<&Value>) -> i64 {
         .clamp(-60_000, 60_000)
 }
 
-#[tauri::command]
-pub async fn player_lyrics(
-    app: AppHandle,
-    queue_id: String,
-) -> Result<Option<TrackLyrics>, Failure> {
-    let state = app.state::<Control>().view().borrow().state.clone();
-    let Some(row) = state.current.filter(|row| row.queue_id == queue_id) else {
-        return Ok(None);
-    };
-    let accounts = app.state::<Accounts>();
-    let (server, client) = accounts.client().await?;
-    let track = row.track;
-    let mut result = None;
-    if accounts.supports(&server, "songLyrics")
-        && let Ok(list) = client.get_lyrics_by_song_id(&track.id).await
-    {
-        result = TrackLyrics::server(list);
+impl crate::LyricsApi<'_> {
+    pub async fn get(&self, queue_id: String) -> Result<Option<TrackLyrics>, Failure> {
+        let app = self.0;
+        let state = app.core.control.view().borrow().state.clone();
+        let Some(row) = state.current.filter(|row| row.queue_id == queue_id) else {
+            return Ok(None);
+        };
+        let accounts = &app.core.accounts;
+        let (server, client) = accounts.client().await?;
+        let track = row.track;
+        let mut result = None;
+        if accounts.supports(&server, "songLyrics")
+            && let Ok(list) = client.get_lyrics_by_song_id(&track.id).await
+        {
+            result = TrackLyrics::server(list);
+        }
+        if result.as_ref().is_none_or(|lyrics| !lyrics.synced)
+            && let Ok(Some(text)) = client.get_lyrics(&track.artist, &track.title).await
+        {
+            result = TrackLyrics::plain(&text, "legacy").or(result);
+        }
+        if result.is_none() {
+            let original = client.get_song(&track.id).await?;
+            let cache = &app.core.audio_cache;
+            let source = cache
+                .get()
+                .await?
+                .source(original_stream(&server, &client, &original));
+            result = blocking(move || {
+                let lyrics = pp_audio::embedded_lyrics(&source).map_err(|_| {
+                    Failure::new("lyrics", "Could not read the original file’s lyrics.")
+                })?;
+                Ok(lyrics.and_then(TrackLyrics::embedded))
+            })
+            .await?;
+        }
+        if let Some(lyrics) = &mut result {
+            lyrics.adjustment_ms = saved_offset(
+                app.core
+                    .settings
+                    .get(&offset_key(&server, &track.id))
+                    .as_ref(),
+            );
+        }
+        Ok(result)
     }
-    if result.as_ref().is_none_or(|lyrics| !lyrics.synced)
-        && let Ok(Some(text)) = client.get_lyrics(&track.artist, &track.title).await
-    {
-        result = TrackLyrics::plain(&text, "legacy").or(result);
-    }
-    if result.is_none() {
-        let original = client.get_song(&track.id).await?;
-        let cache = app.state::<AudioCache>();
-        let source = cache
-            .get()
-            .await?
-            .source(original_stream(&server, &client, &original));
-        result = blocking(move || {
-            let lyrics = pp_audio::embedded_lyrics(&source).map_err(|_| {
-                Failure::new("lyrics", "Could not read the original file’s lyrics.")
-            })?;
-            Ok(lyrics.and_then(TrackLyrics::embedded))
-        })
-        .await?;
-    }
-    if let Some(lyrics) = &mut result {
-        lyrics.adjustment_ms = saved_offset(
-            app.state::<Settings>()
-                .get(&offset_key(&server, &track.id))
-                .as_ref(),
-        );
-    }
-    Ok(result)
-}
 
-#[tauri::command]
-pub async fn player_adjust_lyrics(
-    app: AppHandle,
-    queue_id: String,
-    delta_ms: i64,
-) -> Result<i64, Failure> {
-    if !matches!(delta_ms, -500 | 500) {
-        return Err(Failure::new("lyrics", "Choose a half-second adjustment."));
+    pub async fn adjust(&self, queue_id: String, delta_ms: i64) -> Result<i64, Failure> {
+        let app = self.0;
+        if !matches!(delta_ms, -500 | 500) {
+            return Err(Failure::new("lyrics", "Choose a half-second adjustment."));
+        }
+        let server = app
+            .core
+            .accounts
+            .id()
+            .ok_or_else(|| Failure::new("lyrics", "The server is unavailable."))?;
+        let state = app.core.control.view().borrow().state.clone();
+        let row = state
+            .current
+            .filter(|row| row.queue_id == queue_id)
+            .ok_or_else(|| Failure::new("lyrics", "The playing track has changed."))?;
+        let settings = app.core.settings.clone();
+        blocking(move || {
+            let key = offset_key(&server, &row.track.id);
+            let offset = settings.update(key, |value| {
+                Value::from((saved_offset(value) + delta_ms).clamp(-60_000, 60_000))
+            })?;
+            Ok(saved_offset(Some(&offset)))
+        })
+        .await
     }
-    let server = app
-        .state::<Accounts>()
-        .id()
-        .ok_or_else(|| Failure::new("lyrics", "The server is unavailable."))?;
-    let state = app.state::<Control>().view().borrow().state.clone();
-    let row = state
-        .current
-        .filter(|row| row.queue_id == queue_id)
-        .ok_or_else(|| Failure::new("lyrics", "The playing track has changed."))?;
-    blocking(move || {
-        let key = offset_key(&server, &row.track.id);
-        let offset = app.state::<Settings>().update(key, |value| {
-            Value::from((saved_offset(value) + delta_ms).clamp(-60_000, 60_000))
-        })?;
-        Ok(saved_offset(Some(&offset)))
-    })
-    .await
 }
 
 #[cfg(test)]

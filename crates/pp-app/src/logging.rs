@@ -15,7 +15,7 @@ pub fn directory() -> Option<&'static PathBuf> {
     DIR.get()
 }
 
-pub fn init() {
+pub fn init(build: crate::BuildInfo) {
     let base = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")));
@@ -41,11 +41,10 @@ pub fn init() {
         .try_init();
     std::panic::set_hook(Box::new(|info| tracing::error!(panic = %info, "panic")));
     tracing::info!(
-        version = env!("CARGO_PKG_VERSION"),
+        version = build.version,
         debug = cfg!(debug_assertions),
-        git_commit = option_env!("PATINA_GIT_COMMIT").unwrap_or("unknown"),
-        gtk = option_env!("PATINA_GTK_VERSION").unwrap_or("unknown"),
-        webkit_gtk = option_env!("PATINA_WEBKIT_VERSION").unwrap_or("unknown"),
+        git_commit = build.git_commit.unwrap_or("unknown"),
+        runtime_versions = ?build.components,
         "starting Patina Player"
     );
 }

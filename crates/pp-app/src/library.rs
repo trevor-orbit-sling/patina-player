@@ -1,13 +1,14 @@
 //! Paged, offline UI projections of the mirror. FTS ranking and the sync writer stay in pp-library.
-use crate::server::{Accounts, Failure, blocking};
-use pp_library::{Item, Kind, Shelf};
+use crate::App;
+use crate::server::{Failure, blocking};
+pub use pp_library::Kind;
+use pp_library::{Item, Shelf};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager, State};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-pub struct Mirror(PathBuf);
+pub(crate) struct Mirror(PathBuf);
 
 impl Mirror {
     pub fn new(config_dir: &Path) -> Result<Self, Failure> {
@@ -65,36 +66,36 @@ impl From<rusqlite::Error> for Failure {
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Page<T> {
-    items: Vec<T>,
-    offset: u32,
-    total: i64,
+    pub items: Vec<T>,
+    pub offset: u32,
+    pub total: i64,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Browse {
-    pub(crate) offset: u32,
-    pub(crate) limit: Option<u32>,
-    sort: Option<Sort>,
-    filter: Filter,
+    pub offset: u32,
+    pub limit: Option<u32>,
+    pub sort: Option<Sort>,
+    pub filter: Filter,
 }
 
 #[derive(Deserialize)]
-struct Sort {
-    key: String,
-    descending: bool,
+pub struct Sort {
+    pub key: String,
+    pub descending: bool,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct Filter {
-    text: String,
-    genre_id: Option<String>,
-    artist_id: Option<String>,
-    album_id: Option<String>,
-    favourite: bool,
-    lossless: bool,
-    playlist_id: Option<String>,
+pub struct Filter {
+    pub text: String,
+    pub genre_id: Option<String>,
+    pub artist_id: Option<String>,
+    pub album_id: Option<String>,
+    pub favourite: bool,
+    pub lossless: bool,
+    pub playlist_id: Option<String>,
 }
 
 impl Browse {
@@ -113,68 +114,68 @@ pub struct Track {
     pub album: String,
     pub album_id: String,
     pub cover_id: Option<String>,
-    year: Option<i64>,
+    pub year: Option<i64>,
     pub duration_secs: i64,
-    play_count: i64,
-    track_number: Option<i64>,
-    disc_number: Option<i64>,
+    pub play_count: i64,
+    pub track_number: Option<i64>,
+    pub disc_number: Option<i64>,
     pub favourite: bool,
-    quality: Option<String>,
+    pub quality: Option<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Album {
-    id: String,
-    title: String,
-    artist: String,
-    artist_id: String,
-    year: Option<i64>,
-    cover_id: Option<String>,
-    track_count: i64,
-    duration_secs: i64,
-    quality: Option<String>,
-    favourite: bool,
-    genre: Option<String>,
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub artist_id: String,
+    pub year: Option<i64>,
+    pub cover_id: Option<String>,
+    pub track_count: i64,
+    pub duration_secs: i64,
+    pub quality: Option<String>,
+    pub favourite: bool,
+    pub genre: Option<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Artist {
-    id: String,
-    name: String,
-    album_count: i64,
-    track_count: i64,
-    cover_id: Option<String>,
+    pub id: String,
+    pub name: String,
+    pub album_count: i64,
+    pub track_count: i64,
+    pub cover_id: Option<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Genre {
-    id: String,
-    name: String,
-    album_count: i64,
-    track_count: i64,
+    pub id: String,
+    pub name: String,
+    pub album_count: i64,
+    pub track_count: i64,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Playlist {
-    id: String,
-    name: String,
-    track_count: i64,
-    duration_secs: i64,
+    pub id: String,
+    pub name: String,
+    pub track_count: i64,
+    pub duration_secs: i64,
 }
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Counts {
-    albums: i64,
-    artists: i64,
-    album_artists: i64,
-    genres: i64,
-    tracks: i64,
-    playlists: i64,
+    pub albums: i64,
+    pub artists: i64,
+    pub album_artists: i64,
+    pub genres: i64,
+    pub tracks: i64,
+    pub playlists: i64,
 }
 
 const IS_ALBUM_ARTIST: &str =
@@ -497,15 +498,15 @@ fn page<T: Projection>(
 }
 
 async fn read<T: Send + 'static>(
-    app: AppHandle,
+    app: App,
     work: impl FnOnce(&Connection, &str) -> Result<T, Failure> + Send + 'static,
     empty: T,
 ) -> Result<T, Failure> {
-    let Some(id) = app.state::<Accounts>().id() else {
+    let Some(id) = app.core.accounts.id() else {
         return Ok(empty);
     };
     blocking(move || {
-        let db = app.state::<Mirror>().open()?;
+        let db = app.core.mirror.open()?;
         let tx = db.unchecked_transaction()?;
         work(&tx, &id)
     })
@@ -513,7 +514,7 @@ async fn read<T: Send + 'static>(
 }
 
 async fn browse<T: Projection + Send + 'static>(
-    app: AppHandle,
+    app: App,
     request: Option<Browse>,
     album_artists: bool,
 ) -> Result<Page<T>, Failure> {
@@ -533,66 +534,16 @@ async fn browse<T: Projection + Send + 'static>(
 
 macro_rules! list {
     ($name:ident, $item:ty, $album_artists:expr) => {
-        #[tauri::command]
-        pub async fn $name(
-            app: AppHandle,
-            request: Option<Browse>,
-        ) -> Result<Page<$item>, Failure> {
-            browse(app, request, $album_artists).await
+        pub async fn $name(&self, request: Option<Browse>) -> Result<Page<$item>, Failure> {
+            browse(self.0.clone(), request, $album_artists).await
         }
     };
 }
 
-list!(library_albums, Album, false);
-list!(library_artists, Artist, false);
-list!(library_album_artists, Artist, true);
-list!(library_genres, Genre, false);
-list!(library_tracks, Track, false);
-list!(library_playlists, Playlist, false);
-
-#[tauri::command]
-pub async fn library_counts(app: AppHandle) -> Result<Counts, Failure> {
-    let accounts = app.state::<Accounts>().library.clone();
-    read(app, move |conn, id| {
-        let counts = accounts.reader()?.counts(id)?;
-        let album_artists = conn.query_row(
-            &format!("SELECT count(*) FROM items i WHERE i.server=? AND i.kind='artist' AND {IS_ALBUM_ARTIST}"),
-            [id], |row| row.get(0))?;
-        Ok(Counts { albums: counts.albums, artists: counts.artists, album_artists,
-            genres: counts.genres, tracks: counts.tracks, playlists: counts.playlists })
-    }, Counts::default()).await
-}
-
 #[derive(Serialize)]
 pub struct HomeShelf {
-    id: &'static str,
-    albums: Vec<Album>,
-}
-
-#[tauri::command]
-pub async fn library_home(app: AppHandle) -> Result<Vec<HomeShelf>, Failure> {
-    let accounts = app.state::<Accounts>().library.clone();
-    read(
-        app,
-        move |conn, id| {
-            let reader = accounts.reader()?;
-            let mut result = Vec::new();
-            for (key, shelf) in [
-                ("recently-added", Shelf::RecentlyAdded),
-                ("recently-played", Shelf::RecentlyPlayed),
-                ("favourite-albums", Shelf::Favourites),
-                ("random", Shelf::Random),
-            ] {
-                result.push(HomeShelf {
-                    id: key,
-                    albums: hydrate(conn, id, reader.shelf(id, shelf, 16)?)?,
-                });
-            }
-            Ok(result)
-        },
-        vec![],
-    )
-    .await
+    pub id: &'static str,
+    pub albums: Vec<Album>,
 }
 
 fn hydrate<T: Projection>(
@@ -608,7 +559,7 @@ fn hydrate<T: Projection>(
 
 #[derive(Serialize)]
 #[serde(tag = "kind", content = "item", rename_all = "lowercase")]
-enum Hit {
+pub enum Hit {
     Artist(Artist),
     Album(Album),
     Track(Track),
@@ -630,153 +581,26 @@ fn hit(conn: &Connection, id: &str, item: Item) -> rusqlite::Result<Option<Hit>>
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Search {
-    query: String,
-    artists: Vec<Artist>,
-    albums: Vec<Album>,
-    tracks: Vec<Track>,
-    playlists: Vec<Playlist>,
-    genres: Vec<Genre>,
-    top: Option<Hit>,
-    recent: Vec<Hit>,
-}
-
-#[tauri::command]
-pub async fn library_search(
-    app: AppHandle,
-    query: String,
-    limit: Option<u32>,
-) -> Result<Search, Failure> {
-    let accounts = app.state::<Accounts>().library.clone();
-    let empty = Search {
-        query: query.clone(),
-        ..Default::default()
-    };
-    read(
-        app,
-        move |conn, id| {
-            let matches = accounts.reader()?.search(id, &query, limit.unwrap_or(8))?;
-            Ok(Search {
-                query,
-                artists: hydrate(conn, id, matches.artists)?,
-                albums: hydrate(conn, id, matches.albums)?,
-                tracks: hydrate(conn, id, matches.tracks)?,
-                playlists: hydrate(conn, id, matches.playlists)?,
-                genres: hydrate(conn, id, matches.genres)?,
-                top: matches
-                    .top_hit
-                    .map(|hit_row| hit(conn, id, hit_row))
-                    .transpose()?
-                    .flatten(),
-                recent: matches
-                    .recent
-                    .into_iter()
-                    .filter_map(|item| hit(conn, id, item).transpose())
-                    .collect::<rusqlite::Result<_>>()?,
-            })
-        },
-        empty,
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn library_record_jump(app: AppHandle, kind: Kind, id: String) -> Result<(), Failure> {
-    let state = app.state::<Accounts>();
-    let Some(server) = state.id() else {
-        return Ok(());
-    };
-    let library = state.library.clone();
-    blocking(move || {
-        library.record_jump(&server, kind, &id)?;
-        Ok(())
-    })
-    .await
+    pub query: String,
+    pub artists: Vec<Artist>,
+    pub albums: Vec<Album>,
+    pub tracks: Vec<Track>,
+    pub playlists: Vec<Playlist>,
+    pub genres: Vec<Genre>,
+    pub top: Option<Hit>,
+    pub recent: Vec<Hit>,
 }
 
 #[derive(Serialize)]
 pub struct AlbumDetail {
-    album: Album,
-    tracks: Vec<Track>,
-}
-
-#[tauri::command]
-pub async fn library_album(app: AppHandle, id: String) -> Result<Option<AlbumDetail>, Failure> {
-    read(
-        app,
-        move |conn, server| {
-            let Some(album) = read_one(conn, server, &id)? else {
-                return Ok(None);
-            };
-            let tracks = read_rows(
-                conn,
-                &format!(
-                    "SELECT {} FROM items i WHERE i.server=? AND i.kind='track' AND i.parent=?
-            ORDER BY i.disc,i.number,i.folded,i.id",
-                    track_cols()
-                ),
-                params![server, id],
-            )?;
-            Ok(Some(AlbumDetail { album, tracks }))
-        },
-        None,
-    )
-    .await
+    pub album: Album,
+    pub tracks: Vec<Track>,
 }
 
 #[derive(Serialize)]
 pub struct ArtistDetail {
-    artist: Artist,
-    albums: Vec<Album>,
-}
-
-#[tauri::command]
-pub async fn library_artist(app: AppHandle, id: String) -> Result<Option<ArtistDetail>, Failure> {
-    read(
-        app,
-        move |conn, server| {
-            let Some(artist) = read_one(conn, server, &id)? else {
-                return Ok(None);
-            };
-            let request = Browse {
-                filter: Filter {
-                    artist_id: Some(id),
-                    ..Default::default()
-                },
-                sort: Some(Sort {
-                    key: "recently-added".into(),
-                    descending: true,
-                }),
-                limit: Some(5000),
-                ..Default::default()
-            };
-            Ok(Some(ArtistDetail {
-                artist,
-                albums: page(conn, server, &request, false)?.items,
-            }))
-        },
-        None,
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn library_playlist(app: AppHandle, id: String) -> Result<Option<Playlist>, Failure> {
-    read(
-        app,
-        move |conn, server| Ok(read_one(conn, server, &id)?),
-        None,
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn library_genre(app: AppHandle, id: String) -> Result<Option<Genre>, Failure> {
-    read(
-        app,
-        move |conn, server| Ok(read_one(conn, server, &id)?),
-        None,
-    )
-    .await
+    pub artist: Artist,
+    pub albums: Vec<Album>,
 }
 
 #[derive(Serialize)]
@@ -794,20 +618,7 @@ impl Projection for TrackId {
     }
 }
 
-#[tauri::command]
-pub async fn library_track_ids(
-    app: AppHandle,
-    request: Option<Browse>,
-) -> Result<Vec<String>, Failure> {
-    Ok(browse::<TrackId>(app, request, false)
-        .await?
-        .items
-        .into_iter()
-        .map(|row| row.0)
-        .collect())
-}
-
-pub async fn random_tracks(app: AppHandle, limit: u32) -> Result<Vec<String>, Failure> {
+pub(crate) async fn random_tracks(app: App, limit: u32) -> Result<Vec<String>, Failure> {
     read(
         app,
         move |conn, id| {
@@ -823,27 +634,7 @@ pub async fn random_tracks(app: AppHandle, limit: u32) -> Result<Vec<String>, Fa
     .await
 }
 
-#[tauri::command]
-pub async fn player_album_track_ids(
-    state: State<'_, Accounts>,
-    album_id: String,
-) -> Result<Vec<String>, Failure> {
-    let Some(id) = state.id() else {
-        return Ok(vec![]);
-    };
-    let library = state.library.clone();
-    blocking(move || {
-        Ok(library
-            .reader()?
-            .album(&id, &album_id)?
-            .map_or_else(Vec::new, |album| {
-                album.song.into_iter().map(|track| track.id).collect()
-            }))
-    })
-    .await
-}
-
-pub fn tracks_for_queue(
+pub(crate) fn tracks_for_queue(
     conn: &Connection,
     server: &str,
     ids: Vec<String>,
@@ -855,6 +646,203 @@ pub fn tracks_for_queue(
     ids.into_iter()
         .map(|id| Ok(stmt.query_row(params![server, id], track_row).optional()?))
         .collect()
+}
+
+impl crate::LibraryApi<'_> {
+    list!(albums, Album, false);
+    list!(artists, Artist, false);
+    list!(album_artists, Artist, true);
+    list!(genres, Genre, false);
+    list!(tracks, Track, false);
+    list!(playlists, Playlist, false);
+    pub async fn counts(&self) -> Result<Counts, Failure> {
+        let app = self.0;
+        let accounts = app.core.accounts.library.clone();
+        read(app.clone(), move |conn, id| {
+        let counts = accounts.reader()?.counts(id)?;
+        let album_artists = conn.query_row(
+            &format!("SELECT count(*) FROM items i WHERE i.server=? AND i.kind='artist' AND {IS_ALBUM_ARTIST}"),
+            [id], |row| row.get(0))?;
+        Ok(Counts { albums: counts.albums, artists: counts.artists, album_artists,
+            genres: counts.genres, tracks: counts.tracks, playlists: counts.playlists })
+    }, Counts::default()).await
+    }
+
+    pub async fn home(&self) -> Result<Vec<HomeShelf>, Failure> {
+        let app = self.0;
+        let accounts = app.core.accounts.library.clone();
+        read(
+            app.clone(),
+            move |conn, id| {
+                let reader = accounts.reader()?;
+                let mut result = Vec::new();
+                for (key, shelf) in [
+                    ("recently-added", Shelf::RecentlyAdded),
+                    ("recently-played", Shelf::RecentlyPlayed),
+                    ("favourite-albums", Shelf::Favourites),
+                    ("random", Shelf::Random),
+                ] {
+                    result.push(HomeShelf {
+                        id: key,
+                        albums: hydrate(conn, id, reader.shelf(id, shelf, 16)?)?,
+                    });
+                }
+                Ok(result)
+            },
+            vec![],
+        )
+        .await
+    }
+
+    pub async fn search(&self, query: String, limit: Option<u32>) -> Result<Search, Failure> {
+        let app = self.0;
+        let accounts = app.core.accounts.library.clone();
+        let empty = Search {
+            query: query.clone(),
+            ..Default::default()
+        };
+        read(
+            app.clone(),
+            move |conn, id| {
+                let matches = accounts.reader()?.search(id, &query, limit.unwrap_or(8))?;
+                Ok(Search {
+                    query,
+                    artists: hydrate(conn, id, matches.artists)?,
+                    albums: hydrate(conn, id, matches.albums)?,
+                    tracks: hydrate(conn, id, matches.tracks)?,
+                    playlists: hydrate(conn, id, matches.playlists)?,
+                    genres: hydrate(conn, id, matches.genres)?,
+                    top: matches
+                        .top_hit
+                        .map(|hit_row| hit(conn, id, hit_row))
+                        .transpose()?
+                        .flatten(),
+                    recent: matches
+                        .recent
+                        .into_iter()
+                        .filter_map(|item| hit(conn, id, item).transpose())
+                        .collect::<rusqlite::Result<_>>()?,
+                })
+            },
+            empty,
+        )
+        .await
+    }
+
+    pub async fn record_jump(&self, kind: Kind, id: String) -> Result<(), Failure> {
+        let app = self.0;
+        let state = &app.core.accounts;
+        let Some(server) = state.id() else {
+            return Ok(());
+        };
+        let library = state.library.clone();
+        blocking(move || {
+            library.record_jump(&server, kind, &id)?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn album(&self, id: String) -> Result<Option<AlbumDetail>, Failure> {
+        let app = self.0;
+        read(
+            app.clone(),
+            move |conn, server| {
+                let Some(album) = read_one(conn, server, &id)? else {
+                    return Ok(None);
+                };
+                let tracks = read_rows(
+                    conn,
+                    &format!(
+                        "SELECT {} FROM items i WHERE i.server=? AND i.kind='track' AND i.parent=?
+            ORDER BY i.disc,i.number,i.folded,i.id",
+                        track_cols()
+                    ),
+                    params![server, id],
+                )?;
+                Ok(Some(AlbumDetail { album, tracks }))
+            },
+            None,
+        )
+        .await
+    }
+
+    pub async fn artist(&self, id: String) -> Result<Option<ArtistDetail>, Failure> {
+        let app = self.0;
+        read(
+            app.clone(),
+            move |conn, server| {
+                let Some(artist) = read_one(conn, server, &id)? else {
+                    return Ok(None);
+                };
+                let request = Browse {
+                    filter: Filter {
+                        artist_id: Some(id),
+                        ..Default::default()
+                    },
+                    sort: Some(Sort {
+                        key: "recently-added".into(),
+                        descending: true,
+                    }),
+                    limit: Some(5000),
+                    ..Default::default()
+                };
+                Ok(Some(ArtistDetail {
+                    artist,
+                    albums: page(conn, server, &request, false)?.items,
+                }))
+            },
+            None,
+        )
+        .await
+    }
+
+    pub async fn playlist(&self, id: String) -> Result<Option<Playlist>, Failure> {
+        let app = self.0;
+        read(
+            app.clone(),
+            move |conn, server| Ok(read_one(conn, server, &id)?),
+            None,
+        )
+        .await
+    }
+
+    pub async fn genre(&self, id: String) -> Result<Option<Genre>, Failure> {
+        let app = self.0;
+        read(
+            app.clone(),
+            move |conn, server| Ok(read_one(conn, server, &id)?),
+            None,
+        )
+        .await
+    }
+
+    pub async fn track_ids(&self, request: Option<Browse>) -> Result<Vec<String>, Failure> {
+        let app = self.0;
+        Ok(browse::<TrackId>(app.clone(), request, false)
+            .await?
+            .items
+            .into_iter()
+            .map(|row| row.0)
+            .collect())
+    }
+
+    pub async fn album_track_ids(&self, album_id: String) -> Result<Vec<String>, Failure> {
+        let state = &self.0.core.accounts;
+        let Some(id) = state.id() else {
+            return Ok(vec![]);
+        };
+        let library = state.library.clone();
+        blocking(move || {
+            Ok(library
+                .reader()?
+                .album(&id, &album_id)?
+                .map_or_else(Vec::new, |album| {
+                    album.song.into_iter().map(|track| track.id).collect()
+                }))
+        })
+        .await
+    }
 }
 
 #[cfg(test)]

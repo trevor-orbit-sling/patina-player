@@ -1,7 +1,8 @@
 //! Offline-first information for artist and album popovers.
+use crate::{App, Event, covers};
 use crate::{
-    library::{Mirror, Track, tracks_for_queue},
-    server::{Accounts, Failure, blocking},
+    library::{Track, tracks_for_queue},
+    server::{Failure, blocking},
 };
 use pp_subsonic::{PlainInfo, TextLink};
 use rusqlite::{OptionalExtension, params};
@@ -15,11 +16,10 @@ use std::{
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter, Manager, UriSchemeContext, UriSchemeResponder, Wry, http};
 
 const TTL: u64 = 7 * 24 * 60 * 60;
 #[derive(Clone)]
-pub struct InfoCache {
+pub(crate) struct InfoCache {
     dir: PathBuf,
     pending: Arc<Mutex<HashSet<String>>>,
 }
@@ -64,37 +64,52 @@ struct Similar {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SimilarArtist {
-    id: Option<String>,
-    name: String,
+    pub id: Option<String>,
+    pub name: String,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
-    id: String,
-    name: String,
-    album_count: i64,
-    track_count: i64,
-    year: Option<i64>,
-    first_year: Option<i64>,
-    last_year: Option<i64>,
-    duration_secs: i64,
-    formats: Vec<String>,
-    cover_id: Option<String>,
-    paragraphs: Vec<String>,
-    links: Vec<TextLink>,
-    music_brainz_id: Option<String>,
-    image_url: Option<String>,
-    similar_artists: Vec<SimilarArtist>,
-    loading: bool,
-    stale: bool,
+    pub id: String,
+    pub name: String,
+    pub album_count: i64,
+    pub track_count: i64,
+    pub year: Option<i64>,
+    pub first_year: Option<i64>,
+    pub last_year: Option<i64>,
+    pub duration_secs: i64,
+    pub formats: Vec<String>,
+    pub cover_id: Option<String>,
+    pub paragraphs: Vec<String>,
+    pub links: Vec<TextLink>,
+    pub music_brainz_id: Option<String>,
+    #[serde(skip)]
+    pub image: Option<InfoImage>,
+    pub similar_artists: Vec<SimilarArtist>,
+    pub loading: bool,
+    pub stale: bool,
 }
+/// An account-scoped reference to a cached artist image.
+#[derive(Clone)]
+pub struct InfoImage {
+    key: String,
+    server: String,
+    pub revision: u64,
+}
+
+impl InfoImage {
+    pub fn cache_key(&self) -> &str {
+        &self.key
+    }
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct InfoEvent {
-    kind: String,
-    id: String,
-    server_id: String,
-    error: Option<Failure>,
+pub struct InfoEvent {
+    pub kind: String,
+    pub id: String,
+    pub server_id: String,
+    pub error: Option<Failure>,
 }
 fn needs_refresh(value: Option<&Stored>, time: u64) -> bool {
     value.is_none_or(|v| v.fetched_at > time || time.saturating_sub(v.fetched_at) >= TTL)
@@ -173,12 +188,10 @@ fn facts(
         paragraphs: stored.text.paragraphs,
         links,
         music_brainz_id: stored.music_brainz_id,
-        image_url: stored.image.then(|| {
-            format!(
-                "patina-cover://localhost/info/{}?v={}",
-                key(server, kind, id),
-                stored.fetched_at
-            )
+        image: stored.image.then(|| InfoImage {
+            key: key(server, kind, id),
+            server: server.to_owned(),
+            revision: stored.fetched_at,
         }),
         similar_artists,
         loading,
@@ -186,16 +199,16 @@ fn facts(
     })
 }
 
-fn refresh(app: AppHandle, server: String, kind: String, id: String, cache: InfoCache, k: String) {
+fn refresh(app: App, server: String, kind: String, id: String, cache: InfoCache, k: String) {
     {
         let mut pending = cache.pending.lock().unwrap();
         if !pending.insert(k.clone()) {
             return;
         }
     }
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         let result: Result<(), Failure> = async {
-            let (active, client) = app.state::<Accounts>().client().await?;
+            let (active, client) = app.core.accounts.client().await?;
             if active != server {
                 return Err(Failure::new("server-changed", "The music server changed."));
             }
@@ -250,95 +263,44 @@ fn refresh(app: AppHandle, server: String, kind: String, id: String, cache: Info
         }
         .await;
         cache.pending.lock().unwrap().remove(&k);
-        let _ = app.emit(
-            "info-updated",
-            InfoEvent {
-                kind,
-                id,
-                server_id: server,
-                error: result.err(),
-            },
-        );
+        app.publish(Event::InfoUpdated(InfoEvent {
+            kind,
+            id,
+            server_id: server,
+            error: result.err(),
+        }));
     });
 }
-async fn get_info(app: AppHandle, kind: &str, id: String) -> Result<Info, Failure> {
+async fn get_info(app: &App, kind: &'static str, id: String) -> Result<Info, Failure> {
     let server = app
-        .state::<Accounts>()
+        .core
+        .accounts
         .id()
         .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
-    let cache = app.state::<InfoCache>().inner().clone();
-    let k = key(&server, kind, &id);
-    let stored = read_cache(&cache.dir, &k);
-    let needs = needs_refresh(stored.as_ref(), now());
-    let db = app.state::<Mirror>().open()?;
-    let info = facts(&db, &server, kind, &id, stored, needs)?;
-    if needs {
-        refresh(app, server, kind.into(), id, cache, k);
+    let cache = app.core.info_cache.clone();
+    let key = key(&server, kind, &id);
+    let reader = app.clone();
+    let (info, id, server, key) = blocking(move || {
+        let stored = read_cache(&reader.core.info_cache.dir, &key);
+        let needs = needs_refresh(stored.as_ref(), now());
+        let db = reader.core.mirror.open()?;
+        Ok((
+            facts(&db, &server, kind, &id, stored, needs)?,
+            id,
+            server,
+            key,
+        ))
+    })
+    .await?;
+    if info.loading {
+        refresh(app.clone(), server, kind.into(), id, cache, key);
     }
     Ok(info)
 }
-#[tauri::command]
-pub async fn artist_info(app: AppHandle, artist_id: String) -> Result<Info, Failure> {
-    get_info(app, "artist", artist_id).await
-}
-#[tauri::command]
-pub async fn album_info(app: AppHandle, album_id: String) -> Result<Info, Failure> {
-    get_info(app, "album", album_id).await
-}
-#[tauri::command]
-pub async fn artist_top_songs(
-    app: AppHandle,
-    artist_id: String,
-    count: u32,
-) -> Result<Vec<Track>, Failure> {
-    let server = app
-        .state::<Accounts>()
-        .id()
-        .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
-    let name: String = app
-        .state::<Mirror>()
-        .open()?
-        .query_row(
-            "SELECT title FROM items WHERE server=? AND kind='artist' AND id=?",
-            params![server, artist_id],
-            |r| r.get(0),
-        )
-        .optional()?
-        .ok_or_else(|| Failure::new("missing", "That artist is no longer in the library."))?;
-    let (active, client) = app.state::<Accounts>().client().await?;
-    if active != server {
-        return Err(Failure::new("server-changed", "The music server changed."));
-    }
-    let ids = client
-        .get_top_songs(&name, count)
-        .await?
-        .into_iter()
-        .map(|t| t.id)
-        .collect();
-    local_tracks(app, server, ids).await
-}
-#[tauri::command]
-pub async fn similar_songs(
-    app: AppHandle,
-    track_id: String,
-    count: u32,
-) -> Result<Vec<Track>, Failure> {
-    let (server, client) = app.state::<Accounts>().client().await?;
-    let ids = client
-        .get_similar_songs2(&track_id, count)
-        .await?
-        .into_iter()
-        .map(|t| t.id)
-        .collect();
-    local_tracks(app, server, ids).await
-}
-async fn local_tracks(
-    app: AppHandle,
-    server: String,
-    ids: Vec<String>,
-) -> Result<Vec<Track>, Failure> {
+
+async fn local_tracks(app: App, server: String, ids: Vec<String>) -> Result<Vec<Track>, Failure> {
     blocking(move || {
-        let db = app.state::<Mirror>().open()?;
+        let db = app.core.mirror.open()?;
         Ok(tracks_for_queue(&db, &server, ids)?
             .into_iter()
             .flatten()
@@ -347,8 +309,8 @@ async fn local_tracks(
     })
     .await
 }
-#[tauri::command]
-pub fn open_external(url: String) -> Result<(), Failure> {
+
+fn open_external(url: String) -> Result<(), Failure> {
     if !pp_subsonic::allowed_external_url(&url) {
         return Err(Failure::new(
             "external-url",
@@ -361,42 +323,102 @@ pub fn open_external(url: String) -> Result<(), Failure> {
         .map_err(|_| Failure::new("external-url", "Could not open the link."))?;
     Ok(())
 }
-pub fn protocol(
-    ctx: UriSchemeContext<'_, Wry>,
-    req: http::Request<Vec<u8>>,
-    responder: UriSchemeResponder,
-) {
-    let path = req.uri().path();
-    if !path.starts_with("/info/") {
-        crate::covers::protocol(ctx, req, responder);
-        return;
+
+impl crate::InfoApi<'_> {
+    pub async fn image_bytes(&self, image: &InfoImage) -> Result<Vec<u8>, Failure> {
+        if self.0.core.accounts.id().as_deref() != Some(image.server.as_str()) {
+            return Err(Failure::new("server-changed", "The music server changed."));
+        }
+        self.cached_image_bytes(image.cache_key()).await
     }
-    let k = path.trim_start_matches("/info/");
-    let valid = req.method() == http::Method::GET
-        && k.len() == 64
-        && k.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f'));
-    let bytes = valid
-        .then(|| {
-            fs::read(
-                ctx.app_handle()
-                    .state::<InfoCache>()
-                    .dir
-                    .join(format!("{k}.png")),
-            )
-            .ok()
+
+    pub async fn image_rgba(
+        &self,
+        image: &InfoImage,
+        size: u32,
+    ) -> Result<covers::RgbaImage, Failure> {
+        let permit = self.0.core.covers.decode_slot(size).await?;
+        let bytes = self.image_bytes(image).await?;
+        blocking(move || {
+            let _permit = permit;
+            covers::rgba(bytes, size)
         })
-        .flatten();
-    let response = if let Some(bytes) = bytes {
-        http::Response::builder()
-            .header("Content-Type", "image/png")
-            .header("X-Content-Type-Options", "nosniff")
-            .body(bytes)
-    } else {
-        http::Response::builder().status(404).body(Vec::new())
+        .await
     }
-    .expect("static response");
-    responder.respond(response);
+
+    /// Resolve an opaque cache key from a local image protocol request.
+    #[doc(hidden)]
+    pub async fn cached_image_bytes(&self, key: &str) -> Result<Vec<u8>, Failure> {
+        let missing = || Failure::new("info-image", "That artist image is unavailable.");
+        if key.len() != 64 || !key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(missing());
+        }
+        let path = self.0.core.info_cache.dir.join(format!("{key}.png"));
+        blocking(move || fs::read(path).map_err(|_| missing())).await
+    }
+
+    pub fn open_external(&self, url: String) -> Result<(), Failure> {
+        open_external(url)
+    }
+
+    pub async fn artist(&self, artist_id: String) -> Result<Info, Failure> {
+        let app = self.0;
+        get_info(app, "artist", artist_id).await
+    }
+
+    pub async fn album(&self, album_id: String) -> Result<Info, Failure> {
+        let app = self.0;
+        get_info(app, "album", album_id).await
+    }
+
+    pub async fn artist_top_songs(
+        &self,
+        artist_id: String,
+        count: u32,
+    ) -> Result<Vec<Track>, Failure> {
+        let app = self.0;
+        let server = app
+            .core
+            .accounts
+            .id()
+            .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
+        let name: String = app
+            .core
+            .mirror
+            .open()?
+            .query_row(
+                "SELECT title FROM items WHERE server=? AND kind='artist' AND id=?",
+                params![server, artist_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| Failure::new("missing", "That artist is no longer in the library."))?;
+        let (active, client) = app.core.accounts.client().await?;
+        if active != server {
+            return Err(Failure::new("server-changed", "The music server changed."));
+        }
+        let ids = client
+            .get_top_songs(&name, count)
+            .await?
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        local_tracks(app.clone(), server, ids).await
+    }
+
+    pub async fn similar_songs(&self, track_id: String, count: u32) -> Result<Vec<Track>, Failure> {
+        let app = self.0;
+        let (server, client) = app.core.accounts.client().await?;
+        let ids = client
+            .get_similar_songs2(&track_id, count)
+            .await?
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        local_tracks(app.clone(), server, ids).await
+    }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

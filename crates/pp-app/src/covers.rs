@@ -1,0 +1,300 @@
+//! Account-scoped cover cache with bounded raster decoding.
+use crate::App;
+use crate::server::{Failure, blocking};
+use image::{ImageFormat, ImageReader, Limits, imageops::FilterType};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{Cursor, Write},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+pub const SIZE: u32 = 320;
+const MAX_BYTES: usize = 12 * 1024 * 1024;
+
+pub(crate) struct Cache {
+    dir: PathBuf,
+    fetches: Semaphore,
+    decodes: Arc<Semaphore>,
+}
+
+pub struct Cover {
+    pub bytes: Vec<u8>,
+    pub path: PathBuf,
+    pub mime: &'static str,
+}
+
+impl Cache {
+    pub fn new(dir: &Path) -> Self {
+        Self {
+            dir: dir.join("covers"),
+            fetches: Semaphore::new(2),
+            decodes: Arc::new(Semaphore::new(2)),
+        }
+    }
+}
+
+impl Cache {
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub async fn decode_slot(&self, size: u32) -> Result<OwnedSemaphorePermit, Failure> {
+        valid_size(size)?;
+        self.decodes
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| Failure::new("cover", "The image decoder stopped."))
+    }
+}
+
+/// A cached cover is a regular file, directly in the cover folder, named by 64 lowercase hex digits.
+/// Anything else in there was not put there by this cache and is never counted or deleted.
+fn ours(entry: &fs::DirEntry) -> Option<u64> {
+    let name = entry.file_name();
+    let name = name.to_str()?;
+    if name.len() != 64 || !name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+    // `DirEntry::metadata` does not follow symlinks, so a link is not mistaken for a file.
+    let meta = entry.metadata().ok()?;
+    meta.is_file().then_some(meta.len())
+}
+
+pub(crate) fn usage(dir: &Path) -> (u64, u64) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| ours(&entry))
+        .fold((0, 0), |(files, bytes), size| (files + 1, bytes + size))
+}
+
+/// Deletes cached covers one named file at a time. Never recursive, never a folder.
+pub(crate) fn clear(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if ours(&entry).is_some() {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn mime(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', 13, 10, 26, 10, ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("image/webp"),
+        _ => None,
+    }
+}
+
+fn disk_cover(path: &Path) -> Option<Cover> {
+    let bytes = fs::read(path).ok()?;
+    let mime = mime(&bytes)?;
+    Some(Cover {
+        bytes,
+        path: path.to_owned(),
+        mime,
+    })
+}
+
+pub(crate) async fn get(app: &App, cover_id: &str, size: u32) -> Result<Cover, Failure> {
+    let accounts = &app.core.accounts;
+    let account = accounts
+        .id()
+        .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
+    let cache = &app.core.covers;
+    let mut digest = Sha256::new();
+    // Version the key so older, potentially full-sized cached files are not reused.
+    digest.update(b"thumbnail-v1");
+    digest.update(account.as_bytes());
+    digest.update(size.to_be_bytes());
+    digest.update(cover_id.as_bytes());
+    let path = cache.dir.join(format!("{:x}", digest.finalize()));
+    let _permit = cache
+        .fetches
+        .acquire()
+        .await
+        .map_err(|_| Failure::new("cover", "The cover cache stopped."))?;
+    let disk = path.clone();
+    if let Some(cover) = blocking(move || Ok(disk_cover(&disk))).await? {
+        return Ok(cover);
+    }
+
+    let (current, client) = accounts.client().await?;
+    if current != account {
+        return Err(Failure::new("cover", "The music server changed."));
+    }
+    let bytes = client.get_cover_art(cover_id, size).await?;
+    blocking(move || {
+        let (bytes, mime) = thumbnail(bytes, size)?;
+        let write = || -> std::io::Result<()> {
+            let dir = path.parent().expect("cover cache directory");
+            fs::create_dir_all(dir)?;
+            let mut file = tempfile::NamedTempFile::new_in(dir)?;
+            file.write_all(&bytes)?;
+            file.persist(&path)?;
+            Ok(())
+        };
+        write().map_err(|_| Failure::new("cover", "Could not cache the cover image."))?;
+        Ok(Cover { bytes, path, mime })
+    })
+    .await
+}
+
+fn mime_for_format(format: ImageFormat) -> Option<&'static str> {
+    match format {
+        ImageFormat::Png => Some("image/png"),
+        ImageFormat::Jpeg => Some("image/jpeg"),
+        ImageFormat::WebP => Some("image/webp"),
+        _ => None,
+    }
+}
+
+fn invalid() -> Failure {
+    Failure::new("cover", "The server returned an unsupported cover image.")
+}
+
+fn decode(bytes: &[u8]) -> Result<image::DynamicImage, Failure> {
+    if bytes.len() > MAX_BYTES || mime(bytes).is_none() {
+        return Err(invalid());
+    }
+    let format = image::guess_format(bytes).map_err(|_| invalid())?;
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode().map_err(|_| invalid())
+}
+
+// Bound cover dimensions even when the server ignores the requested size.
+fn thumbnail(bytes: Vec<u8>, size: u32) -> Result<(Vec<u8>, &'static str), Failure> {
+    let image = decode(&bytes)?;
+    if image.width() <= size && image.height() <= size {
+        let mime = mime(&bytes).ok_or_else(invalid)?;
+        return Ok((bytes, mime));
+    }
+    let output_format = if image.color().has_alpha() {
+        ImageFormat::Png
+    } else {
+        ImageFormat::Jpeg
+    };
+    let image = image.resize(size, size, FilterType::Triangle);
+    let mut output = Cursor::new(Vec::new());
+    image
+        .write_to(&mut output, output_format)
+        .map_err(|_| invalid())?;
+    Ok((
+        output.into_inner(),
+        mime_for_format(output_format).ok_or_else(invalid)?,
+    ))
+}
+
+/// Unpremultiplied sRGB RGBA8 pixels in row-major order.
+pub struct RgbaImage {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
+
+fn valid_size(size: u32) -> Result<(), Failure> {
+    if (1..=2048).contains(&size) {
+        Ok(())
+    } else {
+        Err(Failure::new(
+            "cover-size",
+            "Choose an image size between 1 and 2048 pixels.",
+        ))
+    }
+}
+
+pub(crate) fn rgba(bytes: Vec<u8>, size: u32) -> Result<RgbaImage, Failure> {
+    valid_size(size)?;
+    let image = decode(&bytes)?;
+    let image = if image.width() > size || image.height() > size {
+        image.resize(size, size, FilterType::Triangle)
+    } else {
+        image
+    }
+    .into_rgba8();
+    Ok(RgbaImage {
+        width: image.width(),
+        height: image.height(),
+        pixels: image.into_raw(),
+    })
+}
+
+impl crate::CoversApi<'_> {
+    /// Return encoded raster bytes and MIME type from the account-scoped cache.
+    /// Size caps the longest edge while preserving the aspect ratio.
+    pub async fn bytes(&self, id: &str, size: u32) -> Result<Cover, Failure> {
+        valid_size(size)?;
+        get(self.0, id, size).await
+    }
+
+    /// Return a decoded cover for native image widgets. Small sources retain their dimensions.
+    pub async fn rgba(&self, id: &str, size: u32) -> Result<RgbaImage, Failure> {
+        let permit = self.0.core.covers.decode_slot(size).await?;
+        let cover = get(self.0, id, size).await?;
+        blocking(move || {
+            let _permit = permit;
+            rgba(cover.bytes, size)
+        })
+        .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_images_are_resized_and_small_images_are_preserved() {
+        let image = image::DynamicImage::new_rgba8(800, 400);
+        let mut source = Cursor::new(Vec::new());
+        image.write_to(&mut source, ImageFormat::Png).unwrap();
+        let source = source.into_inner();
+        let (resized, kind) = thumbnail(source.clone(), 160).unwrap();
+        assert_eq!(kind, "image/png");
+        let decoded = image::load_from_memory(&resized).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (160, 80));
+        assert_eq!(thumbnail(source.clone(), 1024).unwrap().0, source);
+        assert!(thumbnail(vec![0; MAX_BYTES + 1], 160).is_err());
+    }
+
+    #[test]
+    fn native_rgba_preserves_aspect_and_alpha() {
+        let image = image::RgbaImage::from_pixel(80, 40, image::Rgba([16, 32, 64, 127]));
+        let mut source = Cursor::new(Vec::new());
+        image.write_to(&mut source, ImageFormat::Png).unwrap();
+        let resized = rgba(source.into_inner(), 20).unwrap();
+        assert_eq!((resized.width, resized.height), (20, 10));
+        assert_eq!(resized.pixels.len(), 20 * 10 * 4);
+        assert_eq!(&resized.pixels[..4], &[16, 32, 64, 127]);
+        assert!(rgba(Vec::new(), 0).is_err());
+        assert!(decode(b"<svg/>").is_err());
+    }
+}

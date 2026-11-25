@@ -6,7 +6,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use tauri::State;
 
 pub struct Settings {
     dir: PathBuf,
@@ -58,20 +57,22 @@ impl Settings {
     }
 }
 
-#[tauri::command]
-pub fn settings_get(state: State<'_, Settings>, key: String) -> Option<Value> {
-    state.get(&key)
-}
-
-#[tauri::command(async)]
-pub fn settings_set(state: State<'_, Settings>, key: String, value: Value) -> Result<(), Failure> {
-    if key.is_empty()
-        || key.len() > 128
-        || !key
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-:/".contains(&b))
-    {
-        return Err(Failure::new("settings", "This setting key is invalid."));
+impl crate::SettingsApi<'_> {
+    pub fn get(&self, key: String) -> Option<Value> {
+        let state = &self.0.core.settings;
+        state.get(&key)
     }
-    state.set(key, value)
+
+    pub async fn set(&self, key: String, value: Value) -> Result<(), Failure> {
+        if key.is_empty()
+            || key.len() > 128
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-:/".contains(&b))
+        {
+            return Err(Failure::new("settings", "This setting key is invalid."));
+        }
+        let state = self.0.core.settings.clone();
+        crate::server::blocking(move || state.set(key, value)).await
+    }
 }
