@@ -1,0 +1,44 @@
+N.2 native gallery | Fedora Linux | 2026-11-25
+
+just quick pp-ui
+    cargo clippy -p pp-ui --all-targets -- -D warnings passed
+    test theme::master_tokens_are_present_in_the_native_theme ... ok
+    test theme::tests::switches_between_specs_and_preserves_alpha ... ok
+    2 passed, 0 failed
+
+just quick pp-ui-gallery
+    cargo clippy -p pp-ui-gallery --all-targets -- -D warnings passed
+    cargo test -p pp-ui-gallery passed; the binary's interaction checks run inside Mutter.
+
+just check
+    cargo fmt --check passed
+    cargo clippy --workspace --all-targets -- -D warnings passed
+    cargo test --workspace: 90 passed, 0 failed, 12 ignored
+    cargo deny check: advisories ok, bans ok, licenses FAILED, sources ok
+    recipe exit 4. The branch's deny.toml lacks the four N.4 licence additions.
+
+git show spike/slint:spikes/slint/deny-proposed.toml > target/spike-deny.toml
+cargo deny --config target/spike-deny.toml check licenses
+    licenses ok
+
+cd app && pnpm check && pnpm build
+    svelte-check found 0 errors and 0 warnings
+    Wrote site to "build"
+
+crates/pp-ui-gallery/tools/native.sh
+    Debug gallery, Wayland/winit/FemtoVG, private headless Mutter.
+    See native.log for interaction assertions, exact frame sizes, load and mount checks.
+    No release build or performance measurements.
+
+crates/pp-ui-gallery/tools/master.sh
+    Installed Chrome (Chromium engine), headless, browser-harness CDP, private profile.
+    Six complete captures of design/master.html?only=components.
+
+crates/pp-ui-gallery/tools/master.sh --compare
+    PASS all 24 native / master combinations
+
+python3 crates/pp-ui-gallery/tools/verify.py
+PASS 24 distinct gallery frames, 6 Chromium references and 900 × 600 minimum size
+PASS surface, panel and primary pixels for both seeds in light, dark and black
+
+Visual review by Trevor: pending.

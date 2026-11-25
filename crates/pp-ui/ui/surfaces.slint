@@ -1,0 +1,260 @@
+import { Theme } from "theme.slint";
+import { ActionSurface, Label, Caption, Glyph, PreviewState, FocusRing } from "base.slint";
+import { Button, ButtonKind } from "buttons.slint";
+import { Icons } from "icons.slint";
+import { Keycap } from "inputs.slint";
+
+export component Popover inherits Rectangle {
+    border-radius: Theme.radius-m; background: Theme.roles.surface-container-high;
+    border-width: 1px; border-color: Theme.roles.outline-variant;
+    drop-shadow-color: Theme.shadow-float.ink;
+    drop-shadow-blur: Theme.shadow-float.blur;
+    drop-shadow-offset-y: Theme.shadow-float.y;
+    @children
+}
+export component Tooltip inherits Rectangle {
+    in property <string> message;
+    in property <string> shortcut;
+    height: 28px; preferred-width: line.preferred-width;
+    background: Theme.roles.inverse-surface; border-radius: Theme.radius-xs;
+    line := HorizontalLayout {
+        padding-left: Theme.space-2; padding-right: Theme.space-2; spacing: Theme.space-2;
+        Caption { text: root.message; color: Theme.roles.inverse-on-surface; font-size: Theme.text-xs; }
+        if root.shortcut != "": Keycap { y: (parent.height - self.height) / 2; keys: root.shortcut; }
+    }
+}
+export component Toast inherits Popover {
+    in property <string> message;
+    in property <string> action;
+    callback action-invoked();
+    height: 44px; border-width: 0px; background: Theme.roles.inverse-surface;
+    HorizontalLayout {
+        padding-left: Theme.space-4; padding-right: Theme.space-2; spacing: Theme.space-4;
+        Label { text: root.message; color: Theme.roles.inverse-on-surface; horizontal-stretch: 1; }
+        if root.action != "": Button { kind: text; ink: Theme.roles.inverse-primary; label: root.action; activated => { root.action-invoked(); } }
+    }
+}
+export component DialogBody inherits Popover {
+    in property <string> title;
+    in property <string> message;
+    in property <string> confirm;
+    in property <bool> destructive;
+    callback confirmed();
+    callback dismissed();
+    border-radius: Theme.radius-l; accessible-role: groupbox; accessible-label: title;
+    forward-focus: cancel;
+    VerticalLayout {
+        padding: Theme.space-5; spacing: Theme.space-3;
+        Label { text: root.title; font-size: Theme.text-l; font-weight: 650; }
+        Caption { text: root.message; wrap: word-wrap; overflow: clip; }
+        HorizontalLayout {
+            spacing: Theme.space-2; alignment: end;
+            cancel := Button { kind: text; label: "Cancel"; activated => { root.dismissed(); } }
+            Button { kind: root.destructive ? ButtonKind.danger : ButtonKind.primary; label: root.confirm; activated => { root.confirmed(); } }
+        }
+    }
+}
+export struct MenuAction { title: string, icon: image, hint: string, disabled: bool, divider-before: bool }
+export global MenuNavigation {
+    pure callback next([MenuAction], int, int, string) -> int;
+}
+export component Menu inherits Popover {
+    in property <[MenuAction]> actions;
+    in property <string> label;
+    in property <PreviewState> preview;
+    in-out property <int> current: -1;
+    callback invoked(int);
+    callback dismissed();
+    forward-focus: keys;
+    accessible-role: list; accessible-label: label;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.dismissed(); return accept; }
+            if e.text == Key.Return || e.text == Key.Space {
+                if root.current >= 0 && !root.actions[root.current].disabled { root.invoked(root.current); }
+                return accept;
+            }
+            if e.text == Key.UpArrow || e.text == Key.DownArrow {
+                root.current = MenuNavigation.next(root.actions, root.current, e.text == Key.UpArrow ? -1 : 1, "");
+                return accept;
+            }
+            if e.text.character-count == 1 {
+                root.current = MenuNavigation.next(root.actions, root.current, 1, e.text);
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            padding: Theme.space-1; alignment: start;
+            for item[i] in root.actions: VerticalLayout {
+                if item.divider-before: Rectangle { height: 7px; Rectangle { height: 1px; background: Theme.roles.outline-variant; } }
+                row := Rectangle {
+                    height: Theme.row; border-radius: Theme.radius-xs;
+                    property <bool> highlighted: (hit.has-hover || root.current == i) && !item.disabled;
+                    background: hit.pressed ? Theme.state-press : highlighted ? Theme.roles.secondary-container : Theme.clear;
+                    accessible-role: button; accessible-label: item.title; accessible-enabled: !item.disabled;
+                    accessible-action-default => { if !item.disabled { root.invoked(i); } }
+                    HorizontalLayout {
+                        padding-left: Theme.space-2; padding-right: Theme.space-2; spacing: Theme.space-2;
+                        if item.icon.width > 0: Glyph { y: (parent.height - self.height) / 2; source: item.icon; ink: item.disabled ? Theme.ink-disabled : Theme.roles.on-surface; }
+                        Label { text: item.title; color: item.disabled ? Theme.ink-disabled : Theme.roles.on-surface; horizontal-stretch: 1; }
+                        Caption { text: item.hint; font-size: Theme.text-xs; }
+                    }
+                    hit := TouchArea {
+                        enabled: !item.disabled;
+                        moved => { root.current = i; }
+                        clicked => { root.invoked(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+export component ContextMenu inherits Rectangle {
+    in property <[MenuAction]> actions;
+    in property <string> label;
+    callback invoked(int);
+    private property <length> anchor-x;
+    private property <length> anchor-y;
+    public function open-at(x: length, y: length) {
+        anchor-x = x; anchor-y = y; popup.show();
+    }
+    popup := PopupWindow {
+        x: root.anchor-x; y: root.anchor-y; width: 238px;
+        height: contents.preferred-height;
+        close-policy: close-on-click-outside;
+        forward-focus: contents;
+        contents := Menu {
+            actions: root.actions; label: root.label;
+            init => { self.current = MenuNavigation.next(root.actions, -1, 1, ""); self.focus(); }
+            dismissed => { popup.close(); }
+            invoked(i) => { popup.close(); root.invoked(i); }
+        }
+    }
+}
+export component Banner inherits Rectangle {
+    in property <bool> error;
+    in property <string> message;
+    in property <string> action;
+    in property <float> progress: -1;
+    callback action-invoked();
+    private property <color> ink: error ? Theme.roles.on-error-container : Theme.roles.on-tertiary-container;
+    background: error ? Theme.roles.error-container : Theme.roles.tertiary-container;
+    border-radius: Theme.radius-s; min-height: Theme.row-2;
+    HorizontalLayout {
+        spacing: Theme.space-3; padding: Theme.space-2;
+        Glyph { y: (parent.height - self.height) / 2; source: root.error ? Icons.cloud-off : Icons.refresh-cw; ink: root.ink; }
+        Label { text: root.message; wrap: word-wrap; overflow: clip; horizontal-stretch: 1; color: root.ink; }
+        if root.action != "": Button { kind: text; label: root.action; ink: root.ink; activated => { root.action-invoked(); } }
+        if root.progress >= 0: Rectangle {
+            y: (parent.height - self.height) / 2; width: 72px; height: 4px; border-radius: min(self.width,self.height) / 2; background: Theme.state-press;
+            Rectangle { x: 0px; width: parent.width * clamp(root.progress,0,1); border-radius: parent.border-radius; background: root.ink; }
+        }
+    }
+}
+export component EmptyState inherits VerticalLayout {
+    in property <string> title; in property <string> message;
+    in property <string> action; in property <image> icon;
+    callback action-invoked();
+    spacing: Theme.space-2; alignment: center;
+    HorizontalLayout { alignment: center; Glyph { source: root.icon; width: 28px; } }
+    Label { text: root.title; horizontal-alignment: center; font-weight: 650; }
+    Caption { text: root.message; horizontal-alignment: center; wrap: word-wrap; overflow: clip; }
+    HorizontalLayout {
+        alignment: center;
+        if root.action != "": Button { kind: tonal; label: root.action; activated => { root.action-invoked(); } }
+    }
+}
+export component Scrollbar inherits Rectangle {
+    in property <float> visible-fraction: 0.25;
+    in-out property <float> position;
+    in property <PreviewState> preview;
+    callback scrolled(float);
+    private property <bool> enabled: visible-fraction < 1 && preview != PreviewState.disabled;
+    public function move-to(f: float) { if enabled { position = clamp(f,0,1); scrolled(position); } }
+    width: 14px;
+    accessible-role: slider; accessible-label: "Scroll position"; accessible-value: position;
+    accessible-value-minimum: 0; accessible-value-maximum: 1; accessible-value-step: 0.1;
+    accessible-action-increment => { root.move-to(position + 0.1); }
+    accessible-action-decrement => { root.move-to(position - 0.1); }
+    forward-focus: keys;
+    thumb := Rectangle {
+        y: max(0px, parent.height - self.height) * clamp(root.position,0,1);
+        width: touch.has-hover || root.preview == PreviewState.hover ? 8px : 6px;
+        height: clamp(parent.height * root.visible-fraction, min(20px,parent.height), parent.height);
+        border-radius: min(self.width,self.height) / 2;
+        background: !root.enabled ? Theme.ink-disabled : touch.pressed || root.preview == PreviewState.pressed ? Theme.roles.primary : Theme.roles.outline;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.UpArrow { root.move-to(root.position - 0.1); }
+            else if e.text == Key.DownArrow { root.move-to(root.position + 0.1); }
+            else if e.text == Key.Home { root.move-to(0); }
+            else if e.text == Key.End { root.move-to(1); }
+            else { return reject; } return accept;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        property <length> grab;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                keys.focus();
+                self.grab = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height ? self.mouse-y - thumb.y : thumb.height / 2;
+                root.move-to((self.mouse-y - self.grab) / max(1px, root.height - thumb.height));
+            }
+        }
+        moved => { if self.pressed { root.move-to((self.mouse-y - self.grab) / max(1px,root.height - thumb.height)); } }
+    }
+    if keys.has-focus || preview == PreviewState.focus: FocusRing { gap: 0px; }
+}
+
+// Mount inside an anchor and supply the body as children.
+export component PopoverAnchor inherits Rectangle {
+    in property <length> popup-width: 288px;
+    in property <length> popup-height: 120px;
+    out property <bool> is-open: popup.is-open;
+    public function open() { popup.show(); }
+    public function close() { popup.close(); }
+    popup := PopupWindow {
+        x: 0px; y: root.height + Theme.space-1;
+        width: root.popup-width; height: root.popup-height;
+        close-policy: close-on-click-outside; forward-focus: keys;
+        keys := FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => { if e.text == Key.Escape { popup.close(); return accept; } return reject; }
+            Popover { @children }
+        }
+    }
+}
+
+// Place last in the window. The PopupWindow owns keyboard focus while shown.
+export component ConfirmDialog inherits Rectangle {
+    in property <string> title;
+    in property <string> message;
+    in property <string> confirm;
+    in property <bool> destructive;
+    out property <bool> is-open: popup.is-open;
+    callback confirmed();
+    callback dismissed();
+    public function open() { popup.show(); }
+    if popup.is-open: Rectangle { background: Theme.scrim; }
+    popup := PopupWindow {
+        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+        width: min(420px, root.width - 2 * Theme.space-5); height: max(150px, body.preferred-height);
+        close-policy: no-auto-close; forward-focus: body;
+        FocusScope {
+            capture-key-pressed(e) => {
+                if e.text == Key.Escape { popup.close(); root.dismissed(); return accept; }
+                return reject;
+            }
+            body := DialogBody {
+                title: root.title; message: root.message; confirm: root.confirm; destructive: root.destructive;
+                init => { self.focus(); }
+                dismissed => { popup.close(); root.dismissed(); }
+                confirmed => { popup.close(); root.confirmed(); }
+            }
+        }
+    }
+}

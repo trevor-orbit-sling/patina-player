@@ -1,49 +1,57 @@
+#![forbid(unsafe_code)]
+
+mod commands;
 mod covers;
 mod desktop;
-mod diagnostics;
-mod info;
-mod library;
-mod logging;
-mod lyrics;
-mod player;
-mod prefs;
-mod quality;
-mod server;
-mod settings;
-mod spectrum;
 mod spike_list;
-mod theme;
 
-use std::{
-    path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+use pp_app::{App, BuildInfo, Event, desktop::StartupCommand};
+use std::{path::PathBuf, time::Duration};
+use tauri::{Emitter, Manager};
+
+const BUILD: BuildInfo = BuildInfo {
+    version: env!("CARGO_PKG_VERSION"),
+    git_commit: option_env!("PATINA_GIT_COMMIT"),
+    components: &[
+        ("webkitGtkVersion", option_env!("PATINA_WEBKIT_VERSION")),
+        ("gtkVersion", option_env!("PATINA_GTK_VERSION")),
+    ],
 };
-use tauri::Manager;
 
-#[derive(Default)]
-struct MockMode(AtomicBool);
-
-impl MockMode {
-    fn enabled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
-    }
-}
-
-#[tauri::command]
-fn frontend_ready(app: tauri::AppHandle, mode: tauri::State<'_, MockMode>, mock: bool) {
-    mode.0.store(mock, Ordering::Relaxed);
-    if !mock && app.state::<server::Accounts>().id().is_some() {
-        player::warm(&app);
-        let _ = server::start_sync(&app);
-    }
+fn forward_events(app: tauri::AppHandle, core: &App) {
+    let mut events = core.subscribe();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let event = match events.recv().await {
+                Ok(event) => event,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
+                    tracing::warn!(missed, "Tauri event bridge fell behind");
+                    continue;
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            };
+            let _ = match event {
+                Event::LibrarySync(status) => app.emit("library:sync", status),
+                Event::PlayerState(state) => app.emit("player:state", state.as_ref()),
+                Event::PlayerPosition(position) => app.emit("player:position", position),
+                Event::PlayerQueue(revision) => app.emit("player:queue", revision),
+                Event::PlayerError(error) => app.emit("player:error", error),
+                Event::PlayerWaveform(update) => app.emit("player:waveform", update),
+                Event::ThemeChanged(theme) => app.emit("theme:changed", theme.as_ref()),
+                Event::InfoUpdated(update) => app.emit("info-updated", update),
+                Event::ButtonLayout(layout) => app.emit("desktop:button-layout", layout),
+                Event::ShowWindow => desktop::show_main(&app),
+                _ => Ok(()),
+            };
+        }
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    logging::init();
-    let intent = desktop::startup_command();
-    if pp_desktop::forward(intent.0).is_ok() {
+    pp_app::diagnostics::init_logging(BUILD);
+    let startup = StartupCommand::from_args(std::env::args().skip(1));
+    if startup.forward() {
         return;
     }
 
@@ -58,41 +66,27 @@ pub fn run() {
     security.dev_csp.clone_from(&security.csp);
 
     tauri::Builder::default()
-        .register_asynchronous_uri_scheme_protocol(covers::SCHEME, info::protocol)
+        .register_asynchronous_uri_scheme_protocol(covers::SCHEME, covers::protocol)
         .on_window_event(desktop::window_event)
         .setup(move |app| {
-            // A scratch profile keeps desktop proofs away from the operator's application files.
+            // Proof runners can supply a scratch profile before any app file is opened.
             let override_dir = std::env::var_os("PATINA_CONFIG_DIR").map(PathBuf::from);
             let dir = override_dir
                 .clone()
                 .map_or_else(|| app.path().app_config_dir(), Ok)?;
             let cache = override_dir
                 .map_or_else(|| app.path().app_cache_dir(), |dir| Ok(dir.join("cache")))?;
-            let accounts = server::Accounts::open(&dir)?;
-            let mirror =
-                library::Mirror::new(&dir).map_err(|err| std::io::Error::other(err.message))?;
-            app.manage(accounts);
-            app.manage(mirror);
-            app.manage(covers::Cache::new(&cache));
-            app.manage(info::InfoCache::new(&cache));
-            let prefs = prefs::Prefs::load(&dir);
-            app.manage(player::AudioCache::new(cache, prefs.get().audio_cache_mb));
-            app.manage(prefs);
-            app.manage(MockMode::default());
-            app.manage(quality::Probes::default());
-            app.manage(pp_audio::Spectrum::default());
-            app.manage(theme::ThemeState::load(
-                Some(&dir),
-                desktop::DesktopHints::default(),
-            ));
-            app.manage(desktop::Settings::load(&dir));
-            app.manage(settings::Settings::load(&dir));
-            if !desktop::start(app.handle(), intent.clone())? {
+            let runtime = tauri::async_runtime::handle();
+            let core = App::open(&dir, &cache, runtime.inner().clone(), BUILD)?;
+            forward_events(app.handle().clone(), &core);
+            app.manage(core.clone());
+            app.manage(commands::MockMode::default());
+            if !core.desktop().start(startup) {
                 app.handle().exit(0);
                 return Ok(());
             }
             if let Some(window) = app.get_webview_window("main") {
-                app.state::<desktop::Settings>().restore(&window);
+                desktop::restore(&window, core.desktop().window_state());
                 use webkit2gtk::{SettingsExt, WebViewExt};
                 let _ = window.with_webview(|webview| {
                     if let Some(settings) = webview.inner().settings() {
@@ -103,24 +97,6 @@ pub fn run() {
                     }
                 });
             }
-            prefs::apply_gain(app.handle());
-
-            desktop::watch_portal(app.handle().clone());
-            if let Some(current) = pp_desktop::omarchy_current_dir() {
-                let handle = app.handle().clone();
-                std::thread::spawn(move || {
-                    if let Ok(changes) = pp_desktop::watch_omarchy(current.clone()) {
-                        handle
-                            .state::<theme::ThemeState>()
-                            .update_omarchy(&handle, pp_desktop::read_omarchy_palette(&current));
-                        for palette in changes {
-                            handle
-                                .state::<theme::ThemeState>()
-                                .update_omarchy(&handle, palette);
-                        }
-                    }
-                });
-            }
 
             // Give the UI time to paint the first theme, with a fallback for webview failures.
             let handle = app.handle().clone();
@@ -128,7 +104,7 @@ pub fn run() {
                 std::thread::sleep(Duration::from_secs(3));
                 let app = handle.clone();
                 let _ = handle.run_on_main_thread(move || {
-                    if !app.state::<desktop::Settings>().close_requested()
+                    if !core.desktop().close_requested()
                         && let Some(window) = app.get_webview_window("main")
                         && !window.is_visible().unwrap_or(true)
                     {
@@ -139,92 +115,92 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            diagnostics::diagnostics_snapshot,
-            diagnostics::log_tail,
-            diagnostics::log_open_folder,
-            diagnostics::debug_bundle_export,
-            diagnostics::frontend_log,
-            frontend_ready,
-            desktop::window_button_layout,
-            desktop::desktop_panel_widths,
-            desktop::desktop_set_panel_widths,
-            desktop::desktop_preferences,
-            desktop::desktop_set_notifications,
-            theme::theme_get,
-            theme::theme_set,
-            theme::theme_system,
-            theme::theme_cover,
-            theme::theme_applied,
-            server::server_list,
-            server::server_remove,
-            server::server_set_active,
-            server::server_rename,
-            server::server_writes,
-            server::server_set_writes,
-            server::library_sync_status,
-            settings::settings_get,
-            settings::settings_set,
-            server::server_test,
-            server::server_save,
-            server::library_sync,
-            library::library_counts,
-            library::library_home,
-            library::library_albums,
-            library::library_artists,
-            library::library_album_artists,
-            library::library_genres,
-            library::library_tracks,
-            library::library_playlists,
-            library::library_search,
-            library::library_record_jump,
-            library::library_album,
-            library::library_artist,
-            library::library_playlist,
-            library::library_genre,
-            library::library_track_ids,
-            library::player_album_track_ids,
-            player::player_state,
-            player::player_queue,
-            player::player_play,
-            player::player_pause,
-            player::player_next,
-            player::player_previous,
-            player::player_seek,
-            player::player_set_volume,
-            player::player_set_muted,
-            player::player_set_shuffle,
-            player::player_set_repeat,
-            player::player_play_queue_item,
-            player::player_move_queue_item,
-            player::player_remove_queue_item,
-            player::player_play_now,
-            player::player_play_next,
-            player::player_add_to_queue,
-            player::player_clear_queue,
-            player::player_play_list,
-            player::player_shuffle_all,
-            player::player_waveform,
-            spectrum::spectrum_subscribe,
-            spectrum::spectrum_unsubscribe,
-            player::player_apply_quality,
-            quality::quality_formats,
-            quality::quality_source,
-            lyrics::player_lyrics,
-            lyrics::player_adjust_lyrics,
-            player::player_set_favourite,
-            player::player_output_devices,
-            player::player_set_output_device,
-            covers::cover_bytes,
-            info::artist_info,
-            info::album_info,
-            info::artist_top_songs,
-            info::similar_songs,
-            info::open_external,
-            player::player_restore,
-            prefs::prefs_get,
-            prefs::prefs_set,
-            prefs::cache_usage,
-            prefs::cache_clear,
+            commands::diagnostics_snapshot,
+            commands::log_tail,
+            commands::log_open_folder,
+            commands::debug_bundle_export,
+            commands::frontend_log,
+            commands::frontend_ready,
+            commands::window_button_layout,
+            commands::desktop_panel_widths,
+            commands::desktop_set_panel_widths,
+            commands::desktop_preferences,
+            commands::desktop_set_notifications,
+            commands::theme_get,
+            commands::theme_set,
+            commands::theme_system,
+            commands::theme_cover,
+            commands::theme_applied,
+            commands::server_list,
+            commands::server_remove,
+            commands::server_set_active,
+            commands::server_rename,
+            commands::server_writes,
+            commands::server_set_writes,
+            commands::library_sync_status,
+            commands::settings_get,
+            commands::settings_set,
+            commands::server_test,
+            commands::server_save,
+            commands::library_sync,
+            commands::library_counts,
+            commands::library_home,
+            commands::library_albums,
+            commands::library_artists,
+            commands::library_album_artists,
+            commands::library_genres,
+            commands::library_tracks,
+            commands::library_playlists,
+            commands::library_search,
+            commands::library_record_jump,
+            commands::library_album,
+            commands::library_artist,
+            commands::library_playlist,
+            commands::library_genre,
+            commands::library_track_ids,
+            commands::player_album_track_ids,
+            commands::player_state,
+            commands::player_queue,
+            commands::player_play,
+            commands::player_pause,
+            commands::player_next,
+            commands::player_previous,
+            commands::player_seek,
+            commands::player_set_volume,
+            commands::player_set_muted,
+            commands::player_set_shuffle,
+            commands::player_set_repeat,
+            commands::player_play_queue_item,
+            commands::player_move_queue_item,
+            commands::player_remove_queue_item,
+            commands::player_play_now,
+            commands::player_play_next,
+            commands::player_add_to_queue,
+            commands::player_clear_queue,
+            commands::player_play_list,
+            commands::player_shuffle_all,
+            commands::player_waveform,
+            commands::spectrum_subscribe,
+            commands::spectrum_unsubscribe,
+            commands::player_apply_quality,
+            commands::quality_formats,
+            commands::quality_source,
+            commands::player_lyrics,
+            commands::player_adjust_lyrics,
+            commands::player_set_favourite,
+            commands::player_output_devices,
+            commands::player_set_output_device,
+            commands::cover_bytes,
+            commands::artist_info,
+            commands::album_info,
+            commands::artist_top_songs,
+            commands::similar_songs,
+            commands::open_external,
+            commands::player_restore,
+            commands::prefs_get,
+            commands::prefs_set,
+            commands::cache_usage,
+            commands::cache_clear,
             spike_list::spike_list_page,
             spike_list::spike_list_save
         ])

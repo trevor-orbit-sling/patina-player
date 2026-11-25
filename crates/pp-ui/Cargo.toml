@@ -1,0 +1,25 @@
+[package]
+name = "pp-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+license = "GPL-3.0-only"
+
+[dependencies]
+pp-theme = { path = "../pp-theme" }
+color = "0.3"
+slint = { version = "=1.17.1", default-features = false, features = ["std", "backend-winit-wayland", "renderer-femtovg", "accessibility", "compat-1-2"] }
+
+[build-dependencies]
+slint-build = "=1.17.1"
+
+[features]
+gallery = []
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

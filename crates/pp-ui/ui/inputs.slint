@@ -1,0 +1,123 @@
+import { Theme } from "theme.slint";
+import { Glyph, Caption, FocusRing, PreviewState } from "base.slint";
+import { Icons } from "icons.slint";
+
+export component Keycap inherits Rectangle {
+    in property <string> keys;
+    in property <color> ink: Theme.roles.on-surface-variant;
+    background: Theme.roles.surface-container-highest; border-radius: Theme.radius-xs;
+    height: 20px; width: text.preferred-width + 10px;
+    text := Caption { text: root.keys; font-size: Theme.text-xs; color: root.ink; horizontal-alignment: center; }
+}
+export component Field inherits Rectangle {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <image> icon;
+    in property <bool> search;
+    in property <bool> invalid;
+    in property <bool> enabled: true;
+    in property <PreviewState> preview;
+    in-out property <string> value <=> input.text;
+    callback accepted(string);
+    callback edited(string);
+    public function focus-input() { input.focus(); }
+    forward-focus: input;
+    private property <bool> available: enabled && preview != PreviewState.disabled;
+    height: Theme.control; border-radius: Theme.radius-s;
+    background: preview == PreviewState.pressed ? Theme.roles.surface-container-highest : Theme.roles.surface-container-high;
+    border-width: input.has-focus || preview == PreviewState.focus ? 2px : 1px;
+    border-color: invalid || preview == PreviewState.invalid ? Theme.roles.error :
+        input.has-focus || preview == PreviewState.focus ? Theme.focus :
+        pointer.has-hover || preview == PreviewState.hover ? Theme.roles.outline : Theme.roles.outline-variant;
+    pointer := TouchArea { enabled: root.available; clicked => { input.focus(); } }
+    HorizontalLayout {
+        padding-left: Theme.space-3; padding-right: Theme.space-2; spacing: Theme.space-2;
+        if root.search || root.icon.width > 0: Glyph { y: (parent.height - self.height) / 2; source: root.search ? Icons.search : root.icon; }
+        Rectangle {
+            horizontal-stretch: 1;
+            if root.value == "": Caption { x: 0px; width: parent.width; horizontal-alignment: left; text: root.placeholder; font-size: Theme.text-m; color: root.available ? Theme.roles.on-surface-variant : Theme.ink-disabled; }
+            input := TextInput {
+                accessible-label: root.label; accessible-enabled: root.available;
+                enabled: root.available; single-line: true; vertical-alignment: center;
+                font-family: Theme.font-ui; font-size: Theme.text-m;
+                color: root.available ? Theme.roles.on-surface : Theme.ink-disabled;
+                selection-background-color: Theme.roles.secondary-container;
+                selection-foreground-color: Theme.roles.on-secondary-container;
+                accepted => { root.accepted(self.text); }
+                edited => { root.edited(self.text); }
+            }
+        }
+        if root.search: Keycap { y: (parent.height - self.height) / 2; keys: "Ctrl"; }
+        if root.search: Keycap { y: (parent.height - self.height) / 2; keys: "K"; }
+    }
+}
+
+export component Slider inherits Rectangle {
+    in property <string> label;
+    in property <string> value-description;
+    in property <bool> enabled: true;
+    in property <PreviewState> preview;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <float> page-step: step * 10;
+    in-out property <float> value;
+    in property <bool> waveform;
+    // Normalised peak magnitudes. Empty peaks show the master page's plain loading bar.
+    in property <[float]> peaks;
+    callback changed(float);
+    private property <bool> available: enabled && preview != PreviewState.disabled;
+    private property <bool> has-bars: waveform && peaks.length > 0 && preview != PreviewState.busy;
+    private property <float> fraction: maximum > 0 ? clamp(value / maximum, 0, 1) : 0;
+    private property <color> active: available ? Theme.roles.primary : Theme.ink-disabled;
+    private property <bool> hot: area.has-hover || area.pressed || preview == PreviewState.hover || preview == PreviewState.pressed;
+    height: Theme.control;
+    accessible-role: slider; accessible-label: label; accessible-enabled: available;
+    accessible-value: value-description == "" ? "\{value}" : value-description;
+    accessible-value-minimum: 0; accessible-value-maximum: maximum; accessible-value-step: step;
+    accessible-action-increment => { root.adjust(root.value + root.step); }
+    accessible-action-decrement => { root.adjust(root.value - root.step); }
+    accessible-action-set-value(v) => { if v.is-float() { root.adjust(v.to-float()); } }
+    function adjust(next: float) {
+        if available {
+            root.value = clamp(next, 0, max(0, maximum));
+            root.changed(root.value);
+        }
+    }
+    if !has-bars: Rectangle {
+        height: 4px; background: Theme.roles.surface-container-highest; border-radius: self.height / 2;
+        Rectangle { x: 0px; width: parent.width * root.fraction; background: root.active; border-radius: parent.border-radius; }
+    }
+    if !waveform: Rectangle {
+        width: root.hot && root.available ? 18px : 14px; height: self.width;
+        x: (parent.width - self.width) * root.fraction;
+        background: root.active; border-radius: self.height / 2;
+    }
+    if has-bars: Rectangle {
+        property <int> bars: max(1, floor(self.width / 4px));
+        for i in self.bars: Rectangle {
+            x: i * 4px; width: 2px; border-radius: 1px;
+            height: max(2px, (parent.height - 4px) * clamp(root.peaks[floor(i * root.peaks.length / parent.bars)], 0, 1));
+            background: i < root.fraction * parent.bars ? root.active : Theme.wave-rest;
+        }
+        if root.hot: Rectangle { x: (parent.width - 2px) * root.fraction; width: 2px; background: root.active; }
+    }
+    forward-focus: keys;
+    keys := FocusScope {
+        enabled: root.available;
+        key-pressed(e) => {
+            if e.text == Key.Home { root.adjust(0); }
+            else if e.text == Key.End { root.adjust(root.maximum); }
+            else if e.text == Key.LeftArrow || e.text == Key.DownArrow { root.adjust(root.value - root.step); }
+            else if e.text == Key.RightArrow || e.text == Key.UpArrow { root.adjust(root.value + root.step); }
+            else if e.text == Key.PageUp { root.adjust(root.value + root.page-step); }
+            else if e.text == Key.PageDown { root.adjust(root.value - root.page-step); }
+            else { return reject; } return accept;
+        }
+    }
+    area := TouchArea {
+        enabled: root.available;
+        pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { keys.focus(); root.adjust(self.mouse-x / max(1px,self.width) * root.maximum); } }
+        moved => { if self.pressed { root.adjust(self.mouse-x / max(1px,self.width) * root.maximum); } }
+    }
+    if keys.has-focus || preview == PreviewState.focus: FocusRing { gap: 0px; }
+}

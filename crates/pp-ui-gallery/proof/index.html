@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patina Player · Native component review</title>
+<style>
+@import url("../../../design/src/tokens.css");
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); font: 14px/1.45 var(--pp-font-ui); }
+header, main, footer { padding: 16px 24px; }
+header { background: var(--md-sys-color-surface-container); display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; }
+h1 { margin: 0 auto 0 0; font-size: 20px; }
+label { display: flex; gap: 8px; align-items: center; }
+select { font: inherit; padding: 6px; color: inherit; background: var(--md-sys-color-surface-container-high); border: 1px solid var(--md-sys-color-outline); border-radius: var(--pp-radius-s); }
+main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+figure { margin: 0; min-width: 0; }
+figcaption { font-weight: 650; margin-bottom: 8px; }
+.frame { height: min(72vh, 930px); overflow: auto; background: var(--md-sys-color-surface-container-lowest); border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--pp-radius-m); }
+img { width: 100%; height: auto; display: block; }
+a { color: var(--md-sys-color-primary); }
+footer { padding-top: 0; }
+footer a { margin-right: 16px; }
+@media (max-width: 760px) { main { grid-template-columns: 1fr; } .frame { height: auto; max-height: 70vh; } }
+</style>
+<header><h1>Native component review</h1>
+<label>Mode <select id="mode"><option>dark</option><option>light</option><option>black</option></select></label>
+<label>Seed <select id="seed"><option>verdigris</option><option>rose</option></select></label>
+<label>Components <select id="page"><option>controls</option><option>inputs</option><option>library</option><option>feedback</option></select></label></header>
+<main>
+<figure><figcaption>Slint gallery</figcaption><div class="frame"><a id="native-link"><img id="native" alt="Native gallery screenshot"></a></div></figure>
+<figure><figcaption>Approved HTML master</figcaption><div class="frame" id="reference-frame"><a id="master-link"><img id="master" alt="Chromium screenshot of the master page component section"></a></div></figure>
+</main>
+<footer><a href="interaction-context.png">Open context menu</a><a href="interaction-dialog.png">Open dialog</a><a href="interaction-font.png">Bundled font</a><a href="interaction-900.png">Minimum window</a></footer>
+<script>
+const field = id => document.getElementById(id);
+const controls = ['mode','seed','page'].map(field);
+function scrollReference() {
+  const image = field('master');
+  const offsets = {controls: 0, inputs: 235, library: 442, feedback: 925};
+  field('reference-frame').scrollTop = offsets[field('page').value] * image.clientWidth / 1360;
+}
+function display() {
+  const [mode,seed,page] = controls.map(el => el.value);
+  const native = 'native-' + seed + '-' + mode + '-' + page + '.png';
+  const master = 'master-' + seed + '-' + mode + '.png';
+  field('native').src = field('native-link').href = native;
+  field('master').src = field('master-link').href = master;
+  scrollReference();
+}
+field('master').addEventListener('load',scrollReference);
+controls.forEach(el => el.addEventListener('change',display));
+display();
+</script>
+</html>
