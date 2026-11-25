@@ -75,6 +75,7 @@ component Shelf inherits VerticalLayout {
 }
 
 export component HomePage inherits Rectangle {
+    init => { if Shell.ready { HomeModel.refresh(); } }
     VerticalLayout {
         padding: Theme.space-5; spacing: Theme.space-3;
         HorizontalLayout {
