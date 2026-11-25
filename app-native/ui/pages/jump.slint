@@ -1,0 +1,110 @@
+import { Theme, Icons, Label, Caption, Field, Keycap, Button, Glyph, Banner, Popover, LibraryRow, EmptyState } from "../../../crates/pp-ui/ui/patina.slint";
+import { WindowChrome } from "../state.slint";
+
+export struct JumpRow {
+    id: string, kind: string, title: string, detail: string, group: string, target: string, art: image
+}
+export global JumpModel {
+    in-out property <[JumpRow]> rows;
+    in-out property <int> active;
+    in-out property <bool> waiting;
+    in-out property <string> error;
+    callback search(string);
+    callback step(int, bool);
+    callback run(int, int);
+}
+
+export component Jump inherits Rectangle {
+    private property <bool> open: WindowChrome.jump-open;
+    private property <bool> popup-open: popup.is-open;
+    changed open => { if open { popup.show(); } else { popup.close(); } }
+    changed popup-open => { if !popup-open { WindowChrome.jump-open = false; } }
+    popup := PopupWindow {
+        width: min(640px, root.width - 36px); height: body.preferred-height;
+        x: (root.width - self.width) / 2; y: Theme.headerbar + 24px;
+        close-policy: close-on-click-outside;
+        forward-focus: keys;
+        keys := FocusScope {
+            accessible-role: search; accessible-label: "Jump";
+            forward-focus: query;
+            capture-key-pressed(e) => {
+                if e.text == Key.Escape { popup.close(); return accept; }
+                if e.text == Key.Return {
+                    if JumpModel.rows.length > 0 {
+                        popup.close();
+                        JumpModel.run(JumpModel.active, e.modifiers.shift ? 1 : e.modifiers.control ? 2 : e.modifiers.alt ? 3 : 0);
+                    }
+                    return accept;
+                }
+                if e.text == Key.Tab || e.text == Key.Backtab { JumpModel.step(e.modifiers.shift || e.text == Key.Backtab ? -1 : 1, true); return accept; }
+                if e.text == Key.UpArrow || e.text == Key.DownArrow { JumpModel.step(e.text == Key.UpArrow ? -1 : 1, e.modifiers.alt); return accept; }
+                if e.text == Key.PageUp || e.text == Key.PageDown { JumpModel.step(e.text == Key.PageUp ? -6 : 6, false); return accept; }
+                if e.modifiers.control && (e.text == Key.Home || e.text == Key.End) { JumpModel.step(e.text == Key.Home ? -100 : 100, false); return accept; }
+                return reject;
+            }
+            Popover {
+                border-radius: Theme.radius-l;
+                body := VerticalLayout {
+                    padding: Theme.space-3; spacing: Theme.space-2;
+                    HorizontalLayout {
+                        spacing: Theme.space-2;
+                        query := Field {
+                            horizontal-stretch: 1; label: "Jump search"; icon: Icons.search;
+                            placeholder: "Jump to an artist, album, track or action";
+                            init => { JumpModel.active = 0; JumpModel.search(""); self.focus-input(); }
+                            edited(v) => { JumpModel.search(v); }
+                        }
+                        Button { kind: icon; icon: Icons.x; label: "Close Jump"; activated => { popup.close(); } }
+                    }
+                    if JumpModel.error != "": Banner {
+                        error: true; message: JumpModel.error; action: "Try again"; action-invoked => { JumpModel.search(query.value); query.focus-input(); }
+                    }
+                    if JumpModel.rows.length == 0 && JumpModel.error == "": EmptyState {
+                        height: 96px; icon: Icons.search;
+                        title: JumpModel.waiting ? "Searching your library…" : "No matching results";
+                        message: JumpModel.waiting ? "" : "Try a title, artist or action.";
+                    }
+                    if JumpModel.rows.length > 0: view := Flickable {
+                        height: min(382px, max(0px, root.height - 180px), results.preferred-height);
+                        viewport-width: self.width; viewport-height: results.preferred-height;
+                        results := VerticalLayout {
+                            y: 0px; width: view.width; height: self.preferred-height; spacing: Theme.space-1;
+                            accessible-role: list; accessible-label: "Jump results";
+                            for row[i] in JumpModel.rows: result := VerticalLayout {
+                                if row.group != "": Caption {
+                                    height: 26px; text: row.group; x: Theme.space-2; font-weight: 650;
+                                }
+                                line := LibraryRow {
+                                    kind: two-line; height: Theme.row-2;
+                                    title: row.title; artist: row.detail; art: row.art;
+                                    art-fallback: row.kind == "Artist" ? Icons.mic-vocal : row.kind == "Album" ? Icons.disc-3 : row.kind == "Track" ? Icons.music : row.kind == "Playlist" ? Icons.list-music : row.kind == "Genre" ? Icons.tags : Icons.zap;
+                                    rounded-art: row.kind == "Artist"; tab-stop: false;
+                                    selected: JumpModel.active == i;
+                                    changed selected => {
+                                        if self.selected && !self.hot {
+                                            if result.y < -view.viewport-y { view.viewport-y = -result.y; }
+                                            if result.y + result.height > -view.viewport-y + view.height {
+                                                view.viewport-y = view.height - result.y - result.height;
+                                            }
+                                        }
+                                    }
+                                    pointer-moved(x,y,pressed) => { if !pressed { JumpModel.active = i; } }
+                                    activated => { popup.close(); JumpModel.run(i, 0); }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space-2;
+                        Keycap { keys: "Enter"; } Caption { text: "Open"; }
+                        Keycap { keys: "Shift Enter"; } Caption { text: "Play now"; }
+                        Keycap { keys: "Ctrl Enter"; } Caption { text: "Play next"; }
+                        Keycap { keys: "Alt Enter"; } Caption { text: "Queue"; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Keycap { keys: "Tab"; } Caption { text: "Next group"; }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -3,6 +3,7 @@ import { Shell, WindowChrome } from "state.slint";
 export { Shell, Playback, Entry } from "state.slint";
 import { WindowButton, Sidebar, QueuePanel, Transport } from "chrome.slint";
 
+import { Jump } from "pages/jump.slint";
 import { Onboarding } from "pages/onboarding.slint";
 
 
@@ -17,7 +18,6 @@ export component ShellWindow inherits PatinaWindow {
     forward-focus: commands;
     commands := FocusScope {
         width: root.width; height: root.height;
-        enabled: !root.jump-open;
         init => { self.focus(); }
         capture-key-pressed(e) => {
             if Shell.step < 0 && Shell.ready && e.modifiers.control && e.text.to-lowercase() == "k" { root.jump-open = true; return accept; }
@@ -82,22 +82,5 @@ export component ShellWindow inherits PatinaWindow {
             width: min(parent.width - 40px, 540px); message: Shell.notice; action: "Dismiss"; action-invoked => { Shell.notice = ""; }
         }
     }
-    if root.jump-open: FocusScope {
-        accessible-role: AccessibleRole.search; accessible-label: "Jump";
-        capture-key-pressed(e) => {
-            if e.text == Key.Escape { root.jump-open = false; commands.focus(); return accept; }
-            return reject;
-        }
-        TouchArea { clicked => { root.jump-open = false; commands.focus(); } }
-        Popover {
-            x: (parent.width - self.width)/2; y: Theme.headerbar + 24px;
-            width: 640px; height: 148px;
-            TouchArea {}
-            VerticalLayout { padding: Theme.space-4; spacing: Theme.space-3;
-                search := Field { init => { self.focus-input(); } label: "Jump search"; placeholder: "Search the library"; icon: Icons.search; }
-                Caption { text: "Library search is coming in the Jump screen."; }
-                HorizontalLayout { alignment: end; Button { kind: text; label: "Close"; activated => { root.jump-open = false; commands.focus(); } } }
-            }
-        }
-    }
+    Jump {}
 }
