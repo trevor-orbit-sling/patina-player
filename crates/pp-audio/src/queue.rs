@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -205,40 +205,123 @@ fn spread_artists(
     items: &HashMap<TrackId, QueueItem>,
     rng: &mut fastrand::Rng,
 ) {
-    // Unknown artists are independent, since matching missing metadata would
-    // put unrelated tracks into one artificially large group.
-    let mut by_artist: BTreeMap<_, VecDeque<_>> = BTreeMap::new();
+    // Missing artists are independent: unrelated unknown tracks are not one artist.
+    let mut by_artist: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for &id in tracks.iter() {
         let artist = items[&id].artist.as_deref().filter(|name| !name.is_empty());
-        by_artist.entry(artist.ok_or(id)).or_default().push_back(id);
+        by_artist.entry(artist.ok_or(id)).or_default().push(id);
     }
     let mut groups: Vec<_> = by_artist.into_iter().collect();
-    rng.shuffle(&mut groups);
-    let mut pending: BTreeMap<_, _> = (0..groups.len())
-        .map(|i| ((groups[i].1.len(), i), i))
-        .collect();
-    let mut previous = current.and_then(|id| items[&id].artist.as_deref());
-
-    for id in tracks {
-        // Taking from the largest eligible group keeps a dominant artist
-        // from being stranded at the end. Back-to-back is allowed when forced.
-        let (&key, &group) = pending
-            .iter()
-            .rev()
-            .find(|&(_, &group)| {
-                groups[group]
-                    .0
-                    .ok()
-                    .is_none_or(|artist| Some(artist) != previous)
+    let length = tracks.len() as f64;
+    let mut slots = Vec::with_capacity(groups.len());
+    let mut due = BTreeSet::new();
+    let mut counts = BTreeSet::new();
+    for (group, (_, members)) in groups.iter_mut().enumerate() {
+        rng.shuffle(members);
+        let interval = length / members.len() as f64;
+        let offset = rng.f64() * interval;
+        let mut positions: Vec<_> = (0..members.len())
+            .map(|index| {
+                let jitter = (rng.f64() - 0.5) * interval * 0.2;
+                ((offset + index as f64 * interval + jitter).max(0.0) * 1_000_000.0) as u64
             })
-            .or_else(|| pending.last_key_value())
-            .expect("one group per unplaced track");
-        pending.remove(&key);
-        let (artist, members) = &mut groups[group];
-        *id = members.pop_front().expect("nonempty artist group");
-        previous = artist.ok();
-        if !members.is_empty() {
-            pending.insert((members.len(), group), group);
+            .collect();
+        positions.reverse();
+        due.insert((*positions.last().expect("nonempty group"), group));
+        counts.insert((members.len(), group));
+        slots.push(positions);
+    }
+    let mut previous = current.and_then(|id| {
+        let artist = items[&id]
+            .artist
+            .as_deref()
+            .filter(|name| !name.is_empty())?;
+        groups
+            .iter()
+            .position(|(key, _)| key.as_ref().ok() == Some(&artist))
+    });
+    let mut remaining = tracks.len();
+    for target in tracks {
+        let &(largest, dominant) = counts.last().expect("unplaced track");
+        // If one artist needs every other remaining position, it must go now.
+        let forced = largest > remaining / 2 && Some(dominant) != previous;
+        let group = if forced {
+            dominant
+        } else {
+            due.iter()
+                .find(|(_, group)| Some(*group) != previous)
+                .or_else(|| due.first())
+                .expect("unplaced track")
+                .1
+        };
+        let position = slots[group].pop().expect("slot for track");
+        due.remove(&(position, group));
+        let members = &mut groups[group].1;
+        counts.remove(&(members.len(), group));
+        *target = members.pop().expect("track for slot");
+        if let Some(&next) = slots[group].last() {
+            due.insert((next, group));
+            counts.insert((members.len(), group));
         }
+        previous = Some(group);
+        remaining -= 1;
+    }
+}
+
+#[cfg(test)]
+mod shuffle_tests {
+    use super::*;
+    use crate::LocalFile;
+
+    #[test]
+    fn balanced_artist_slots_preserve_and_spread_skewed_queues() {
+        let mut items = HashMap::new();
+        for id in 0..100 {
+            let mut item = QueueItem::new(LocalFile::new("metadata-only"));
+            item.artist = Some(match id {
+                0..40 => "dominant".to_owned(),
+                40..55 => "second".to_owned(),
+                55..65 => "third".to_owned(),
+                65..73 => "fourth".to_owned(),
+                73..80 => "fifth".to_owned(),
+                _ => format!("singleton-{id}"),
+            });
+            items.insert(id, item);
+        }
+        let mut worst_dominant_gap = 0;
+        for seed in 0..10_000 {
+            let mut tracks: Vec<_> = (0..100).collect();
+            spread_artists(
+                &mut tracks,
+                None,
+                &items,
+                &mut fastrand::Rng::with_seed(seed),
+            );
+            let mut sorted = tracks.clone();
+            sorted.sort_unstable();
+            assert_eq!(sorted, (0..100).collect::<Vec<_>>());
+            assert!(
+                tracks
+                    .windows(2)
+                    .all(|pair| items[&pair[0]].artist != items[&pair[1]].artist),
+                "seed {seed}"
+            );
+            let positions: Vec<_> = tracks
+                .iter()
+                .enumerate()
+                .filter_map(|(i, id)| (*id < 40).then_some(i))
+                .collect();
+            worst_dominant_gap = worst_dominant_gap.max(
+                positions
+                    .windows(2)
+                    .map(|pair| pair[1] - pair[0])
+                    .max()
+                    .unwrap(),
+            );
+        }
+        eprintln!(
+            "10,000 shuffles: zero adjacent artist repeats; dominant artist worst gap {worst_dominant_gap} (ideal 2.5)"
+        );
+        assert!(worst_dominant_gap <= 10);
     }
 }
