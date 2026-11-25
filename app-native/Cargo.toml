@@ -1,0 +1,58 @@
+[package]
+name = "patina-player-native"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-only"
+description = "Native Slint desktop music player"
+repository.workspace = true
+build = "build.rs"
+
+[dependencies]
+slint = { version = "=1.17.1", default-features = false, features = ["std", "backend-winit-wayland", "backend-winit-x11", "renderer-femtovg", "accessibility", "compat-1-2", "unstable-winit-030"] }
+
+[build-dependencies]
+slint-build = "=1.17.1"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[package.metadata.deb]
+maintainer = "Patina Player contributors"
+copyright = "2026, Patina Player contributors"
+license-file = ["../LICENSE", "0"]
+section = "sound"
+priority = "optional"
+assets = [
+  ["../target/release/patina-player-native", "usr/bin/", "755"],
+  ["../packaging/patina-player.desktop", "usr/share/applications/io.github.trevororbitsling.PatinaPlayer.desktop", "644"],
+  ["../packaging/io.github.trevororbitsling.PatinaPlayer.metainfo.xml", "usr/share/metainfo/io.github.trevororbitsling.PatinaPlayer.metainfo.xml", "644"],
+  ["../app/src-tauri/icons/icon.png", "usr/share/icons/hicolor/128x128/apps/io.github.trevororbitsling.PatinaPlayer.png", "644"],
+  ["../LICENSE", "usr/share/licenses/patina-player-native/LICENSE", "644"],
+]
+depends = "libwayland-client0, libxkbcommon0, libegl1, libfontconfig1, libfreetype6, libx11-6, libxkbcommon-x11-0, libglib2.0-0"
+
+[package.metadata.generate-rpm]
+assets = [
+  { source = "../target/release/patina-player-native", dest = "/usr/bin/patina-player-native", mode = "755" },
+  { source = "../packaging/patina-player.desktop", dest = "/usr/share/applications/io.github.trevororbitsling.PatinaPlayer.desktop", mode = "644" },
+  { source = "../packaging/io.github.trevororbitsling.PatinaPlayer.metainfo.xml", dest = "/usr/share/metainfo/io.github.trevororbitsling.PatinaPlayer.metainfo.xml", mode = "644" },
+  { source = "../app/src-tauri/icons/icon.png", dest = "/usr/share/icons/hicolor/128x128/apps/io.github.trevororbitsling.PatinaPlayer.png", mode = "644" },
+  { source = "../LICENSE", dest = "/usr/share/licenses/patina-player-native/LICENSE", mode = "644", doc = true },
+]
+summary = "Native Slint desktop music player"
+license = "GPL-3.0-only"
+url = "https://github.com/trevor-orbit-sling/patina-player"
+
+[package.metadata.generate-rpm.requires]
+libwayland-client = "*"
+libxkbcommon = "*"
+libxkbcommon-x11 = "*"
+libEGL = "*"
+fontconfig = "*"
+freetype = "*"
+libX11 = "*"
+glib2 = "*"

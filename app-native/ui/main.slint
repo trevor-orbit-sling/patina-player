@@ -1,0 +1,23 @@
+import { Button } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    title: "Patina Player";
+    min-width: 900px;
+    min-height: 600px;
+    preferred-width: 1120px;
+    preferred-height: 760px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        Text {
+            text: "Patina Player";
+            font-size: 28px;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: "Native Slint packaging placeholder";
+            horizontal-alignment: center;
+        }
+        Button { text: "Ready"; enabled: false; }
+    }
+}

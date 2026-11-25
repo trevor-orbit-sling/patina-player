@@ -21,7 +21,11 @@ ui:
 	cd app && pnpm dev
 
 bundle:
-	flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" bash -c 'cd app && pnpm tauri build --bundles appimage,deb,rpm'
+	flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" ./scripts/package-native.sh
+
+# Build the distributable native executable against Ubuntu 22.04's glibc baseline.
+native-release-build:
+	flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" ./scripts/build-native-release.sh
 
 navidrome-up:
 	./dev/navidrome/navidrome.sh up
@@ -38,7 +42,10 @@ install-test:
 	./scripts/install-test.sh
 
 release VERSION:
-	./scripts/release.sh "{{VERSION}}"
+	flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" ./scripts/release.sh "{{VERSION}}"
+
+install-matrix STAGE:
+	./scripts/install-test.sh "{{STAGE}}"
 
 # Run the app in development mode (opens a window)
 run:
