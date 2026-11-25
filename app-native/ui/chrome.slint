@@ -1,4 +1,6 @@
 import { Theme, Icons, Button, Caption, Label, Glyph, LibraryRow, ActionSurface, Cover, Slider, PopoverAnchor, Field, Tooltip as Tip, Keycap, EmptyState, SectionHeader } from "../../crates/pp-ui/ui/patina.slint";
+import { LyricsModel } from "pages/lyrics.slint";
+import { QualityControl } from "pages/quality.slint";
 import { Connection } from "pages/onboarding.slint";
 import { Shell, Playback } from "state.slint";
 
@@ -93,7 +95,7 @@ export component Transport inherits Rectangle {
     }
     HorizontalLayout {
         padding-left: Theme.space-4; padding-right: Theme.space-4; spacing: Theme.space-2;
-        Cover { y: (parent.height - self.height)/2; width: 48px; height: self.width; art: Playback.cover; }
+        ActionSurface { y: (parent.height - self.height)/2; width: 48px; height: self.width; label: "Open Now Playing"; activated => { Shell.navigate("Now Playing", ""); } Cover { art: Playback.cover; } }
         VerticalLayout { alignment: center; width: Shell.window-width < 1100px ? 116px : 160px;
             Label { text: Playback.title == "" ? "Nothing playing" : Playback.title; font-weight: 600; }
             if Playback.artist != "": Caption { text: Playback.artist; }
@@ -114,7 +116,8 @@ export component Transport inherits Rectangle {
         }
         Caption { text: root.clock(Playback.duration); }
         Button { y: (parent.height - self.height)/2; kind: icon; icon: Playback.muted ? Icons.volume-x : Icons.volume-2; label: Playback.muted ? "Unmute" : "Mute"; activated => { Playback.command("Mute"); } }
-        if Shell.window-width >= 1100px: Slider { y: (parent.height - self.height)/2; width: 78px; maximum: 1; step: 0.05; label: "Volume"; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
-        Button { y: (parent.height - self.height)/2; kind: chip; label: "…"; accessible-label: "Stream quality unavailable"; enabled: false; }
+        if Shell.window-width >= 1100px: Slider { y: (parent.height - self.height)/2; width: 78px; wheel-enabled: true; maximum: 1; step: 0.05; label: "Volume"; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
+        Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.mic-vocal; label: "Lyrics"; activated => { Shell.navigate("Now Playing", ""); LyricsModel.open = true; } }
+        QualityControl { y: (parent.height - self.height)/2; above: true; }
     }
 }

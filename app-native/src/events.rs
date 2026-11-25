@@ -90,6 +90,7 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
         loop {
             match receiver.recv().await {
                 Ok(Event::ShowWindow) => view.update(|ui| {
+                    ui.global::<pp_ui::WindowChrome>().set_shown(true);
                     let _ = ui.show();
                     ui.window().set_minimized(false);
                     ui.window().with_winit_window(|w| w.focus_window());
@@ -136,7 +137,13 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                             .set_peaks(model(w.waveform.map(|w| w.peaks).unwrap_or_default()))
                     });
                 }
-                Ok(Event::PlayerError(error)) => view.error(error),
+                Ok(Event::InfoUpdated(event)) => {
+                    pages::info::updated(&app, &view, event).await;
+                }
+                Ok(Event::PlayerError(error)) => {
+                    pages::quality::error(&view, &error);
+                    view.error(error);
+                }
                 Err(RecvError::Lagged(_)) => {
                     if let Ok(p) = app.theme().get(None).await {
                         theme_rev = p.rev;

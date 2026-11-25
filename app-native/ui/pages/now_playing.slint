@@ -1,0 +1,134 @@
+import { Theme, Icons, Button, Caption, Label, Slider, EmptyState, WrappedTooltip, ActionSurface } from "../../../crates/pp-ui/ui/patina.slint";
+import { QueuePanel } from "../chrome.slint";
+import { InfoControl } from "info.slint";
+import { SpectrumModel, SpectrumView } from "spectrum.slint";
+import { LyricsModel, LyricsView } from "lyrics.slint";
+import { QualityControl } from "quality.slint";
+import { Shell, Playback } from "../state.slint";
+
+export global NowPlayingModel {
+    in-out property <image> cover;
+    in-out property <image> blur;
+    in-out property <string> album;
+    in-out property <string> album-id;
+    in-out property <string> artist-id;
+    in-out property <bool> favourite;
+    in-out property <bool> waveform: true;
+    callback load(string);
+    callback toggle-favourite(string, bool);
+}
+export component NowPlayingPage inherits Rectangle {
+    background: Theme.roles.surface;
+    property <bool> immersive: LyricsModel.open && LyricsModel.layout == 1;
+    if root.immersive && NowPlayingModel.blur.width > 0: Image { width: parent.width; height: parent.height; source: NowPlayingModel.blur; image-fit: cover; }
+    if root.immersive: Rectangle { background: Theme.roles.scrim.transparentize(0.52); }
+    if root.immersive: Rectangle { background: Theme.roles.surface.transparentize(0.25); }
+    property <string> current-id: Playback.queue-id;
+    changed current-id => { NowPlayingModel.load(self.current-id); }
+    init => { NowPlayingModel.load(Playback.queue-id); back.focus(); }
+    pure function clock(s: float) -> string {
+        return "\{floor(max(0,s)/60)}:" + (mod(floor(max(0,s)),60) < 10 ? "0" : "") + "\{mod(floor(max(0,s)),60)}";
+    }
+    VerticalLayout {
+        padding: Theme.space-4; spacing: Theme.space-3;
+        HorizontalLayout {
+            height: Theme.control;
+            back := Button { kind: icon; icon: Icons.chevron-left; label: "Back to library"; activated => { Shell.history(-1); } }
+            if Playback.queue-id == "": Caption { horizontal-stretch: 1; text: "Nothing is playing"; }
+            if Playback.queue-id != "": HorizontalLayout { horizontal-stretch: 1;
+                Caption { text: "Track \{Playback.queue-index + 1} of \{Playback.queue.length} in the queue"; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        if Playback.queue-id == "": EmptyState { title: "Nothing is playing"; message: "Go back to the library and play an album or a track."; icon: Icons.disc-album; }
+        if Playback.queue-id != "": body := Flickable {
+            vertical-stretch: 1; viewport-width: self.width;
+            property <bool> lyrics-open: LyricsModel.open;
+            changed lyrics-open => { if !self.lyrics-open { lyric-trigger.focus(); } }
+            property <bool> narrow: self.width < 1100px && !LyricsModel.open;
+            property <length> edge: LyricsModel.open ? min(280px, self.height * 0.45) : narrow ? min(400px, self.width - 32px) : min(self.height, self.width * 0.46);
+            property <length> side-width: narrow ? min(640px, self.width - 32px) : min(640px, max(0px, min(self.edge, self.width - self.edge - 48px)));
+            property <length> group-width: narrow ? max(self.edge, self.side-width) : self.edge + 48px + self.side-width;
+            property <length> side-height: narrow ? 400px : self.edge;
+            viewport-height: narrow ? max(self.height, self.edge + 24px + self.side-height) : self.height;
+            content := Rectangle { width: body.width; height: body.viewport-height;
+                property <length> top: LyricsModel.open || body.narrow ? 0px : (self.height - body.edge)/2;
+                if !root.immersive: ActionSurface {
+                    label: LyricsModel.open ? "Hide lyrics" : "Show lyrics";
+                    activated => { LyricsModel.open = !LyricsModel.open; }
+                    x: (parent.width - body.group-width)/2 + (body.narrow ? (body.group-width - self.width)/2 : 0px); y: parent.top + (body.edge - self.height)/2;
+                    property <float> ratio: NowPlayingModel.cover.height > 0 ? NowPlayingModel.cover.width / NowPlayingModel.cover.height : 1;
+                    width: body.edge * min(1, self.ratio); height: body.edge * min(1, 1 / max(0.001,self.ratio));
+                    border-radius: Theme.radius-l;
+                    drop-shadow-blur: Theme.shadow-cover.blur; drop-shadow-offset-y: Theme.shadow-cover.y; drop-shadow-color: Theme.shadow-cover.ink;
+                    Rectangle { width: parent.width; height: parent.height; border-radius: Theme.radius-l; clip: true;
+                        if NowPlayingModel.cover.width > 0: Image { width: parent.width; height: parent.height; source: NowPlayingModel.cover; image-fit: contain; }
+                        if NowPlayingModel.cover.width == 0: EmptyState { title: ""; icon: Icons.disc-album; }
+                    }
+                }
+                VerticalLayout {
+                    visible: !root.immersive;
+                    x: body.narrow ? (parent.width - self.width)/2 : (parent.width - body.group-width)/2 + body.edge + 48px;
+                    y: body.narrow ? body.edge + 24px : parent.top;
+                    width: body.side-width; height: body.side-height; spacing: LyricsModel.open ? 2px : Theme.space-2;
+                    Label { text: Playback.title; font-size: Theme.text-2xl; font-weight: 650; Tooltip { WrappedTooltip { message: Playback.title; } } }
+                    InfoControl { kind: "album"; name: NowPlayingModel.album; id: NowPlayingModel.album-id; }
+                    InfoControl { kind: "artist"; name: Playback.artist; id: NowPlayingModel.artist-id; }
+                    QualityControl {}
+                    Rectangle { vertical-stretch: 1; }
+                    Slider { label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration);
+                        value: Playback.position; maximum: Playback.duration; step: 5; page-step: 30; waveform: NowPlayingModel.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0;
+                        changed(v) => { Playback.seek(v,Playback.queue-id); }
+                    }
+                    HorizontalLayout { Caption { text: root.clock(Playback.position); } Rectangle { horizontal-stretch: 1; } Caption { text: root.clock(Playback.duration); } }
+                    HorizontalLayout { alignment: center; spacing: Theme.space-2;
+                        for action[i] in ["Shuffle","Previous","Play","Next","Repeat"]: Button {
+                            kind: i == 2 ? play : icon; large: true;
+                            icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Icons.repeat;
+                            label: i == 2 && Playback.playing ? "Pause" : action;
+                            selected: (i == 0 && Playback.shuffle) || (i == 4 && Playback.repeat-mode != "off");
+                            activated => { Playback.command(action); }
+                        }
+                    }
+                    HorizontalLayout { spacing: Theme.space-2;
+                        Button { kind: icon; icon: Icons.heart; label: NowPlayingModel.favourite ? "Remove from favourites" : "Add to favourites"; selected: NowPlayingModel.favourite; activated => { NowPlayingModel.toggle-favourite(Playback.queue-id, !NowPlayingModel.favourite); } }
+                        Button { kind: icon; icon: Icons.audio-lines; label: Theme.reduced-motion ? "Spectrum is off because reduced motion is enabled" : (SpectrumModel.on ? "Turn spectrum off" : "Turn spectrum on"); selected: SpectrumModel.on && !Theme.reduced-motion; enabled: !Theme.reduced-motion;
+                            Tooltip { WrappedTooltip { message: Theme.reduced-motion ? "Spectrum is off because reduced motion is enabled" : (SpectrumModel.on ? "Turn spectrum off" : "Turn spectrum on"); } }
+                            activated => { SpectrumModel.explicit-choice = true; SpectrumModel.on = !SpectrumModel.on; SpectrumModel.choose(SpectrumModel.on); }
+                        }
+                        lyric-trigger := Button { kind: icon; icon: Icons.mic-vocal; label: LyricsModel.open ? "Hide lyrics" : "Show lyrics"; selected: LyricsModel.open; activated => { LyricsModel.open = !LyricsModel.open; } }
+                        Button { kind: icon; icon: Playback.muted ? Icons.volume-x : Icons.volume-2; label: Playback.muted ? "Unmute" : "Mute"; activated => { Playback.command("Mute"); } }
+                        Slider { width: 120px; label: "Volume"; wheel-enabled: true; maximum: 1; step: 0.05; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    if SpectrumModel.on && !Theme.reduced-motion && !LyricsModel.open: SpectrumView { height: parent.height * 0.22; }
+                    if !LyricsModel.open && Playback.queue-index >= 0 && Playback.queue-index + 1 < Playback.queue.length: Button {
+                        kind: text; label: "Next up · " + Playback.queue[Playback.queue-index + 1].title + " · " + Playback.queue[Playback.queue-index + 1].detail;
+                        activated => { Playback.command("Next"); }
+                    }
+                }
+                if LyricsModel.open && !root.immersive && SpectrumModel.on && !Theme.reduced-motion: SpectrumView {
+                    x: (parent.width - body.group-width)/2; y: body.edge + 12px; width: body.group-width; height: 60px;
+                }
+                if LyricsModel.open: LyricsView {
+                    x: root.immersive ? 0px : (parent.width - body.group-width)/2;
+                    y: root.immersive ? 0px : body.edge + (SpectrumModel.on && !Theme.reduced-motion ? 84px : 20px);
+                    width: root.immersive ? parent.width : body.group-width;
+                    height: max(0px, parent.height - self.y - (root.immersive ? 92px : 0px)); immersive: root.immersive;
+                }
+                if root.immersive: HorizontalLayout {
+                    x: 0px; y: parent.height - 84px; width: parent.width; height: 84px; spacing: Theme.space-2;
+                    Rectangle { width: 64px; height: 64px; Image { width: parent.width; height: parent.height; source: NowPlayingModel.cover; image-fit: contain; } }
+                    VerticalLayout { width: 200px; Label { text: Playback.title; font-weight: 650; } Caption { text: Playback.artist; } }
+                    for action[i] in ["Previous", "Play", "Next"]: Button {
+                        kind: i == 1 ? play : icon; icon: i == 0 ? Icons.skip-back : i == 1 ? (Playback.playing ? Icons.pause : Icons.play) : Icons.skip-forward;
+                        label: i == 1 && Playback.playing ? "Pause" : action; activated => { Playback.command(action); }
+                    }
+                    Slider { horizontal-stretch: 1; label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration); value: Playback.position; maximum: Playback.duration; step: 5; waveform: NowPlayingModel.waveform; peaks: Playback.peaks; changed(v) => { Playback.seek(v, Playback.queue-id); } }
+                }
+            }
+        }
+    }
+    if Shell.queue-open: QueuePanel { x: parent.width - self.width; height: parent.height; }
+}

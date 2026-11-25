@@ -1,0 +1,106 @@
+import { Theme, Icons, ActionSurface, Button, Caption, Label, Segmented, EmptyState, FocusRing, Skeleton } from "../../../crates/pp-ui/ui/patina.slint";
+import { Playback } from "../state.slint";
+
+export struct LyricLine { text: string, start: int, end: int }
+export global LyricsModel {
+    in-out property <bool> open;
+    in-out property <int> layout;
+    in-out property <string> id;
+    in-out property <string> state: "empty";
+    in-out property <string> source;
+    in-out property <bool> synced;
+    in-out property <int> offset;
+    in-out property <int> adjustment;
+    in-out property <[LyricLine]> lines;
+    callback load(string);
+    callback adjust(string, int);
+    callback save-layout(int);
+}
+export component LyricsView inherits Rectangle {
+    in property <bool> immersive;
+    property <bool> follow: true;
+    property <bool> setting-scroll;
+    property <int> cursor;
+    property <int> follow-revision;
+    property <string> current-id: Playback.queue-id;
+    changed current-id => { self.cursor = 0; self.follow = true; LyricsModel.load(self.current-id); }
+    init => { LyricsModel.load(Playback.queue-id); initial.start(); }
+    function pause-follow() { self.follow = false; timer.start(); timer.restart(); }
+    function scrolled-by-code() { self.setting-scroll = true; programmatic.start(); programmatic.restart(); }
+    initial := Timer { interval: 150ms; running: false; triggered => { root.follow-revision += 1; self.stop(); } }
+    programmatic := Timer { interval: 60ms; running: false; triggered => { root.setting-scroll = false; self.stop(); } }
+    timer := Timer { interval: 5s; running: false; triggered => { root.follow = true; self.stop(); } }
+    VerticalLayout {
+        spacing: Theme.space-2;
+        HorizontalLayout { height: Theme.control; spacing: Theme.space-2;
+            Label { text: "Lyrics"; font-size: Theme.text-l; font-weight: 650; }
+            if LyricsModel.state == "ready" && !LyricsModel.synced: Caption { text: "Not synced"; }
+            Rectangle { horizontal-stretch: 1; }
+            Segmented { width: 180px; label: "Lyrics layout"; options: ["Split", "Immersive"]; current <=> LyricsModel.layout; changed(v) => { LyricsModel.save-layout(v); } }
+            Button { kind: icon; icon: Icons.x; label: "Hide lyrics"; activated => { LyricsModel.open = false; } }
+        }
+        if LyricsModel.state == "loading": VerticalLayout { alignment: start; spacing: Theme.space-3;
+            Caption { text: "Loading lyrics…"; }
+            Skeleton { width: parent.width * 0.8; height: 18px; }
+            Skeleton { width: parent.width * 0.6; height: 18px; }
+            Skeleton { width: parent.width * 0.7; height: 18px; }
+        }
+        if LyricsModel.state == "empty": EmptyState { title: "No lyrics for this song"; message: "Checked the server and embedded tags."; icon: Icons.mic-vocal; }
+        if LyricsModel.state == "error": VerticalLayout { alignment: center; Label { text: "Couldn't load lyrics"; } Button { label: "Retry"; activated => { LyricsModel.load(Playback.queue-id); } } }
+        if LyricsModel.state == "ready": keys := FocusScope {
+            vertical-stretch: 1;
+            accessible-role: list; accessible-label: "Lyrics lines";
+            key-pressed(e) => {
+                if !LyricsModel.synced || LyricsModel.lines.length == 0 { return reject; }
+                if e.text == Key.Home { root.cursor = 0; root.pause-follow(); return accept; }
+                if e.text == Key.End { root.cursor = LyricsModel.lines.length - 1; root.pause-follow(); return accept; }
+                if e.text == Key.UpArrow { root.cursor = max(0, root.cursor - 1); root.pause-follow(); return accept; }
+                if e.text == Key.DownArrow { root.cursor = min(LyricsModel.lines.length - 1, root.cursor + 1); root.pause-follow(); return accept; }
+                if e.text == Key.Return { root.follow = true; Playback.seek(min(Playback.duration, max(0, (LyricsModel.lines[root.cursor].start - LyricsModel.offset - LyricsModel.adjustment) / 1000)), Playback.queue-id); return accept; }
+                return reject;
+            }
+            words := Flickable {
+            vertical-stretch: 1; viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);
+            changed viewport-y => {
+                if !root.setting-scroll { root.pause-follow(); }
+            }
+            content := VerticalLayout { width: words.width; alignment: start; spacing: Theme.space-3;
+                for line[i] in LyricsModel.lines: row := ActionSurface {
+                    width: words.width; height: max(40px, text.preferred-height + 16px);
+                    enabled: LyricsModel.synced; tab-stop: false; label: line.text;
+                    property <bool> active: LyricsModel.synced && Playback.position * 1000 + LyricsModel.offset + LyricsModel.adjustment >= line.start && Playback.position * 1000 + LyricsModel.offset + LyricsModel.adjustment < line.end;
+                    property <int> follow-request: root.follow && self.active ? root.follow-revision : -1;
+                    property <bool> cursor-selected: keys.has-focus && root.cursor == i;
+                    changed follow-request => {
+                        if self.follow-request >= 0 {
+                            root.cursor = i;
+                            root.scrolled-by-code();
+                            words.viewport-y = min(0px, max(words.height - words.viewport-height, -self.y + words.height * 0.4));
+                        }
+                    }
+                    changed cursor-selected => {
+                        if self.cursor-selected && !root.follow {
+                            root.scrolled-by-code();
+                            words.viewport-y = min(0px, max(words.height - words.viewport-height, -self.y + words.height * 0.4));
+                        }
+                    }
+                    activated => { root.cursor = i; root.follow = true; keys.focus(); if LyricsModel.synced { Playback.seek(min(Playback.duration, max(0, (line.start - LyricsModel.offset - LyricsModel.adjustment) / 1000)), Playback.queue-id); } }
+                    text := Label { x: 0px; width: parent.width; height: self.preferred-height; text: line.text == "" ? "♪" : line.text; wrap: word-wrap; overflow: clip;
+                        font-size: root.immersive ? (row.active ? 32px : 24px) : (row.active ? 28px : Theme.text-l);
+                        font-weight: row.active ? 650 : 400;
+                        color: row.active || row.cursor-selected || !LyricsModel.synced ? Theme.roles.on-surface : Theme.roles.on-surface-variant;
+                    }
+                }
+            }
+            }
+            if keys.has-focus: FocusRing { gap: 0px; }
+        }
+        if LyricsModel.state == "ready" && LyricsModel.synced: HorizontalLayout { height: Theme.control; spacing: Theme.space-2;
+            Button { kind: icon; icon: Icons.minus; label: "Delay lyrics by half a second"; activated => { LyricsModel.adjust(Playback.queue-id, -500); } }
+            Caption { text: "\{LyricsModel.adjustment / 1000} s"; }
+            Button { kind: icon; icon: Icons.plus; label: "Advance lyrics by half a second"; activated => { LyricsModel.adjust(Playback.queue-id, 500); } }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.follow: Button { label: "Back to current line"; activated => { root.follow = true; } }
+        }
+    }
+}

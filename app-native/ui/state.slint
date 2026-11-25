@@ -1,6 +1,7 @@
 export struct Entry { id: string, title: string, detail: string }
 export global Shell {
     in-out property <length> window-width: 1280px;
+    in-out property <length> window-height: 800px;
     in-out property <bool> ready;
     in-out property <int> step: -1;
     in-out property <string> page: "Home";
@@ -24,6 +25,7 @@ export global Shell {
 }
 export global Playback {
     in-out property <string> queue-id;
+    in-out property <int> queue-index: -1;
     in-out property <string> title;
     in-out property <string> artist;
     in-out property <image> cover;
@@ -44,6 +46,7 @@ export global Playback {
 }
 
 export global WindowChrome {
+    in-out property <bool> shown: true;
     in-out property <[string]> left-buttons;
     in-out property <[string]> right-buttons;
     in-out property <bool> jump-open;

@@ -67,6 +67,7 @@ pub async fn queue(app: &App, view: &View) -> Result<(), Failure> {
     Ok(())
 }
 pub fn state(app: &App, view: &View, state: &PlayerState, current: &mut Option<String>) {
+    crate::pages::quality::state(view, state);
     let id = state.current.as_ref().map(|q| q.queue_id.clone());
     let changed = *current != id;
     current.clone_from(&id);
@@ -78,6 +79,7 @@ pub fn state(app: &App, view: &View, state: &PlayerState, current: &mut Option<S
     view.update(move |ui| {
         let p = ui.global::<Playback>();
         p.set_playing(state.status == Status::Playing);
+        p.set_queue_index(state.index.clamp(-1, i32::MAX as i64) as i32);
         p.set_shuffle(state.shuffle);
         p.set_muted(state.muted);
         p.set_volume(state.volume);

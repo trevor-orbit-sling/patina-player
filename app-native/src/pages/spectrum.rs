@@ -1,0 +1,116 @@
+use crate::{Context, model};
+use pp_ui::{MainWindow, SpectrumModel};
+use slint::ComponentHandle;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
+
+pub fn install(ui: &MainWindow, ctx: &Context) {
+    let generation = Arc::new(AtomicU64::new(0));
+    let subscription = Arc::new(Mutex::new(None));
+    let worker = ctx.clone();
+    let generation_for_active = generation.clone();
+    ui.global::<SpectrumModel>().on_active(move |active| {
+        let version = generation_for_active.fetch_add(1, Ordering::SeqCst) + 1;
+        let generation = generation_for_active.clone();
+        let subscription = subscription.clone();
+        worker.submit(move |app, view| async move {
+            if let Some(id) = subscription.lock().unwrap().take() {
+                app.spectrum().unsubscribe(id);
+            }
+            if !active {
+                view.update(|ui| ui.global::<SpectrumModel>().set_bands(Default::default()));
+                return Ok(());
+            }
+            let pending = Arc::new(AtomicBool::new(false));
+            let id = app.spectrum().subscribe(64, move |frame| {
+                if generation.load(Ordering::SeqCst) != version {
+                    return false;
+                }
+                if pending.swap(true, Ordering::AcqRel) {
+                    return true;
+                }
+                let pending = pending.clone();
+                let generation = generation.clone();
+                view.update(move |ui| {
+                    if generation.load(Ordering::SeqCst) == version {
+                        ui.global::<SpectrumModel>().set_bands(model(
+                            frame
+                                .bands
+                                .into_iter()
+                                .map(|x| f32::from(x) / 255.)
+                                .collect(),
+                        ));
+                    }
+                    pending.store(false, Ordering::Release);
+                });
+                true
+            })?;
+            *subscription.lock().unwrap() = Some(id);
+            Ok(())
+        });
+    });
+    let worker = ctx.clone();
+    ui.global::<SpectrumModel>().on_choose(move |on| {
+        worker.submit(move |app, _| async move {
+            app.settings()
+                .set("spectrum".into(), serde_json::json!({"on": on}))
+                .await
+        });
+    });
+    let worker = ctx.clone();
+    worker.submit(|app, view| async move {
+        let saved = app
+            .settings()
+            .get("spectrum".into())
+            .and_then(|v| v.get("on")?.as_bool());
+        view.update(move |ui| {
+            let reduced = ui.global::<pp_ui::Theme>().get_reduced_motion();
+            let spectrum = ui.global::<SpectrumModel>();
+            spectrum.set_explicit_choice(saved.is_some());
+            spectrum.set_on(saved.unwrap_or(!reduced));
+        });
+        Ok(())
+    });
+    // GNOME exposes this preference through GSettings. Poll off the UI thread so
+    // a desktop preference change also stops the visualizer in an open window.
+    let weak = ui.as_weak();
+    let _ = std::thread::Builder::new()
+        .name("patina-motion-preference".into())
+        .spawn(move || {
+            let mut previous = None;
+            loop {
+                let reduced = std::process::Command::new("gsettings")
+                    .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+                    .output()
+                    .ok()
+                    .filter(|out| out.status.success())
+                    .and_then(|out| match out.stdout.trim_ascii() {
+                        b"true" => Some(false),
+                        b"false" => Some(true),
+                        _ => None,
+                    });
+                if let Some(reduced) = reduced
+                    && previous != Some(reduced)
+                {
+                    previous = Some(reduced);
+                    if weak
+                        .upgrade_in_event_loop(move |ui| {
+                            ui.global::<pp_ui::Theme>().set_reduced_motion(reduced);
+                            let spectrum = ui.global::<SpectrumModel>();
+                            if !spectrum.get_explicit_choice() {
+                                spectrum.set_on(!reduced);
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                } else if weak.upgrade_in_event_loop(|_| {}).is_err() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+        });
+}

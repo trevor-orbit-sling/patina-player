@@ -64,7 +64,10 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
         if let Some(ui) = weak.upgrade() {
             match name.as_str() {
                 "close" => ui.global::<WindowChrome>().invoke_close_app(),
-                "minimize" => ui.window().set_minimized(true),
+                "minimize" => {
+                    ui.global::<WindowChrome>().set_shown(false);
+                    ui.window().set_minimized(true);
+                }
                 "maximize" => ui.window().set_maximized(!ui.window().is_maximized()),
                 _ => {}
             }
@@ -79,6 +82,11 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
         match event {
             WindowEvent::ModifiersChanged(modifiers) => control = modifiers.state().control_key(),
             WindowEvent::Focused(false) => control = false,
+            WindowEvent::Occluded(occluded) => {
+                if let Some(ui) = weak.upgrade() {
+                    ui.global::<WindowChrome>().set_shown(!occluded);
+                }
+            }
             WindowEvent::KeyboardInput { event, .. }
                 if control
                     && event.state.is_pressed()
@@ -121,6 +129,7 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
             let hide = app.desktop().request_close();
             view.update(move |ui| {
                 if hide {
+                    ui.global::<WindowChrome>().set_shown(false);
                     let _ = ui.hide();
                 } else {
                     let _ = slint::quit_event_loop();

@@ -1,0 +1,19 @@
+import { Theme } from "../../../crates/pp-ui/ui/patina.slint";
+export global SpectrumModel {
+    in-out property <bool> on: true;
+    in-out property <bool> explicit-choice;
+    in-out property <[float]> bands;
+    callback active(bool);
+    callback choose(bool);
+}
+export component SpectrumView inherits Rectangle {
+    accessible-role: none;
+    for band[i] in SpectrumModel.bands: Rectangle {
+        x: i * parent.width / 64;
+        width: max(1px, parent.width / 64 - 2px);
+        height: max(2px, parent.height * band);
+        y: parent.height - self.height;
+        border-radius: Theme.radius-xs;
+        background: i < 32 ? Theme.roles.primary : Theme.roles.primary-container;
+    }
+}

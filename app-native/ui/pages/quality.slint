@@ -1,0 +1,79 @@
+import { Theme, Icons, Button, Caption, Label, Popover, Segmented, ThreeOptionSegmented } from "../../../crates/pp-ui/ui/patina.slint";
+import { Shell, Playback } from "../state.slint";
+
+export global QualityModel {
+    in-out property <string> track-id;
+    in-out property <string> source-format;
+    in-out property <bool> converted;
+    in-out property <bool> probe-failed;
+    in-out property <string> seek-revision: "0";
+    in-out property <string> waiting-id;
+    in-out property <string> waiting-revision: "0";
+    in-out property <bool> seek-pending;
+    in-out property <string> label: "…";
+    in-out property <string> spoken: "checking";
+    in-out property <string> source: "Checking the original file…";
+    in-out property <string> status;
+    in-out property <[bool]> available: [false, false, false];
+    in-out property <[string]> reasons: ["", "", ""];
+    in-out property <bool> checking;
+    in-out property <bool> busy;
+    in-out property <bool> applied;
+    in-out property <int> mode;
+    in-out property <int> format;
+    in-out property <int> rate: 2;
+    callback refresh(string);
+    callback probe();
+    callback apply(int, int, int, bool);
+}
+
+export component QualityControl inherits Rectangle {
+    in property <bool> above;
+    width: trigger.preferred-width; height: Theme.control;
+    property <bool> applied: QualityModel.applied;
+    changed applied => { if self.applied { popup.close(); trigger.focus(); } }
+    property <string> current-id: Playback.queue-id;
+    changed current-id => { QualityModel.refresh(self.current-id); }
+    init => { QualityModel.refresh(Playback.queue-id); }
+    trigger := Button { kind: chip; icon: QualityModel.converted ? Icons.refresh-cw : @image-url(""); label: QualityModel.label; accessible-label: "Stream quality: " + QualityModel.spoken + ". Change";
+        enabled: Playback.queue-id != "";
+        activated => { QualityModel.applied = false; QualityModel.refresh(Playback.queue-id); QualityModel.probe(); popup.show(); }
+    }
+    popup := PopupWindow {
+        x: root.above ? root.width - self.width : 0px;
+        y: root.above ? -self.height - Theme.space-1 : root.height + Theme.space-1;
+        width: 360px; height: 410px; close-policy: close-on-click-outside; forward-focus: keys;
+        keys := FocusScope {
+            init => { self.focus(); }
+            capture-key-pressed(e) => { if e.text == Key.Escape { popup.close(); trigger.focus(); return accept; } return reject; }
+            Popover {
+                VerticalLayout { padding: Theme.space-4; spacing: Theme.space-2;
+                    Label { text: "Stream quality"; font-size: Theme.text-l; font-weight: 650; }
+                    Segmented { label: "Stream quality mode"; options: ["Original", "Convert on the server"]; current <=> QualityModel.mode; }
+                    Caption { text: QualityModel.source; wrap: word-wrap; overflow: clip; }
+                    Label { text: "Format"; }
+                    ThreeOptionSegmented {
+                        label: "Conversion format"; enabled: QualityModel.mode == 1 && !QualityModel.checking;
+                        options: [
+                            { label: "Opus", enabled: QualityModel.available[0], reason: QualityModel.reasons[0] },
+                            { label: "MP3", enabled: QualityModel.available[1], reason: QualityModel.reasons[1] },
+                            { label: "AAC", enabled: QualityModel.available[2], reason: QualityModel.reasons[2] }
+                        ];
+                        current <=> QualityModel.format;
+                    }
+                    Label { text: "Bitrate"; }
+                    Segmented { label: "Bitrate in kbps"; enabled: QualityModel.mode == 1; options: ["96", "128", "192", "256", "320"]; current <=> QualityModel.rate; }
+                    Caption { text: QualityModel.mode == 1 ? "About \{round(([96, 128, 192, 256, 320][QualityModel.rate] * 0.45))} MB per hour. Patina sets these stops; the server may cap the rate." : "The original file is played without conversion."; wrap: word-wrap; overflow: clip; }
+                    if QualityModel.status != "": Caption { text: QualityModel.status; wrap: word-wrap; overflow: clip; }
+                    if QualityModel.probe-failed: Button { kind: text; label: "Retry format check"; activated => { QualityModel.probe(); } }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout { alignment: end; spacing: Theme.space-1;
+                        Button { label: "From the next song"; enabled: !QualityModel.busy && (QualityModel.mode == 0 || (!QualityModel.checking && QualityModel.available[QualityModel.format])); activated => { QualityModel.busy = true; QualityModel.apply(QualityModel.mode, QualityModel.format, QualityModel.rate, false); } }
+                        Button { kind: primary; label: "This song now"; enabled: !QualityModel.busy && (QualityModel.mode == 0 || (!QualityModel.checking && QualityModel.available[QualityModel.format])); activated => { QualityModel.busy = true; QualityModel.apply(QualityModel.mode, QualityModel.format, QualityModel.rate, true); } }
+                    }
+                    Button { kind: text; label: "Server default…"; activated => { popup.close(); Shell.navigate("Settings", "Playback"); } }
+                }
+            }
+        }
+    }
+}

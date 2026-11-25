@@ -198,6 +198,8 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
     }
     ui.global::<pp_ui::Playback>()
         .set_waveform(prefs.progress_transport == ProgressStyle::Waveform);
+    ui.global::<pp_ui::NowPlayingModel>()
+        .set_waveform(prefs.progress_now_playing == ProgressStyle::Waveform);
     appearance.set_setup_options(model(rows[..2].to_vec()));
     appearance.set_settings(model(rows));
     tracing::info!(
