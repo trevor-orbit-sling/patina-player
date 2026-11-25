@@ -16,7 +16,7 @@ export component Cover inherits Rectangle {
     in property <image> art;
     clip: true;
     border-radius: Theme.radius-m; background: Theme.roles.surface-container-highest;
-    if root.art.width > 0: Image { source: root.art; image-fit: cover; }
+    if root.art.width > 0: Image { width: parent.width; height: parent.height; source: root.art; image-fit: cover; }
     if root.art.width == 0: Glyph { source: Icons.disc-album; width: parent.width * 0.34; }
 }
 export component Skeleton inherits Rectangle {
