@@ -489,10 +489,18 @@ struct Playback {
 const PROFILES: &str = "audio.deviceProfiles";
 
 fn read_profiles(settings: &crate::settings::Settings) -> HashMap<String, pp_audio::DeviceProfile> {
-    settings
-        .get(PROFILES)
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default()
+    let mut profiles = HashMap::new();
+    if let Some(serde_json::Value::Object(values)) = settings.get(PROFILES) {
+        for (id, value) in values {
+            if (id.is_empty() || id.parse::<pp_audio::DeviceId>().is_ok())
+                && let Ok(profile) = serde_json::from_value::<pp_audio::DeviceProfile>(value)
+                && profile.dsp.validate().is_ok()
+            {
+                profiles.insert(id, profile);
+            }
+        }
+    }
+    profiles
 }
 
 fn base_profile() -> pp_audio::DeviceProfile {
@@ -1507,11 +1515,12 @@ impl crate::PlayerApi<'_> {
     /// Device IDs are the stable IDs returned by output_devices. None edits the fallback.
     pub fn sound_profile(&self, device: Option<&str>) -> pp_audio::DeviceProfile {
         let profiles = read_profiles(&self.0.core.settings);
-        profiles
-            .get(device.unwrap_or(""))
-            .or_else(|| profiles.get(""))
-            .cloned()
-            .unwrap_or_else(base_profile)
+        if let Some(override_profile) = device.and_then(|id| profiles.get(id)) {
+            return override_profile.clone();
+        }
+        let mut profile = profiles.get("").cloned().unwrap_or_else(base_profile);
+        profile.replay_gain = self.0.core.prefs.get().gain().mode;
+        profile
     }
 
     pub async fn set_sound_profile(
@@ -1597,5 +1606,34 @@ impl crate::PlayerApi<'_> {
             .send(Request::Waveform(queue_id, reply))
             .map_err(|_| stopped())?;
         receiver.await.map_err(|_| stopped())
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn profiles_survive_restart_and_rejected_edits_preserve_last_good_sound() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = crate::settings::Settings::load(dir.path());
+        let mut worker = Playback::default();
+        let mut profile = base_profile();
+        profile.crossfade.duration_ms = 3200;
+        profile.dsp =
+            pp_audio::DspSettings::from_autoeq("Filter 1: ON PK Fc 240 Hz Gain -3 dB Q 1.5")
+                .unwrap();
+        worker
+            .save_profile(&settings, String::new(), profile.clone())
+            .unwrap();
+        let mut invalid = profile.clone();
+        invalid.dsp.eq[0].q = 0.;
+        assert!(
+            worker
+                .save_profile(&settings, String::new(), invalid)
+                .is_err()
+        );
+        let reopened = crate::settings::Settings::load(dir.path());
+        assert_eq!(read_profiles(&reopened).get(""), Some(&profile));
     }
 }

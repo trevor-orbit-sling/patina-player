@@ -145,10 +145,14 @@ async fn edit(app: &App, id: Option<String>, key: &str, v: f32) -> Result<(), Fa
     app.prefs().set(p).await.map(drop)
 }
 pub(super) fn read_file(path: &str, limit: usize) -> Result<Vec<u8>, Failure> {
-    let file = std::fs::File::open(path.trim()).map_err(|e| Failure::new("file", e.to_string()))?;
-    if !file.metadata().is_ok_and(|m| m.is_file()) {
+    let path = super::about::destination(path)?;
+    if !std::fs::metadata(&path)
+        .map_err(|e| Failure::new("file", e.to_string()))?
+        .is_file()
+    {
         return Err(Failure::new("file", "Choose a regular file."));
     }
+    let file = std::fs::File::open(path).map_err(|e| Failure::new("file", e.to_string()))?;
     let mut data = Vec::new();
     file.take(limit as u64 + 1)
         .read_to_end(&mut data)

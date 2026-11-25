@@ -31,6 +31,9 @@ export global StreamDefaults {
     in-out property <int> index;
     in-out property <[QualityFormat]> formats;
     in-out property <string> preferred;
+    in-out property <string> last-format;
+    in-out property <string> held-format;
+    in-out property <int> held-rate;
     in-out property <string> source;
     in-out property <string> note;
     in-out property <bool> retryable;
@@ -45,6 +48,8 @@ export global StreamDefaults {
 export component PlaybackSettingsPanel inherits VerticalLayout {
     spacing: Theme.space-3;
     init => { Sound.load(); StreamDefaults.load(Connection.active-id,false); }
+    property <string> track: Playback.queue-id;
+    changed track => { if StreamDefaults.server == Connection.active-id { StreamDefaults.load(Connection.active-id,false); } }
     property <string> active-account: Connection.active-id;
     changed active-account => { StreamDefaults.load(root.active-account,false); }
     if !Sound.loaded: Skeleton { height: 72px; accessible-role: text; accessible-label: "Loading playback settings"; }
