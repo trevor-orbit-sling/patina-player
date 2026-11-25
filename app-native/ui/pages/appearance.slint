@@ -3,7 +3,9 @@ import { Playback } from "../state.slint";
 export struct Choice { value: string, label: string, enabled: bool }
 export struct Setting { key: string, label: string, value: string, choices: [Choice] }
 export global Appearance {
-    in-out property <[Setting]> settings;
+    in-out property <[Setting]> colour-options;
+    in-out property <[Setting]> player-options;
+    in-out property <Setting> font-option;
     in-out property <[Setting]> setup-options;
     in-out property <string> seed;
     in-out property <bool> ignore;
@@ -72,17 +74,11 @@ export component AppearancePanel inherits HorizontalLayout {
         horizontal-stretch: 1; min-width: 0px; spacing: Theme.space-3; alignment: start;
         SettingsGroup {
             title: "Theme and colours";
-            for option in Appearance.settings: AppearanceOption {
-                visible: option.key != "font" && option.key != "nowPlaying" && option.key != "progressTransport" && option.key != "progressNowPlaying";
-                setting: option;
-            }
+            for option in Appearance.colour-options: AppearanceOption { setting: option; }
         }
         SettingsGroup {
             title: "Now Playing";
-            for option in Appearance.settings: AppearanceOption {
-                visible: option.key == "nowPlaying" || option.key == "progressTransport" || option.key == "progressNowPlaying";
-                setting: option;
-            }
+            for option in Appearance.player-options: AppearanceOption { setting: option; }
             for opt[i] in ["Ignore background and surfaces","Instant colour updates"]: SettingsToggle {
                 title: opt; checked: i == 0 ? Appearance.ignore : Appearance.instant;
                 change(v) => { Appearance.choose(i == 0 ? "ignoreSurfaces" : "instant", v ? "true" : "false", self.pointer-focus); }
@@ -90,7 +86,7 @@ export component AppearancePanel inherits HorizontalLayout {
         }
         SettingsGroup {
             title: "Typography";
-            for option in Appearance.settings: AppearanceOption { visible: option.key == "font"; setting: option; }
+            AppearanceOption { setting: Appearance.font-option; }
         }
     }
     if !root.compact && root.width >= 840px: Rectangle {

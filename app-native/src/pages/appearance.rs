@@ -148,9 +148,12 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
             ("very-high", "Very high"),
         ],
     );
-    add(
+    appearance.set_setup_options(model(rows[..2].to_vec()));
+    appearance.set_colour_options(model(rows));
+    let mut player_options = vec![group(
         "nowPlaying",
         "Now playing colours",
+        values["nowPlaying"].as_str().unwrap_or_default(),
         &[
             ("disabled", "Disabled"),
             ("material", "Material"),
@@ -158,7 +161,8 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
             ("dominant", "Dominant"),
             ("vibrant", "Vibrant"),
         ],
-    );
+        true,
+    )];
     let fonts = ui.global::<Fonts>();
     let labels = fonts.get_labels().iter().collect::<Vec<_>>();
     let font_choices = FONTS
@@ -177,7 +181,7 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
     } else {
         fonts.get_names().row_data(index).unwrap_or_default()
     });
-    rows.push(group("font", "Font", font, &font_choices, true));
+    appearance.set_font_option(group("font", "Font", font, &font_choices, true));
     for (key, label, style) in [
         (
             "progressTransport",
@@ -190,7 +194,7 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
             prefs.progress_now_playing,
         ),
     ] {
-        rows.push(group(
+        player_options.push(group(
             key,
             label,
             if style == ProgressStyle::Bar {
@@ -206,8 +210,7 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
         .set_waveform(prefs.progress_transport == ProgressStyle::Waveform);
     ui.global::<pp_ui::NowPlayingModel>()
         .set_waveform(prefs.progress_now_playing == ProgressStyle::Waveform);
-    appearance.set_setup_options(model(rows[..2].to_vec()));
-    appearance.set_settings(model(rows));
+    appearance.set_player_options(model(player_options));
     tracing::info!(
         revision = payload.rev,
         mode = payload.mode,
