@@ -13,8 +13,11 @@ _check:
 
 # Fast inner loop for one crate: just quick pp-audio
 quick CRATE:
-	cargo clippy -p {{CRATE}} --all-targets -- -D warnings
-	cargo test -p {{CRATE}}
+	flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" bash -c 'cargo clippy -p {{CRATE}} --all-targets -- -D warnings && cargo test -p {{CRATE}}'
+
+# Run any cargo command under the machine-wide one-build-at-a-time lock: just cargo build --release -p x
+cargo +ARGS:
+	flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" cargo {{ARGS}}
 
 # UI-only loop: no Rust build. Open http://localhost:1420/?mock in a browser.
 ui:

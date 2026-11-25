@@ -20,7 +20,12 @@ Read `roadmap.md` first. For any UI work also read `design/DESIGN.md` and match 
 
 ## Checks
 
-This machine runs several agents at once (12 cores). Keep builds light:
+This machine's disk and memory are nearly full (Trevor, 2026-11-25). Binding:
+- **One cargo build at a time, machine-wide, with 4 jobs.** Never run `cargo` directly: use `just quick <crate>`, `just check`, `just bundle`, `just release`, or `just cargo <args>` for anything else; they all wait on one shared lock. `.cargo/config.toml` sets `jobs = 4` (CARGO_BUILD_JOBS=4).
+- **Clean up when your task is finished:** delete your worktree's `target/` (`rm -rf /absolute/path/to/worktree/target`), stop any daemons or browsers you started, and say so in your report; Benchy then removes the worktree.
+- Keep the number of release builds per task to one, at the end.
+
+Further guidance:
 - Inner loop: `just quick <crate>` (one crate's clippy + tests). Never build the whole workspace while iterating.
 - UI work: `just ui` and open `http://localhost:1420/?mock` (mock data, no Rust build). Use the real Tauri window only for the final proof.
 - Headless proofs use debug builds unless the thing being proven is speed or memory.

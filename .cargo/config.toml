@@ -1,0 +1,3 @@
+# Machine-wide policy (Trevor, 2026-11-25): at most 4 rustc jobs per build.
+[build]
+jobs = 4
