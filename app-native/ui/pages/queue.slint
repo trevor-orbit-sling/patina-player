@@ -112,6 +112,7 @@ export component QueuePanel inherits Rectangle {
                 }
                 if QueueModel.next.length > 0: Caption { height: 25px; text: "Next up"; font-weight: 650; }
                 list := VirtualViewport {
+                    drag-scroll: false;
                     vertical-stretch: 1;
                     count: QueueModel.next.length; row-height: Theme.row-2;
                     for i in list.slot-count: slot := Rectangle {

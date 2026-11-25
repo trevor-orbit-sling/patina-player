@@ -9,6 +9,7 @@ export component VirtualViewport inherits Rectangle {
     in property <length> row-height: Theme.row-2;
     in property <length> content-width: self.width - 14px;
     in property <length> leading;
+    in property <bool> drag-scroll: true;
     out property <length> scroll-y: -view.viewport-y;
     out property <length> scroll-x: -view.viewport-x;
     out property <int> first: max(0, floor((scroll-y - leading) / max(1px, row-height)) - 1) * columns;
@@ -31,6 +32,7 @@ export component VirtualViewport inherits Rectangle {
         if top + row-height > scroll-y + view.height { scroll-to(top + row-height - view.height); }
     }
     view := Flickable {
+        interactive: root.drag-scroll;
         width: max(0px, root.width - 14px); height: max(0px, root.height - root.horizontal-gutter);
         viewport-width: max(self.width, root.content-width);
         viewport-height: max(self.height, root.leading + ceil(root.count / max(1, root.columns)) * root.row-height);
