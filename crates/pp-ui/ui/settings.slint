@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Label, Caption } from "base.slint";
+import { Label, Caption, ActionSurface, FocusRing } from "base.slint";
 import { Switch } from "buttons.slint";
 
 export component SettingsGroup inherits Rectangle {
@@ -27,4 +27,43 @@ export component SettingsToggle inherits SettingsRow {
     in property <bool> checked;
     callback change(bool);
     Switch { y: (parent.height - self.height)/2; label: root.title; selected: root.checked; activated => { root.change(!root.checked); } }
+}
+
+// One keyboard stop; the selected tab follows arrow, Home and End navigation.
+export component SettingsTabs inherits Rectangle {
+    in property <[string]> options;
+    in property <string> current;
+    callback change(string);
+    height: 36px * Theme.density;
+    accessible-role: tab-list; accessible-label: "Settings sections";
+    forward-focus: keys;
+    property <bool> keyboard-focus;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.roles.outline-variant; }
+    keys := FocusScope {
+        focus-changed-event => { if self.has-focus { root.keyboard-focus = true; } }
+        key-pressed(e) => {
+            root.keyboard-focus = true;
+            if e.text == Key.Home { root.change(root.options[0]); return accept; }
+            if e.text == Key.End { root.change(root.options[root.options.length - 1]); return accept; }
+            if e.text == Key.LeftArrow || e.text == Key.RightArrow {
+                root.change(root.options[Math.mod(root.index + root.options.length + (e.text == Key.LeftArrow ? -1 : 1),root.options.length)]);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    in property <int> index;
+    HorizontalLayout { alignment: start;
+        for title[i] in root.options: tab := ActionSurface {
+            height: root.height; min-width: 0px; preferred-width: text.preferred-width + 2 * Theme.space-3;
+            label: title; tab-stop: false; accessible-role: AccessibleRole.tab; accessible-item-index: i;
+            accessible-item-selectable: true; accessible-item-selected: root.current == title;
+            background: self.down ? Theme.state-press : self.hot ? Theme.state-hover : Theme.clear;
+            border-radius: Theme.radius-s;
+            activated => { keys.focus(); root.keyboard-focus = false; root.change(title); }
+            text := Label { horizontal-alignment: center; text: title; color: root.current == title ? Theme.roles.on-surface : Theme.roles.on-surface-variant; font-weight: root.current == title ? 650 : 550; }
+            if root.current == title: Rectangle { height: 2px; x: Theme.space-2; width: parent.width - 2*self.x; y: parent.height - self.height; background: Theme.roles.primary; }
+            if root.current == title && keys.has-focus && root.keyboard-focus: FocusRing { gap: -2px; }
+        }
+    }
 }

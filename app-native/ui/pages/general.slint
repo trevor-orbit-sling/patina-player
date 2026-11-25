@@ -34,7 +34,7 @@ export component GeneralPanel inherits VerticalLayout {
         SettingsRow { title: "Audio kept on disk"; help: "The oldest audio is dropped first when the cache fills."; }
         Segmented { options: General.limits; current: General.limit-index; label: "Audio cache limit"; changed(i) => { General.limit(General.values[i]); } }
         SettingsRow { title: "In use now"; help: General.usage;
-            if !root.confirm: Button { label: "Clear cache…"; activated => { root.confirm = true; } }
+            if !root.confirm: Button { label: "Clear cache…"; busy: General.clearing; activated => { root.confirm = true; } }
         }
         if root.confirm: Caption { text: "Clear cached audio and covers? Your library, playlists and settings stay."; wrap: word-wrap; }
         if root.confirm: HorizontalLayout { alignment: end; spacing: Theme.space-2;
