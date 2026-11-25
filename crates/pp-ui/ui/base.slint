@@ -1,0 +1,82 @@
+import { Theme } from "theme.slint";
+
+export enum PreviewState { rest, hover, pressed, focus, disabled, selected, busy, dragging, drop-target, invalid }
+
+export component Label inherits Text {
+    color: Theme.roles.on-surface;
+    font-family: Theme.font-ui;
+    font-size: Theme.text-m;
+    vertical-alignment: center;
+    overflow: elide;
+}
+export component Caption inherits Label {
+    color: Theme.roles.on-surface-variant;
+    font-size: Theme.text-s;
+}
+export component Glyph inherits Image {
+    in property <color> ink: Theme.roles.on-surface-variant;
+    width: 16px; height: self.width;
+    colorize: ink;
+    image-fit: contain;
+    accessible-role: none;
+}
+export component FocusRing inherits Rectangle {
+    in property <length> radius: Theme.radius-s;
+    in property <length> gap: 2px;
+    Rectangle {
+        x: -root.gap - 2px; y: self.x;
+        width: parent.width - 2 * self.x; height: parent.height - 2 * self.y;
+        border-radius: root.radius + root.gap + 2px;
+        border-color: Theme.focus; border-width: 2px;
+    }
+}
+
+// A single input path for pointer, keyboard and accessibility activation.
+// Preview overrides use exactly the same faces as live input.
+export component ActionSurface inherits Rectangle {
+    in property <PreviewState> preview;
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <bool> busy;
+    in property <bool> tab-stop: true;
+    private property <bool> pointer-focus;
+    in-out property <bool> selected;
+    out property <bool> available: enabled && preview != PreviewState.disabled;
+    out property <bool> working: busy || preview == PreviewState.busy;
+    out property <bool> on: selected || preview == PreviewState.selected;
+    out property <bool> hot: available && (touch.has-hover || preview == PreviewState.hover);
+    out property <bool> down: available && (touch.pressed || preview == PreviewState.pressed);
+    out property <bool> focused: available && ((keys.has-focus && !pointer-focus) || preview == PreviewState.focus);
+    callback activated();
+    callback double-activated();
+    callback context-requested(length, length);
+    callback key-input(KeyEvent) -> EventResult;
+    key-input(_) => { return reject; }
+    forward-focus: keys;
+    accessible-role: button; accessible-label: label;
+    accessible-enabled: available && !working;
+    accessible-action-default => { if root.available && !root.working { root.activated(); } }
+    keys := FocusScope {
+        enabled: root.available && !root.working && root.tab-stop;
+        focus-changed-event => { if !self.has-focus { root.pointer-focus = false; } }
+        key-pressed(e) => {
+            root.pointer-focus = false;
+            if root.key-input(e) == accept { return accept; }
+            if e.text == Key.Return || e.text == Key.Space { root.activated(); return accept; }
+            if e.modifiers.shift && e.text == Key.F10 { root.context-requested(0px,root.height); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.available && !root.working;
+        clicked => { root.pointer-focus = true; if root.tab-stop { keys.focus(); } root.activated(); }
+        double-clicked => { root.double-activated(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                keys.focus(); root.context-requested(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+    @children
+    if focused: FocusRing { radius: root.border-radius; }
+}

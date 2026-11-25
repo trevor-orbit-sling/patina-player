@@ -17,9 +17,12 @@ for name, body in re.findall(r'<symbol id="i-([^"]+)"[^>]*>(.*?)</symbol>', spri
            f'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{body}</svg>\n')
     (crate / f"assets/icons/{name}.svg").write_text(svg)
     icons.append(f'    out property <image> {name}: @image-url("../assets/icons/{name}.svg");')
+    if name == "heart":
+        (crate / "assets/icons/heart-filled.svg").write_text(svg.replace('fill="none"', 'fill="currentColor"'))
+        icons.append('    out property <image> heart-filled: @image-url("../assets/icons/heart-filled.svg");')
 (crate / "ui/icons.slint").write_text("export global Icons {\n" + "\n".join(icons) + "\n}\n")
 
-imports, families = [], []
+imports, families, labels = [], [], []
 for sheet in sorted((repo / "app/src/lib/theme/fonts").glob("*.css")):
     family = None
     for path in re.findall(r"url\('([^']+\.woff2)'\)", sheet.read_text()):
@@ -29,6 +32,9 @@ for sheet in sorted((repo / "app/src/lib/theme/fonts").glob("*.css")):
         font.flavor = None
         font.save(crate / "assets/fonts" / name)
         imports.append(f'import "../assets/fonts/{name}";')
+    label = re.search(r"font-family: '([^']+)'", sheet.read_text()).group(1).removesuffix(" Variable")
+    labels.append(f'"{label}"')
     families.append(f'"{family}"')
 (crate / "ui/fonts.slint").write_text("\n".join(imports) + "\n\nexport global Fonts {\n"
-    '    out property <[string]> names: ["System",\n        ' + ",\n        ".join(families) + "];\n}\n")
+    '    out property <[string]> names: ["System",\n        ' + ",\n        ".join(families) + "];\n"
+    + '    out property <[string]> labels: ["System",\n        ' + ",\n        ".join(labels) + "];\n}\n")

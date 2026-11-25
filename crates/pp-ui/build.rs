@@ -3,7 +3,7 @@ fn main() {
     let source = if std::env::var_os("CARGO_FEATURE_GALLERY").is_some() {
         "../pp-ui-gallery/ui/gallery.slint"
     } else {
-        "ui/patina.slint"
+        "ui/host.slint"
     };
     let config = slint_build::CompilerConfiguration::new()
         .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);

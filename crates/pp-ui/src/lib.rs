@@ -7,3 +7,7 @@ mod generated {
 pub use generated::*;
 mod theme;
 pub use theme::{apply_theme, material_roles};
+mod navigation;
+pub use navigation::install_menu_navigation;
+mod licenses;
+pub use licenses::ASSET_LICENSES;

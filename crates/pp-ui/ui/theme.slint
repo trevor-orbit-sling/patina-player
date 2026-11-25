@@ -95,8 +95,6 @@ export global Theme {
     in-out property <length> sidebar: 232px;
     in-out property <length> queue: 320px;
     in-out property <length> tile: 160px;
-    out property <easing> ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-    out property <easing> ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
     out property <duration> dur-press: reduced-motion ? 0ms : 120ms;
     out property <duration> dur-pop: reduced-motion ? 0ms : 150ms;
     out property <duration> dur-panel: reduced-motion ? 0ms : 220ms;
@@ -118,4 +116,10 @@ export global Theme {
     out property <color> mock-sysbar: mode == ThemeMode.light ? #ebebed : #2e2e32;
     out property <color> mock-sysbar-ink: mode == ThemeMode.light ? #2e2e32 : #ffffff;
     out property <color> mock-desk: mode == ThemeMode.light ? #d6d6da : #1d1d20;
+}
+
+// Slint-only values. Easing is not a Rust ABI type.
+export global Motion {
+    out property <easing> ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    out property <easing> ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }

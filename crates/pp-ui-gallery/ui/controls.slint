@@ -1,0 +1,58 @@
+import { Button, ButtonKind, Caption, Chip, Switch, Checkbox, Radio, Icons, Label, SectionHeader, Segmented, Theme, PreviewState } from "../../pp-ui/ui/patina.slint";
+import { Samples } from "samples.slint";
+
+component MatrixLabel inherits Caption { width: 106px; }
+component Cell inherits HorizontalLayout {
+    alignment: start; min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+    @children
+}
+export component Controls inherits VerticalLayout {
+    callback message(string);
+    spacing: Theme.space-2; alignment: start;
+    SectionHeader { title: "Buttons"; }
+    HorizontalLayout {
+        height: 22px; spacing: Theme.space-3;
+        MatrixLabel {}
+        for name in Samples.labels: Cell { Caption { text: name; font-size: Theme.text-xs; } }
+    }
+    for name[i] in ["Primary", "Tonal", "Standard", "Text", "Destructive", "Icon", "Filter chip"]: HorizontalLayout {
+        height: Theme.control + 6px; spacing: Theme.space-3;
+        MatrixLabel { text: name; }
+        for state[j] in Samples.states: Cell {
+            if i != 6 && (j != 5 || i == 5): Button {
+                kind: [ButtonKind.primary, ButtonKind.tonal, ButtonKind.standard, ButtonKind.text, ButtonKind.danger, ButtonKind.icon][i];
+                label: root.width < 1100px ? ["Shuffle", "Next", "Queue", "Show all", "Delete", "Repeat"][i] : ["Shuffle all", "Play next", "Add to queue", "Show all", "Delete playlist", "Repeat"][i];
+                icon: i == 0 ? Icons.shuffle : i == 4 ? Icons.trash-2 : i == 5 ? Icons.repeat : @image-url("");
+                preview: state;
+                activated => { root.message(self.label); }
+            }
+            if i == 6 && j != 6: Chip { label: j == 5 ? "Ambient" : "Lossless"; preview: state; }
+        }
+    }
+    Rectangle { height: 1px; background: Theme.roles.outline-variant; }
+    SectionHeader { title: "Selection controls"; }
+    for name[i] in ["Switch", "Checkbox", "Radio"]: HorizontalLayout {
+        height: Theme.control + 2px; spacing: Theme.space-3;
+        MatrixLabel { text: name; }
+        for state[j] in Samples.states: Cell {
+            if j != 6 && i == 0: Switch { label: name + " · " + Samples.labels[j]; preview: state; }
+            if j != 6 && i == 1: Checkbox { label: name + " · " + Samples.labels[j]; preview: state; }
+            if j != 6 && i == 2: Radio { label: name + " · " + Samples.labels[j]; preview: state; }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-3; height: Theme.control + 6px;
+        MatrixLabel { text: "Segmented"; }
+        for state[i] in [PreviewState.rest, PreviewState.hover, PreviewState.pressed, PreviewState.focus, PreviewState.disabled]: Cell {
+            Segmented { width: min(150px, (root.width - 200px) / 7); options: ["Grid", "List"]; label: "View"; preview: state; enabled: i != 4; }
+        }
+        Cell {} Cell {}
+    }
+    HorizontalLayout {
+        alignment: start; spacing: Theme.space-2; height: Theme.control-l + 8px;
+        MatrixLabel { text: "Transport"; }
+        Button { kind: icon; large: true; label: "Previous"; icon: Icons.skip-back; activated => { root.message(self.label); } }
+        Button { kind: play; icon: self.selected ? Icons.pause : Icons.play; label: self.selected ? "Pause" : "Play"; activated => { self.selected = !self.selected; } }
+        Button { kind: icon; large: true; label: "Next"; icon: Icons.skip-forward; activated => { root.message(self.label); } }
+    }
+}

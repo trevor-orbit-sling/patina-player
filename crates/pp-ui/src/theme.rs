@@ -155,3 +155,24 @@ mod tests {
         }
     }
 }
+
+#[test]
+fn master_tokens_are_present_in_the_native_theme() {
+    let css = include_str!("../../../design/src/tokens.css");
+    let native = include_str!("../ui/theme.slint");
+    for decl in css.lines().map(str::trim) {
+        if let Some((key, _)) = decl.split_once(':')
+            && let Some(name) = key
+                .strip_prefix("--pp-")
+                .or_else(|| key.strip_prefix("--md-sys-color-"))
+        {
+            assert!(
+                native.lines().any(|line| {
+                    let declaration = line.trim().split([':', ';']).next().unwrap_or("");
+                    declaration == name || declaration.ends_with(&format!(" {name}"))
+                }),
+                "missing native token {key}"
+            );
+        }
+    }
+}
