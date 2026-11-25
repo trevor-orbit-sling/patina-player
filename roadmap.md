@@ -654,6 +654,8 @@ Design guidance:
    Slint-generated code may contain `unsafe` inside one generated module only; all hand-written code
    keeps `forbid(unsafe_code)`. The Tauri app stays the daily driver until the native app reaches parity.
 
+8. **Release target: Monday 2026-11-30** (Trevor, 2026-11-25), shipping the native Slint app. Priority is a polished native UI over further benchmark work.
+
 ## Open Decisions
 
 - None blocking Phase 0.
