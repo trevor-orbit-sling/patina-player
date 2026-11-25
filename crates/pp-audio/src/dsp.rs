@@ -125,7 +125,7 @@ impl DspSettings {
         Ok(settings)
     }
 
-    pub(crate) fn validate(&self) -> Result<(), DspError> {
+    pub fn validate(&self) -> Result<(), DspError> {
         if self.eq.len() > MAX_EQ_BANDS {
             return Err(DspError::TooManyBands);
         }

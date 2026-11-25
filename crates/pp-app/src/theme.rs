@@ -41,7 +41,7 @@ pub enum ColourSource {
     Omarchy,
     #[default]
     Custom,
-    /// An imported fixed scheme. No importer yet (Phase 2), so this resolves like `Custom`.
+    /// An imported light/dark pair, falling back to the seed for older profiles.
     Theme,
 }
 
@@ -159,6 +159,8 @@ pub enum FontChoice {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ThemeSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub schemes: Option<Box<pp_styles::Schemes>>,
     pub mode: ThemeMode,
     pub source: ColourSource,
     /// `#rrggbb`.
@@ -177,6 +179,7 @@ pub struct ThemeSettings {
 impl Default for ThemeSettings {
     fn default() -> Self {
         Self {
+            schemes: None,
             mode: ThemeMode::default(),
             source: ColourSource::default(),
             seed: hex(VERDIGRIS),
@@ -439,15 +442,30 @@ impl Inner {
             _ => None,
         };
 
+        let base_scheme = || {
+            if settings.source == ColourSource::Theme
+                && let Some(pair) = &settings.schemes
+            {
+                let roles = if mode == Mode::Light {
+                    &pair.light
+                } else {
+                    &pair.dark
+                };
+                if let Ok(tokens) = pp_theme::fixed_scheme(roles.tokens(), mode) {
+                    return tokens;
+                }
+            }
+            scheme(base_seed, user_variant)
+        };
         let (seed, tokens) = match cover_seed {
             Some(seed) => {
                 let mut tokens = scheme(seed, variant);
                 if settings.ignore_surfaces {
-                    pp_theme::ignore_surfaces(&scheme(base_seed, user_variant), &mut tokens);
+                    pp_theme::ignore_surfaces(&base_scheme(), &mut tokens);
                 }
                 (seed, tokens)
             }
-            None => (base_seed, scheme(base_seed, user_variant)),
+            None => (base_seed, base_scheme()),
         };
 
         ThemePayload {
@@ -637,8 +655,12 @@ impl crate::ThemeApi<'_> {
     /// Replace the settings, save them, and re-theme.
     pub async fn set(&self, settings: ThemeSettings) -> Result<ThemePayload, String> {
         self.update(move |inner| {
-            inner.settings = settings.sanitised();
-            inner.save()
+            let old = std::mem::replace(&mut inner.settings, settings.sanitised());
+            if let Err(error) = inner.save() {
+                inner.settings = old;
+                return Err(error);
+            }
+            Ok(())
         })
         .await
     }

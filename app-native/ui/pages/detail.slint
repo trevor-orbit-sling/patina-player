@@ -1,0 +1,227 @@
+import { Theme, Icons, ButtonKind, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu } from "../../../crates/pp-ui/ui/patina.slint";
+import { CatalogItem } from "catalog.slint";
+import { TrackTable, TracksModel } from "track_table.slint";
+import { Shell } from "../state.slint";
+import { Connection } from "onboarding.slint";
+
+export struct InfoLink { label: string, url: string }
+export struct DetailHeader {
+    title: string, subtitle: string, art: image, artist: string, artist-id: string, genre: string, genre-id: string
+}
+export global Details {
+    in-out property <DetailHeader> header;
+    in-out property <[CatalogItem]> albums;
+    in-out property <bool> loading: true;
+    in-out property <string> error;
+    in-out property <int> reveal-index: -1;
+    in-out property <string> bio;
+    in-out property <string> info-error;
+    in-out property <bool> info-loading;
+    in-out property <[InfoLink]> links;
+    in-out property <[CatalogItem]> similar;
+    callback load-album(string);
+    callback load-artist(string);
+    callback load-playlist(string);
+    callback info(string);
+    callback open-link(string);
+    callback action(string, string, int);
+}
+
+component ArtistInfo inherits VerticalLayout {
+    in property <string> artist-id;
+    private property <bool> expanded;
+    padding: Theme.space-4; spacing: Theme.space-2;
+    SectionHeader { title: "About this artist"; }
+    HorizontalLayout {
+        spacing: Theme.space-3;
+        Cover {
+            width: 64px; height: self.width; art: Details.header.art;
+            border-radius: self.width / 2; fallback: Icons.mic-vocal;
+        }
+        VerticalLayout {
+            spacing: Theme.space-1; alignment: center;
+            Label { text: Details.header.title; font-weight: 650; }
+            Caption { text: Details.header.subtitle; }
+        }
+    }
+    if Details.info-error != "": Banner {
+        error: true; message: Details.info-error; action: "Try again";
+        action-invoked => { Details.info(root.artist-id); }
+    }
+    if Details.bio == "" && Details.info-loading: VerticalLayout {
+        spacing: Theme.space-2;
+        for i in 3: Skeleton { height: 12px; width: parent.width * (1 - i * 0.16); x: 0px; }
+    }
+    if Details.bio == "" && !Details.info-loading && Details.info-error == "": Caption { text: "No biography on the server."; }
+    if Details.bio != "": Flickable {
+        viewport-width: self.width; viewport-height: max(self.height, blurb.preferred-height);
+        height: root.expanded ? 166px : min(60px, blurb.preferred-height);
+        blurb := Label { y: 0px; width: parent.width; height: self.preferred-height; text: Details.bio; wrap: word-wrap; overflow: clip; }
+    }
+    if Details.bio != "": Button {
+        kind: text; label: root.expanded ? "Read less" : "Read more"; activated => { root.expanded = !root.expanded; }
+    }
+    if Details.similar.length > 0: VerticalLayout {
+        Caption { text: "Similar artists"; }
+        for person in Details.similar: Button {
+            kind: text; icon: Icons.mic-vocal; label: person.title;
+            activated => { Shell.navigate("Artist", person.id); }
+        }
+    }
+    for link in Details.links: Button {
+        kind: text; label: link.label + " ↗";
+        activated => { Details.open-link(link.url); }
+    }
+}
+
+export component LibraryDetail inherits Rectangle {
+    in property <string> kind;
+    in property <image> icon;
+    in property <string> return-page;
+    private property <string> id: Shell.page-id;
+    private property <string> account: Connection.active-id;
+    private property <int> revision: Shell.library-revision;
+    private property <CatalogItem> picked;
+    function load() {
+        TracksModel.mount(root.kind, root.id);
+        root.reload();
+    }
+    function reload() {
+        if root.kind == "Album" { Details.load-album(root.id); }
+        else if root.kind == "Artist" { Details.load-artist(root.id); }
+        else { Details.load-playlist(root.id); }
+    }
+    init => { load(); }
+    changed id => { load(); }
+    changed account => { load(); }
+    changed revision => { load(); }
+    VerticalLayout {
+        padding: Theme.space-5; spacing: Theme.space-3;
+        if Details.loading: HorizontalLayout {
+            height: 154px; spacing: Theme.space-4;
+            Skeleton { width: 150px; height: 150px; border-radius: root.kind == "Artist" ? 75px : Theme.radius-m; }
+            VerticalLayout {
+                spacing: Theme.space-3; alignment: center;
+                Skeleton { width: 120px; height: 12px; }
+                Skeleton { width: 245px; height: 25px; }
+                Skeleton { width: 180px; height: 12px; }
+            }
+        }
+        if Details.error != "": Banner { error: true; message: Details.error; action: "Try again"; action-invoked => { root.reload(); } }
+        if !Details.loading && Details.error == "" && Details.header.title == "": EmptyState {
+            title: "This " + root.kind.to-lowercase() + " is no longer in your library";
+            message: "It may have been removed from the server.";
+            action: "Go to " + root.return-page; icon: root.icon;
+            action-invoked => { Shell.navigate(root.return-page, ""); }
+        }
+        if !Details.loading && Details.header.title != "": HorizontalLayout {
+            height: 156px; spacing: Theme.space-4;
+            Cover {
+                width: 152px; height: self.width; art: Details.header.art; fallback: root.icon;
+                border-radius: root.kind == "Artist" ? self.width / 2 : Theme.radius-m;
+            }
+            VerticalLayout {
+                alignment: center; spacing: Theme.space-2; horizontal-stretch: 1;
+                Caption { text: root.kind; }
+                Label { text: Details.header.title; font-size: Theme.text-2xl; font-weight: 650; }
+                HorizontalLayout {
+                    spacing: Theme.space-1;
+                    if Details.header.artist-id != "": Button {
+                        kind: text; label: Details.header.artist; preferred-width: 130px;
+                        activated => { Shell.navigate("Artist", Details.header.artist-id); }
+                    }
+                    Caption { text: Details.header.subtitle; horizontal-stretch: 1; min-width: 0px; }
+                    if Details.header.genre-id != "": Button {
+                        kind: text; label: Details.header.genre; preferred-width: 120px; max-width: 120px;
+                        activated => { Shell.navigate("Genre", Details.header.genre-id); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.space-1;
+                    Button {
+                        kind: primary; icon: Icons.play; label: root.kind == "Artist" ? "Play all" : "Play " + root.kind.to-lowercase();
+                        enabled: TracksModel.total > 0; activated => { Details.action(root.kind, root.id, 0); }
+                    }
+                    if root.kind == "Album": Button {
+                        kind: ButtonKind.icon; icon: Icons.shuffle; label: "Shuffle"; enabled: TracksModel.total > 0;
+                        activated => { Details.action(root.kind, root.id, 3); }
+                    }
+                    Button {
+                        icon: Icons.list-start; label: "Play next"; enabled: TracksModel.total > 0;
+                        activated => { Details.action(root.kind, root.id, 1); }
+                    }
+                    Button {
+                        icon: Icons.list-end; label: "Add to queue"; enabled: TracksModel.total > 0;
+                        activated => { Details.action(root.kind, root.id, 2); }
+                    }
+                    if root.kind == "Artist": Rectangle {
+                        width: Theme.control; height: Theme.control;
+                        Button { kind: ButtonKind.icon; icon: Icons.info; label: "Artist information"; activated => { Details.info(root.id); info.open(); } }
+                        info := PopoverAnchor {
+                            popup-width: 400px; popup-height: 420px;
+                            body := ArtistInfo { artist-id: root.id; }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+        if Details.albums.length > 0 && root.kind == "Artist" && Details.header.title != "": VerticalLayout {
+            SectionHeader {
+                title: "Albums";
+                Button {
+                    kind: ButtonKind.icon; icon: Icons.chevron-left; label: "Previous albums";
+                    enabled: album-strip.viewport-x < 0px;
+                    activated => { album-strip.viewport-x = min(0px, album-strip.viewport-x + album-strip.width * 0.8); }
+                }
+                Button {
+                    kind: ButtonKind.icon; icon: Icons.chevron-right; label: "More albums";
+                    enabled: album-strip.viewport-x > album-strip.width - album-strip.viewport-width;
+                    activated => { album-strip.viewport-x = max(album-strip.width - album-strip.viewport-width, album-strip.viewport-x - album-strip.width * 0.8); }
+                }
+            }
+            album-strip := Flickable {
+                height: 153px; viewport-width: max(self.width, Details.albums.length * 117px); viewport-height: self.height;
+                for record[i] in Details.albums: AlbumTile {
+                    width: 103px; height: 146px; x: i * 117px + 4px; y: 4px;
+                    title: record.title; artist: record.subtitle; art: record.art; favourite: record.favourite;
+                    opens-on-activate: true;
+                    changed focused => {
+                        if self.focused {
+                            if self.x < -album-strip.viewport-x { album-strip.viewport-x = 4px - self.x; }
+                            if self.x + self.width > -album-strip.viewport-x + album-strip.width {
+                                album-strip.viewport-x = max(album-strip.width - album-strip.viewport-width, album-strip.width - self.x - self.width - 4px);
+                            }
+                        }
+                    }
+                    activated => { Shell.navigate("Album", record.id); }
+                    play => { Details.action("Album", record.id, 0); }
+                    context-requested(x,y) => {
+                        root.picked = record;
+                        albums-menu.open-at(self.absolute-position.x - albums-menu.absolute-position.x + x, self.absolute-position.y - albums-menu.absolute-position.y + y);
+                    }
+                }
+            }
+            albums-menu := ContextMenu {
+                height: 0px; label: root.picked.title;
+                actions: [
+                    {title: "Open album", icon: Icons.disc-3, hint: "", disabled: false, divider-before: false},
+                    {title: "Play now", icon: Icons.play, hint: "", disabled: false, divider-before: true},
+                    {title: "Play next", icon: Icons.list-start, hint: "", disabled: false, divider-before: false},
+                    {title: "Add to queue", icon: Icons.list-end, hint: "", disabled: false, divider-before: false}
+                ];
+                invoked(i) => {
+                    if i == 0 { Shell.navigate("Album", root.picked.id); }
+                    else { Details.action("Album", root.picked.id, i - 1); }
+                }
+            }
+        }
+        if root.kind == "Artist" && Details.header.title != "": SectionHeader { title: "Tracks"; detail: TracksModel.count; }
+        TrackTable {
+            visible: Details.header.title != ""; label: "Tracks · " + Details.header.title; vertical-stretch: 1;
+            reveal-index: Details.reveal-index;
+            empty-title: root.kind == "Artist" ? "No tracks by this artist" : "This " + root.kind.to-lowercase() + " is empty";
+            empty-message: root.kind == "Playlist" ? "Tracks added on your server appear here." : "The server lists it but has no tracks. Try a rescan on the server.";
+        }
+    }
+}

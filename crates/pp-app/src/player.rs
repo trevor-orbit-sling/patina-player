@@ -216,6 +216,11 @@ pub(crate) enum Intent {
 enum Request {
     WarmOutput,
     Command(Intent, Option<oneshot::Sender<Result<(), Failure>>>),
+    SaveProfile(
+        String,
+        pp_audio::DeviceProfile,
+        oneshot::Sender<Result<(), Failure>>,
+    ),
     Queue(oneshot::Sender<Vec<QueueItem>>),
     Waveform(String, oneshot::Sender<Option<Waveform>>),
 }
@@ -238,6 +243,10 @@ impl Control {
             .name("patina-playback".into())
             .spawn(move || {
                 let mut player = Playback {
+                    profiles: read_profiles(&settings),
+                    preferred_device: settings
+                        .get("ui")
+                        .and_then(|v| v["output"]["id"].as_str()?.parse().ok()),
                     spectrum,
                     ..Playback::default()
                 };
@@ -254,6 +263,10 @@ impl Control {
                             } else if let Err(error) = result {
                                 let _ = events.send(Event::PlayerError(error));
                             }
+                        }
+                        Ok(Request::SaveProfile(id, profile, reply)) => {
+                            let result = player.save_profile(&settings, id, profile);
+                            let _ = reply.send(result);
                         }
                         Ok(Request::Queue(reply)) => {
                             let _ = reply.send(player.queue());
@@ -452,6 +465,8 @@ impl Engine {
 
 #[derive(Default)]
 struct Playback {
+    profiles: HashMap<String, pp_audio::DeviceProfile>,
+    preferred_device: Option<pp_audio::DeviceId>,
     engine: Option<Engine>,
     spectrum: Spectrum,
     view: PlayerState,
@@ -471,13 +486,82 @@ struct Playback {
     waveform_checked: Option<Instant>,
 }
 
+const PROFILES: &str = "audio.deviceProfiles";
+
+fn read_profiles(settings: &crate::settings::Settings) -> HashMap<String, pp_audio::DeviceProfile> {
+    let mut profiles = HashMap::new();
+    if let Some(serde_json::Value::Object(values)) = settings.get(PROFILES) {
+        for (id, value) in values {
+            if (id.is_empty() || id.parse::<pp_audio::DeviceId>().is_ok())
+                && let Ok(profile) = serde_json::from_value::<pp_audio::DeviceProfile>(value)
+                && profile.dsp.validate().is_ok()
+            {
+                profiles.insert(id, profile);
+            }
+        }
+    }
+    profiles
+}
+
+fn base_profile() -> pp_audio::DeviceProfile {
+    let mut p = pp_audio::DeviceProfile::default();
+    p.transport_fades.seek_ms = 12;
+    p
+}
+
+fn apply_profile(
+    audio: &mut Audio,
+    id: &str,
+    mut profile: pp_audio::DeviceProfile,
+    gain: pp_audio::ReplayGainMode,
+) -> Result<(), Failure> {
+    let result = if id.is_empty() {
+        profile.replay_gain = gain;
+        audio.set_default_profile(profile)
+    } else {
+        let id = id
+            .parse()
+            .map_err(|_| Failure::new("output", "Invalid output device ID."))?;
+        audio.set_device_profile(id, profile)
+    };
+    result.map_err(|e| Failure::new("profile", e.to_string()))
+}
+
 impl Playback {
+    fn save_profile(
+        &mut self,
+        settings: &crate::settings::Settings,
+        id: String,
+        profile: pp_audio::DeviceProfile,
+    ) -> Result<(), Failure> {
+        profile
+            .dsp
+            .validate()
+            .map_err(|e| Failure::new("profile", e.to_string()))?;
+        if !id.is_empty() && id.parse::<pp_audio::DeviceId>().is_err() {
+            return Err(Failure::new("output", "Invalid output device ID."));
+        }
+        let mut next = self.profiles.clone();
+        next.insert(id.clone(), profile.clone());
+        settings.set(
+            PROFILES.into(),
+            serde_json::to_value(&next).map_err(|e| Failure::new("profile", e.to_string()))?,
+        )?;
+        self.profiles = next;
+        if let Some(engine) = &mut self.engine {
+            apply_profile(&mut engine.audio, &id, profile, self.gain.mode)?;
+        }
+        Ok(())
+    }
     fn open_engine(&self, selection: DeviceSelection) -> Result<Engine, Failure> {
         let mut engine = Engine::open(selection, self.spectrum.clone())?;
         engine.audio.set_paused(true);
         engine.audio.set_volume(self.view.volume);
         engine.audio.set_muted(self.view.muted);
         engine.audio.set_repeat(self.view.repeat.into());
+        for (id, profile) in &self.profiles {
+            apply_profile(&mut engine.audio, id, profile.clone(), self.gain.mode)?;
+        }
         engine.audio.set_replay_gain(self.gain);
         engine.audio.set_waveform_analysis(!self.no_waveform);
         Ok(engine)
@@ -485,7 +569,12 @@ impl Playback {
 
     fn engine(&mut self) -> Result<&mut Engine, Failure> {
         if self.engine.is_none() {
-            self.engine = Some(self.open_engine(DeviceSelection::SystemDefault)?);
+            self.engine = Some(match self.preferred_device.as_ref() {
+                Some(id) => self
+                    .open_engine(DeviceSelection::Device(id.clone()))
+                    .or_else(|_| self.open_engine(DeviceSelection::SystemDefault))?,
+                None => self.open_engine(DeviceSelection::SystemDefault)?,
+            });
         }
         Ok(self.engine.as_mut().expect("opened engine"))
     }
@@ -1423,6 +1512,36 @@ impl crate::PlayerApi<'_> {
         Ok(())
     }
 
+    /// Device IDs are the stable IDs returned by output_devices. None edits the fallback.
+    pub fn sound_profile(&self, device: Option<&str>) -> pp_audio::DeviceProfile {
+        let profiles = read_profiles(&self.0.core.settings);
+        if let Some(override_profile) = device.and_then(|id| profiles.get(id)) {
+            return override_profile.clone();
+        }
+        let mut profile = profiles.get("").cloned().unwrap_or_else(base_profile);
+        profile.replay_gain = self.0.core.prefs.get().gain().mode;
+        profile
+    }
+
+    pub async fn set_sound_profile(
+        &self,
+        device: Option<String>,
+        profile: pp_audio::DeviceProfile,
+    ) -> Result<(), Failure> {
+        let (reply, rx) = oneshot::channel();
+        self.0
+            .core
+            .control
+            .tx
+            .send(Request::SaveProfile(
+                device.unwrap_or_default(),
+                profile,
+                reply,
+            ))
+            .map_err(|_| stopped())?;
+        rx.await.map_err(|_| stopped())?
+    }
+
     pub async fn output_devices(&self) -> Result<Vec<Device>, Failure> {
         blocking(|| {
             let mut devices = vec![Device {
@@ -1487,5 +1606,34 @@ impl crate::PlayerApi<'_> {
             .send(Request::Waveform(queue_id, reply))
             .map_err(|_| stopped())?;
         receiver.await.map_err(|_| stopped())
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn profiles_survive_restart_and_rejected_edits_preserve_last_good_sound() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = crate::settings::Settings::load(dir.path());
+        let mut worker = Playback::default();
+        let mut profile = base_profile();
+        profile.crossfade.duration_ms = 3200;
+        profile.dsp =
+            pp_audio::DspSettings::from_autoeq("Filter 1: ON PK Fc 240 Hz Gain -3 dB Q 1.5")
+                .unwrap();
+        worker
+            .save_profile(&settings, String::new(), profile.clone())
+            .unwrap();
+        let mut invalid = profile.clone();
+        invalid.dsp.eq[0].q = 0.;
+        assert!(
+            worker
+                .save_profile(&settings, String::new(), invalid)
+                .is_err()
+        );
+        let reopened = crate::settings::Settings::load(dir.path());
+        assert_eq!(read_profiles(&reopened).get(""), Some(&profile));
     }
 }

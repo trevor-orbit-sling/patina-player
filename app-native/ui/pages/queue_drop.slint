@@ -1,0 +1,6 @@
+export global QueueDrop {
+    pure callback track(int, int) -> data-transfer;
+    pure callback queue-item(string) -> data-transfer;
+    pure callback track-index(data-transfer, int) -> int;
+    pure callback item-id(data-transfer) -> string;
+}

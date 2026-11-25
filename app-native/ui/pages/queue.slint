@@ -1,0 +1,183 @@
+import { Theme, Icons, Label, Caption, Button, SectionHeader, Banner, EmptyState, LibraryRow, ContextMenu } from "../../../crates/pp-ui/ui/patina.slint";
+import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
+import { Shell, Playback, Entry } from "../state.slint";
+import { Connection } from "onboarding.slint";
+import { QueueDrop } from "queue_drop.slint";
+import { TracksModel } from "track_table.slint";
+
+export struct QueueRow { id: string, track-id: string, title: string, artist: string, album-id: string, artist-id: string, time: string }
+export global QueueModel {
+    in-out property <QueueRow> current;
+    in-out property <[QueueRow]> next;
+    in-out property <string> summary;
+    in-out property <string> error;
+    in-out property <bool> loading;
+    callback refresh();
+    callback command(string, string, string);
+}
+
+export component QueuePanel inherits Rectangle {
+    width: Theme.queue; background: Theme.roles.surface-container-low;
+    private property <[Entry]> revision: Playback.queue;
+    private property <string> current-id: Playback.queue-id;
+    private property <string> account: Connection.active-id;
+    private property <int> active;
+    private property <QueueRow> picked;
+    private property <int> drop-index;
+    private property <bool> show-drop: drop.has-drag;
+    changed revision => { QueueModel.refresh(); }
+    changed current-id => { QueueModel.refresh(); }
+    changed account => { QueueModel.refresh(); }
+    init => { QueueModel.refresh(); }
+    function insertion-at(y: length) -> int {
+        return clamp(floor((y + root.absolute-position.y - list.absolute-position.y + list.scroll-y + Theme.row-2 / 2) / Theme.row-2), 0, QueueModel.next.length);
+    }
+    drop := DropArea {
+        can-drop(e) => {
+            if QueueDrop.item-id(e.data) != "" {
+                root.drop-index = root.insertion-at(e.position.y);
+                return DragAction.move;
+            }
+            if QueueDrop.track-index(e.data, TracksModel.request-id) >= 0 {
+                root.drop-index = root.insertion-at(e.position.y);
+                return DragAction.copy;
+            }
+            return DragAction.none;
+        }
+        dropped(e) => {
+            let id = QueueDrop.item-id(e.data);
+            let index = QueueDrop.track-index(e.data, TracksModel.request-id);
+            let before = root.drop-index < QueueModel.next.length ? QueueModel.next[root.drop-index].id : "";
+            if id != "" {
+                QueueModel.command("move", id, before);
+                return DragAction.move;
+            }
+            if index >= 0 {
+                TracksModel.perform(index, 2, before);
+                return DragAction.copy;
+            }
+            return DragAction.none;
+        }
+    }
+    function menu-for(row: QueueRow, x: length, y: length) {
+        if row.id != "" { root.picked = row; keys.focus(); menu.open-at(x,y); }
+    }
+    function move(index: int) {
+        root.active = clamp(index, QueueModel.current.id != "" ? -1 : 0, max(0, QueueModel.next.length - 1));
+        if root.active >= 0 { list.reveal(root.active); }
+    }
+    function nudge(index: int, direction: int) {
+        let destination = index + direction;
+        if index >= 0 && destination >= 0 && destination < QueueModel.next.length {
+            let before = direction < 0 ? destination : destination + 1;
+            QueueModel.command("move", QueueModel.next[index].id, before < QueueModel.next.length ? QueueModel.next[before].id : "");
+            root.move(destination);
+        }
+    }
+    VerticalLayout {
+        padding: Theme.space-3; spacing: Theme.space-2;
+        SectionHeader {
+            title: "Queue";
+            Button {
+                kind: icon; icon: Icons.trash-2; label: "Clear queue";
+                enabled: QueueModel.current.id != "" || QueueModel.next.length > 0;
+                activated => { QueueModel.command("clear","",""); }
+            }
+            Button { kind: icon; icon: Icons.x; label: "Close queue"; activated => { Shell.queue-open = false; } }
+        }
+        if QueueModel.summary != "": Caption { text: QueueModel.summary; accessible-live-region: polite; }
+        if QueueModel.error != "": Banner { error: true; message: QueueModel.error; action: "Try again"; action-invoked => { QueueModel.refresh(); } }
+        if QueueModel.current.id == "" && QueueModel.next.length == 0 && QueueModel.error == "": EmptyState {
+            vertical-stretch: 1;
+            title: QueueModel.loading ? "Loading queue…" : "The queue is empty";
+            message: QueueModel.loading ? "" : "Play an album or add tracks to the queue.";
+            icon: Icons.list-music;
+        }
+        keys := FocusScope {
+            vertical-stretch: 1; visible: QueueModel.current.id != "" || QueueModel.next.length > 0;
+            accessible-role: AccessibleRole.list; accessible-label: "Queue tracks";
+            key-pressed(e) => {
+                let item = root.active < 0 ? QueueModel.current : QueueModel.next[root.active];
+                if e.modifiers.alt && e.text == Key.UpArrow { root.nudge(root.active, -1); }
+                else if e.modifiers.alt && e.text == Key.DownArrow { root.nudge(root.active, 1); }
+                else if e.text == Key.UpArrow { root.move(root.active - 1); }
+                else if e.text == Key.DownArrow { root.move(root.active + 1); }
+                else if e.text == Key.Home { root.move(-1); }
+                else if e.text == Key.End { root.move(QueueModel.next.length - 1); }
+                else if e.text == Key.Return && item.id != "" { QueueModel.command("play", item.id, ""); }
+                else if e.text == Key.Delete && item.id != "" { QueueModel.command("remove", item.id, ""); }
+                else if e.modifiers.shift && e.text == Key.F10 { root.menu-for(item, 0px, Theme.headerbar); }
+                else if e.text == Key.Escape { Shell.queue-open = false; }
+                else { return reject; }
+                return accept;
+            }
+            VerticalLayout {
+                spacing: Theme.space-1;
+                if QueueModel.current.id != "": Caption { height: 25px; text: "Now playing"; font-weight: 650; }
+                if QueueModel.current.id != "": LibraryRow {
+                    kind: two-line; height: Theme.row-2; tab-stop: false; current: true;
+                    title: QueueModel.current.title; artist: QueueModel.current.artist; art: Playback.cover; time: QueueModel.current.time;
+                    preview: keys.has-focus && root.active < 0 ? focus : rest;
+                    activated => { root.active = -1; keys.focus(); }
+                    context-requested(x,y) => {
+                        root.active = -1;
+                        root.menu-for(QueueModel.current, self.absolute-position.x - menu.absolute-position.x + x, self.absolute-position.y - menu.absolute-position.y + y);
+                    }
+                }
+                if QueueModel.next.length > 0: Caption { height: 25px; text: "Next up"; font-weight: 650; }
+                list := VirtualViewport {
+                    drag-scroll: false;
+                    vertical-stretch: 1;
+                    count: QueueModel.next.length; row-height: Theme.row-2;
+                    for i in list.slot-count: slot := Rectangle {
+                        property <int> index: list.first + i;
+                        property <QueueRow> item: QueueModel.next[index];
+                        property <bool> marker: root.show-drop && root.drop-index == index && !drag.dragging;
+                        y: index * Theme.row-2; width: list.content-width; height: Theme.row-2;
+                        drag := DragArea {
+                            data: QueueDrop.queue-item(slot.item.id);
+                            allow-move: true;
+                            LibraryRow {
+                                x: 2px; width: max(1px, parent.width - 4px); height: Theme.row-2 - 4px;
+                                kind: two-line; tab-stop: false;
+                                title: slot.item.title; artist: slot.item.artist; time: slot.item.time;
+                                dragging: drag.dragging; drop-target: slot.marker;
+                                preview: keys.has-focus && root.active == slot.index ? focus : rest;
+                                activated => { root.active = slot.index; keys.focus(); }
+                                double-activated => { QueueModel.command("play",slot.item.id,""); }
+                                context-requested(x,y) => {
+                                    root.active = slot.index;
+                                    root.menu-for(slot.item, self.absolute-position.x - menu.absolute-position.x + x, self.absolute-position.y - menu.absolute-position.y + y);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if show-drop && drop-index == QueueModel.next.length: Rectangle {
+        x: Theme.space-3; width: parent.width - 2 * Theme.space-3; height: 2px;
+        y: max(Theme.control, min(root.height - 10px, list.absolute-position.y - root.absolute-position.y + QueueModel.next.length * Theme.row-2 - list.scroll-y));
+        background: Theme.roles.primary;
+    }
+    menu := ContextMenu {
+        label: root.picked.title;
+        actions: [
+            {title: "Play now", icon: Icons.play, hint: "Enter", disabled: root.picked.id == QueueModel.current.id, divider-before: false},
+            {title: "Play next", icon: Icons.list-start, hint: "", disabled: root.picked.id == QueueModel.current.id, divider-before: false},
+            {title: "Remove from queue", icon: Icons.trash-2, hint: "Delete", disabled: false, divider-before: false},
+            {title: "Go to album", icon: Icons.disc-3, hint: "", disabled: root.picked.album-id == "", divider-before: true},
+            {title: "Go to artist", icon: Icons.mic-vocal, hint: "", disabled: root.picked.artist-id == "", divider-before: false},
+            {title: "Clear queue", icon: Icons.trash-2, hint: "", disabled: false, divider-before: true}
+        ];
+        invoked(i) => {
+            if i == 0 { QueueModel.command("play", root.picked.id, ""); }
+            else if i == 1 { QueueModel.command("move", root.picked.id, QueueModel.next.length > 0 ? QueueModel.next[0].id : ""); }
+            else if i == 2 { QueueModel.command("remove", root.picked.id, ""); }
+            else if i == 3 { Shell.navigate("Album", root.picked.album-id + "\n" + root.picked.track-id); }
+            else if i == 4 { Shell.navigate("Artist", root.picked.artist-id); }
+            else { QueueModel.command("clear","",""); }
+        }
+    }
+}

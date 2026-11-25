@@ -1,80 +1,177 @@
 use crate::{Context, View, model, raster};
-use pp_app::{App, Failure};
-use pp_ui::{HomeModel, MainWindow, RecordTile};
+use pp_app::{App, Failure, library::Browse};
+use pp_ui::{Connection, HomeModel, HomeShelf, MainWindow, RecordTile};
 use slint::{ComponentHandle, Model};
 
+use super::albums::actions;
+
 pub fn install(ui: &MainWindow, ctx: &Context) {
+    let home = ui.global::<HomeModel>();
+    {
+        let ctx = ctx.clone();
+        let weak = ui.as_weak();
+        home.on_play(move |kind, id, command| {
+            let Some(ui) = weak.upgrade() else { return };
+            let target = ui.global::<Connection>().get_active_id().to_string();
+            let kind = kind.to_string();
+            let id = id.to_string();
+            ctx.submit(move |app, _| async move {
+                if account(&app) != target {
+                    return Ok(());
+                }
+                let tracks = actions::tracks(&app, &kind, id).await?;
+                actions::play(&app, tracks, command).await
+            });
+        });
+    }
+    {
+        let ctx = ctx.clone();
+        home.on_shuffle(move || {
+            ctx.submit(|app, _| async move { app.player().shuffle_all().await });
+        });
+    }
     let ctx = ctx.clone();
-    ui.global::<HomeModel>().on_play(move |id| {
-        let id = id.to_string();
-        ctx.submit(move |app, _| async move {
-            let tracks = app.library().album_track_ids(id).await?;
-            app.player().play_now(tracks, None).await
+    home.on_refresh(move || {
+        ctx.submit(|app, view| async move {
+            tokio::spawn(async move {
+                let _ = refresh(&app, &view).await;
+            });
+            Ok(())
         });
     });
 }
-pub async fn refresh(app: &App, view: &View) -> Result<(), Failure> {
-    let account = app
-        .server()
+
+fn account(app: &App) -> String {
+    app.server()
         .list()
         .into_iter()
         .find(|s| s.active)
-        .map(|s| s.id);
-    let shelf = app
-        .library()
-        .home()
-        .await?
-        .into_iter()
-        .find(|s| s.id == "recently-added");
-    let albums = shelf.map(|s| s.albums).unwrap_or_default();
-    let covers = albums
-        .iter()
-        .enumerate()
-        .filter_map(|(i, a)| Some((i, a.id.clone(), a.cover_id.clone()?)))
-        .collect::<Vec<_>>();
-    let source = account.clone().unwrap_or_default();
-    view.update(move |ui| {
-        if ui.global::<pp_ui::Connection>().get_active_id() != source {
-            return;
+        .map_or_else(String::new, |s| s.id)
+}
+
+pub async fn refresh(app: &App, view: &View) -> Result<(), Failure> {
+    let source = account(app);
+    match read(app, view, &source).await {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            view.update(move |ui| {
+                if ui.global::<Connection>().get_active_id() != source {
+                    return;
+                }
+                let home = ui.global::<HomeModel>();
+                home.set_loading(false);
+                home.set_error(error.message.into());
+            });
+            Ok(())
         }
-        ui.global::<HomeModel>().set_albums(model(
-            albums
+    }
+}
+
+async fn read(app: &App, view: &View, source: &str) -> Result<(), Failure> {
+    let mut shelves = Vec::new();
+    let mut covers = Vec::new();
+    for shelf in app.library().home().await? {
+        let title = match shelf.id {
+            "recently-added" => "Recently added",
+            "recently-played" => "Recently played",
+            "favourite-albums" => "Favourite albums",
+            _ => "Random picks",
+        };
+        if shelf.albums.is_empty() {
+            continue;
+        }
+        let mut tiles = Vec::new();
+        for album in shelf.albums {
+            if let Some(cover) = album.cover_id {
+                covers.push((shelves.len(), tiles.len(), album.id.clone(), cover));
+            }
+            tiles.push((
+                album.id,
+                album.title,
+                album.artist,
+                album.artist_id,
+                album.favourite,
+            ));
+        }
+        shelves.push((title, "Album", tiles));
+    }
+    let playlists = app
+        .library()
+        .playlists(Some(Browse {
+            limit: Some(16),
+            ..Default::default()
+        }))
+        .await?;
+    if !playlists.items.is_empty() {
+        shelves.push((
+            "Mixes",
+            "Playlist",
+            playlists
+                .items
                 .into_iter()
-                .map(|a| RecordTile {
-                    id: a.id.into(),
-                    title: a.title.into(),
-                    artist: a.artist.into(),
-                    art: Default::default(),
+                .map(|p| {
+                    (
+                        p.id,
+                        p.name,
+                        actions::counted(p.track_count, "track", "tracks"),
+                        String::new(),
+                        false,
+                    )
                 })
                 .collect(),
-        ))
+        ));
+    }
+    let target = source.to_owned();
+    view.update(move |ui| {
+        if ui.global::<Connection>().get_active_id() != target {
+            return;
+        }
+        let home = ui.global::<HomeModel>();
+        home.set_shelves(model(
+            shelves
+                .into_iter()
+                .map(|(title, route, albums)| HomeShelf {
+                    title: title.into(),
+                    route: route.into(),
+                    albums: model(
+                        albums
+                            .into_iter()
+                            .map(|(id, title, artist, artist_id, favourite)| RecordTile {
+                                id: id.into(),
+                                title: title.into(),
+                                artist: artist.into(),
+                                artist_id: artist_id.into(),
+                                favourite,
+                                art: Default::default(),
+                            })
+                            .collect(),
+                    ),
+                })
+                .collect(),
+        ));
+        home.set_loading(false);
+        home.set_error("".into());
     });
     let app = app.clone();
     let view = view.clone();
+    let source = source.to_owned();
     tokio::spawn(async move {
-        for (i, id, cover) in covers {
-            if app
-                .server()
-                .list()
-                .into_iter()
-                .find(|s| s.active)
-                .map(|s| s.id)
-                != account
-            {
+        for (shelf, index, id, cover) in covers {
+            if account(&app) != source {
                 break;
             }
-            if let Ok(pixels) = app.covers().rgba(&cover, 300).await {
-                let source = account.clone().unwrap_or_default();
+            if let Ok(pixels) = app.covers().rgba(&cover, 192).await {
+                let source = source.clone();
                 view.update(move |ui| {
-                    if ui.global::<pp_ui::Connection>().get_active_id() != source {
+                    if ui.global::<Connection>().get_active_id() != source {
                         return;
                     }
-                    let rows = ui.global::<HomeModel>().get_albums();
-                    if let Some(mut album) = rows.row_data(i)
-                        && album.id == id
+                    if let Some(shelf) = ui.global::<HomeModel>().get_shelves().row_data(shelf)
+                        && let Some(mut row) = shelf.albums.row_data(index)
+                        && row.id == id
                     {
-                        album.art = raster(pixels);
-                        rows.set_row_data(i, album);
+                        row.art = raster(pixels);
+                        shelf.albums.set_row_data(index, row);
                     }
                 });
             }

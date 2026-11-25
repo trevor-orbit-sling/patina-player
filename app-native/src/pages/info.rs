@@ -1,6 +1,6 @@
 use crate::{Context, View, model, raster};
 use pp_app::{App, Failure, info::InfoEvent};
-use pp_ui::{InfoLink, InfoModel, MainWindow, SimilarArtist};
+use pp_ui::{NPInfoLink, InfoModel, MainWindow, SimilarArtist};
 use slint::ComponentHandle;
 
 async fn fetch(app: &App, view: &View, kind: String, id: String) -> Result<(), Failure> {
@@ -73,7 +73,7 @@ async fn fetch(app: &App, view: &View, kind: String, id: String) -> Result<(), F
         state.set_links(model(
             info.links
                 .into_iter()
-                .map(|link| InfoLink {
+                .map(|link| NPInfoLink {
                     label: link.label.into(),
                     url: link.url.into(),
                 })

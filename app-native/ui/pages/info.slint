@@ -1,6 +1,6 @@
 import { Theme, Button, Caption, Label, Popover, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
 import { Shell } from "../state.slint";
-export struct InfoLink { label: string, url: string }
+export struct NPInfoLink { label: string, url: string }
 export struct SimilarArtist { id: string, name: string }
 export global InfoModel {
     in-out property <string> kind;
@@ -10,7 +10,7 @@ export global InfoModel {
     in-out property <image> art;
     in-out property <string> text;
     in-out property <string> state;
-    in-out property <[InfoLink]> links;
+    in-out property <[NPInfoLink]> links;
     in-out property <[SimilarArtist]> similar;
     callback load(string, string);
     callback external(string);

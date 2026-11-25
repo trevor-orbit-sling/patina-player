@@ -1,0 +1,6 @@
+{
+  "status": "load limit never held",
+  "mode_hz": 180,
+  "threshold": 8,
+  "invalid_attempt_max_loads": []
+}

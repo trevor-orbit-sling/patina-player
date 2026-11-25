@@ -1,0 +1,47 @@
+import { Theme } from "theme.slint";
+import { Caption, Label } from "base.slint";
+import { Button, Segmented } from "buttons.slint";
+import { Skeleton } from "library.slint";
+
+export struct QualityFormat { id: string, label: string, available: bool, reason: string }
+export component QualityPickerBody inherits VerticalLayout {
+    in property <string> format;
+    in property <int> rate: 192;
+    in property <[QualityFormat]> formats;
+    in property <[string]> rates: ["96","128","192","256","320"];
+    in property <int> rate-index: 2;
+    in property <string> preferred-format: "opus";
+    in property <string> source: "The file exactly as it is on the server.";
+    in property <bool> checking;
+    in property <string> note;
+    in property <bool> retryable;
+    in property <bool> pending;
+    in property <bool> applying;
+    callback choose(string, int);
+    callback retry();
+    callback apply-now();
+    callback next-song();
+    spacing: Theme.space-2;
+    HorizontalLayout { spacing: Theme.space-2;
+        Button { kind: chip; label: "Original"; selected: root.format == ""; activated => { root.choose("",0); } }
+        Button { kind: chip; label: "Convert on the server"; selected: root.format != ""; enabled: root.preferred-format != ""; activated => { root.choose(root.preferred-format,root.rate); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    Caption { text: root.source; wrap: word-wrap; }
+    if root.checking: Skeleton { height: Theme.control; accessible-role: text; accessible-label: "Checking server formats"; }
+    if !root.checking: HorizontalLayout { spacing: Theme.space-2;
+        for f in root.formats: Button { kind: chip; label: f.label; enabled: root.format != "" && f.available; selected: root.format == f.id; activated => { root.choose(f.id,root.rate); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    Segmented { label: "Bitrate in kilobits per second"; enabled: root.format != ""; options: root.rates; current: root.rate-index;
+        changed(i) => { root.choose(root.format,root.rates[i].to-float()); }
+    }
+    Caption { text: root.format == "" ? "Choose Convert on the server to set a bitrate." : root.rate + " kbps · about " + round(root.rate * 0.45) + " MB per hour"; }
+    for f in root.formats: Caption { visible: !f.available && f.reason != ""; height: self.visible ? self.preferred-height : 0px; text: f.reason; wrap: word-wrap; }
+    if root.note != "": Caption { text: root.note; wrap: word-wrap; }
+    if root.retryable: Button { label: "Check again"; activated => { root.retry(); } }
+    if root.pending: HorizontalLayout { spacing: Theme.space-2;
+        Button { label: "This song now"; busy: root.applying; activated => { root.apply-now(); } }
+        Button { kind: tonal; label: "From the next song"; enabled: !root.applying; activated => { root.next-song(); } }
+    }
+}

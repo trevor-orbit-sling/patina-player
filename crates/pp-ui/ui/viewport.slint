@@ -1,0 +1,54 @@
+import { Theme } from "theme.slint";
+import { Scrollbar } from "surfaces.slint";
+
+// The parent supplies only the delegates in [first, first + visible). The
+// Flickable still owns the full extent, wheel handling and kinetic scrolling.
+export component VirtualViewport inherits Rectangle {
+    in property <int> count;
+    in property <int> columns: 1;
+    in property <length> row-height: Theme.row-2;
+    in property <length> content-width: self.width - 14px;
+    in property <length> leading;
+    in property <bool> drag-scroll: true;
+    out property <length> scroll-y: -view.viewport-y;
+    out property <length> scroll-x: -view.viewport-x;
+    out property <int> first: max(0, floor((scroll-y - leading) / max(1px, row-height)) - 1) * columns;
+    out property <int> slot-count: max(0, min(count - first, (ceil(view.height / max(1px, row-height)) + 3) * columns));
+    private property <length> horizontal-extent: max(0px, view.viewport-width - view.width);
+    private property <length> horizontal-gutter: horizontal-extent > 0px ? 14px : 0px;
+    private property <length> extent: max(0px, view.viewport-height - view.height);
+    callback window-changed(int, int);
+    changed first => { root.window-changed(first, slot-count); }
+    changed slot-count => { root.window-changed(first, slot-count); }
+    public function scroll-to-x(x: length) { view.viewport-x = -clamp(x, 0px, horizontal-extent); }
+    public function reveal-column(start: length, size: length) {
+        if start < scroll-x { scroll-to-x(start); }
+        if start + size > scroll-x + view.width { scroll-to-x(start + size - view.width); }
+    }
+    public function scroll-to(y: length) { view.viewport-y = -clamp(y, 0px, extent); }
+    public function reveal(index: int) {
+        let top = leading + floor(index / max(1, columns)) * row-height;
+        if top < scroll-y { scroll-to(top); }
+        if top + row-height > scroll-y + view.height { scroll-to(top + row-height - view.height); }
+    }
+    view := Flickable {
+        interactive: root.drag-scroll;
+        width: max(0px, root.width - 14px); height: max(0px, root.height - root.horizontal-gutter);
+        viewport-width: max(self.width, root.content-width);
+        viewport-height: max(self.height, root.leading + ceil(root.count / max(1, root.columns)) * root.row-height);
+        @children
+    }
+    if extent > 0px: Scrollbar {
+        x: parent.width - self.width; height: view.height;
+        visible-fraction: view.height / view.viewport-height;
+        position: root.scroll-y / root.extent;
+        scrolled(fraction) => { root.scroll-to(fraction * root.extent); }
+    }
+    if horizontal-extent > 0px: Scrollbar {
+        x: (view.width - self.width) / 2; y: view.height + (self.width - self.height) / 2;
+        height: view.width; transform-rotation: -90deg;
+        visible-fraction: view.width / view.viewport-width;
+        position: root.scroll-x / root.horizontal-extent;
+        scrolled(fraction) => { root.scroll-to-x(fraction * root.horizontal-extent); }
+    }
+}
