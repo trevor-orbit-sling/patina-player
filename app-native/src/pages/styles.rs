@@ -169,9 +169,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         let path = path.to_string();
         let cache = cache.clone();
         c.submit(move |_, view| async move {
-            let result = destination(&path)
-                .and_then(|p| read_file(p.to_string_lossy().as_ref(), pp_styles::MAX_BYTES))
-                .and_then(|b| inspect(&b));
+            let result = read_file(&path, pp_styles::MAX_BYTES).and_then(|b| inspect(&b));
             let result = result.map(|(style, rows)| {
                 let name = style.metadata.name.clone();
                 *cache.lock().unwrap() = Some(style);
@@ -257,4 +255,23 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             Ok(())
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn symfonium_roles_survive_patina_export_and_reopen() {
+        let (converted, report) = inspect(include_bytes!(
+            "../../../crates/pp-styles/tests/fixtures/colors.json"
+        ))
+        .unwrap();
+        assert!(!report.is_empty());
+        let value = serde_json::to_value(&converted).unwrap();
+        let theme = patched_theme(&ThemeSettings::default(), &value["theme"]).unwrap();
+        let pair = theme.schemes.as_ref().unwrap();
+        assert_eq!(pair.light.primary.0, "#1459B3");
+        let exported = pp_styles::export(&converted).unwrap();
+        assert_eq!(inspect(&exported).unwrap().0, converted);
+    }
 }
