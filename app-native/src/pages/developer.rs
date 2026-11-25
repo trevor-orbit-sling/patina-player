@@ -5,7 +5,7 @@ use slint::ComponentHandle;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
@@ -18,9 +18,65 @@ struct Frames {
 #[derive(Default)]
 struct Counters {
     events: Option<tokio::sync::broadcast::Receiver<Event>>,
-    calls: Vec<u128>,
+    last_memory: Option<(Instant, String)>,
     since: Option<Instant>,
 }
+#[derive(Default)]
+struct Timing {
+    count: u64,
+    errors: u64,
+    recent: std::collections::VecDeque<u128>,
+}
+type CallSite = &'static std::panic::Location<'static>;
+static TIMINGS: LazyLock<Mutex<std::collections::HashMap<CallSite, Timing>>> =
+    LazyLock::new(Default::default);
+
+pub(crate) fn record(site: CallSite, elapsed: Duration, failed: bool) {
+    let mut all = TIMINGS.lock().unwrap();
+    let entry = all.entry(site).or_default();
+    entry.count += 1;
+    entry.errors += u64::from(failed);
+    if entry.recent.len() == 120 {
+        entry.recent.pop_front();
+    }
+    entry.recent.push_back(elapsed.as_micros());
+}
+
+fn timings() -> Vec<(String, String, String, String)> {
+    let all = TIMINGS.lock().unwrap();
+    let mut rows = all
+        .iter()
+        .map(|(site, t)| {
+            let mut times = t.recent.iter().copied().collect::<Vec<_>>();
+            times.sort_unstable();
+            let percentile = |p: usize| times[(p * times.len()).div_ceil(100) - 1];
+            let file = std::path::Path::new(site.file())
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy();
+            let label = format!("{file}:{}", site.line());
+            let count = if t.errors > 0 {
+                format!("{} ({} failed)", t.count, t.errors)
+            } else {
+                t.count.to_string()
+            };
+            (percentile(95), label, count, percentile(50))
+        })
+        .collect::<Vec<_>>();
+    rows.sort_by_key(|row| std::cmp::Reverse(row.0));
+    rows.into_iter()
+        .take(8)
+        .map(|(p95, label, count, p50)| {
+            (
+                label,
+                count,
+                format!("{:.1}", p50 as f64 / 1000.),
+                format!("{:.1}", p95 as f64 / 1000.),
+            )
+        })
+        .collect()
+}
+
 pub fn install(ui: &MainWindow, ctx: &Context) {
     let g = ui.global::<Developer>();
     g.set_development(cfg!(debug_assertions));
@@ -71,15 +127,16 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     let counts = Arc::new(Mutex::new(Counters::default()));
     let last = Rc::new(Cell::new(Instant::now()));
     let (c, r, f, t) = (counts.clone(), ctx.clone(), frames.clone(), last.clone());
-    g.on_reset(move || {
+    g.on_reset(|| TIMINGS.lock().unwrap().clear());
+    g.on_monitor(move |open| {
         *f.borrow_mut() = Frames::default();
         t.set(Instant::now());
         let c = c.clone();
         r.submit(move |app, _| async move {
             *c.lock().unwrap() = Counters {
-                events: Some(app.subscribe()),
+                events: open.then(|| app.subscribe()),
                 since: Some(Instant::now()),
-                calls: vec![],
+                last_memory: None,
             };
             Ok(())
         });
@@ -105,29 +162,30 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         let counts = counts.clone();
         c.submit(move |app, view| async move {
             let start = Instant::now();
-            let snapshot = app.diagnostics().snapshot().await;
-            let memory = snapshot
-                .ok()
-                .and_then(|s| {
-                    s["memory"]
-                        .as_array()
-                        .map(|m| m.iter().filter_map(|p| p["pssBytes"].as_u64()).sum())
-                })
-                .map(super::general::size)
-                .unwrap_or_else(|| "Not reported".into());
+            let cached = counts
+                .lock()
+                .unwrap()
+                .last_memory
+                .clone()
+                .filter(|(at, _)| at.elapsed() < Duration::from_secs(5));
+            let memory = if let Some((_, s)) = cached {
+                s
+            } else {
+                let snapshot = app.diagnostics().snapshot().await;
+                let memory = snapshot
+                    .ok()
+                    .and_then(|s| {
+                        s["memory"]
+                            .as_array()
+                            .map(|m| m.iter().filter_map(|p| p["pssBytes"].as_u64()).sum())
+                    })
+                    .map(super::general::size)
+                    .unwrap_or_else(|| "Not reported".into());
+                counts.lock().unwrap().last_memory = Some((start, memory.clone()));
+                memory
+            };
+            let calls = timings();
             let mut counts = counts.lock().unwrap();
-            counts.calls.push(start.elapsed().as_micros());
-            if counts.calls.len() > 120 {
-                counts.calls.remove(0);
-            }
-            let mut times = counts.calls.clone();
-            times.sort_unstable();
-            let call = format!(
-                "{} · p50 {:.1} · p95 {:.1} ms",
-                times.len(),
-                times[(times.len() - 1) / 2] as f64 / 1000.,
-                times[(times.len() - 1) * 95 / 100] as f64 / 1000.
-            );
             let mut events = 0;
             if let Some(rx) = &mut counts.events {
                 loop {
@@ -153,7 +211,17 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 let g = ui.global::<Developer>();
                 if g.get_open() {
                     g.set_memory(memory.into());
-                    g.set_calls(call.into());
+                    g.set_calls(crate::model(
+                        calls
+                            .into_iter()
+                            .map(|(name, n, p50, p95)| pp_ui::CallTiming {
+                                name: name.into(),
+                                n: n.into(),
+                                p50: p50.into(),
+                                p95: p95.into(),
+                            })
+                            .collect(),
+                    ));
                     g.set_events(format!("{:.0} /s", f64::from(events) / dt).into());
                 }
             });
