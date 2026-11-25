@@ -15,10 +15,13 @@ s = Session("now-playing-n5")
 rate = os.environ.get("PP_PROOF_RATE", "60")
 assert rate in ("30", "60")
 binary = ROOT / "target/release/patina-player-native"
+allow_provisional = os.environ.get("PP_PROVISIONAL") == "1"
+observed_loads = []
 
 def load():
     value = os.getloadavg()[0]
-    if value >= 8:
+    observed_loads.append(value)
+    if value >= 8 and not allow_provisional:
         raise RuntimeError(f"Discarded: load {value:.2f} is not below 8")
     return value
 
@@ -61,6 +64,7 @@ try:
     activity = [line for line in log.read_text().splitlines() if "Spectrum input sample" in line]
     assert activity, "No spectrum activity diagnostic was observed"
     result = {"rate": int(rate), "spectrumOn": on, "spectrumOff": off, "spectrumActivity": activity,
+              "provisional": any(value >= 8 for value in observed_loads), "allObservedLoads": observed_loads,
               "binarySha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
               "sourceCommit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
               "note": "Private Mutter and PipeWire null sink; isolated cached 90-second generated pink noise with dev account metadata; release binary, two 8-second samples per state."}
