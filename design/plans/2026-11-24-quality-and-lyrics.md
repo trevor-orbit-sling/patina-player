@@ -275,3 +275,9 @@ Interaction rules (S4 + DESIGN.md): every visible control responds to pointer an
 invisible sits above controls; clicking or dragging anywhere on the progress/waveform seeks;
 Escape, the collapse button and the back/close affordance always leave Now Playing; overlays close by
 Escape, outside click and their close button (S4.3.3).
+
+**Decision (Trevor, 2026-11-25): implement the v2 mockup** (`design/mockups/now-playing-v2.html`).
+Benchy's call on the variant: **A · Lyrics left is the default** (Trevor's own sketch, closest to
+the iPod), with **B · over colour** and **C · under cover** selectable as lyric layouts in Settings >
+Now Playing (replacing Split/Immersive), plus the 3-line / full-list toggle. Lyrics are shown by
+default; with no lyrics the layout falls back to the balanced cover view.
