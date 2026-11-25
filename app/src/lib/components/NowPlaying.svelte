@@ -49,7 +49,9 @@
    */
   type LyricsLayout = 'split' | 'immersive';
   const layouts: Segment<LyricsLayout>[] = [{ value: 'split', label: 'Split' }, { value: 'immersive', label: 'Immersive' }];
-  const layout = $derived(prefs.get<{ layout: LyricsLayout }>('lyrics', { layout: 'split' }).layout === 'immersive' ? 'immersive' : 'split');
+  const savedLayout = $derived(prefs.get<{ layout: string }>('lyrics', { layout: 'split' }).layout);
+  // Native migrates the shared preference when it first loads.
+  const layout = $derived(savedLayout === 'immersive' || savedLayout === 'over-colour' ? 'immersive' : 'split');
   const lyricsOn = $derived(shell.lyrics && !!queueId);
   let art = $state<HTMLDivElement>();
   let side = $state<HTMLDivElement>();
