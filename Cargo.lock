@@ -5762,6 +5762,7 @@ dependencies = [
  "pp-audio",
  "pp-desktop",
  "pp-library",
+ "pp-styles",
  "pp-subsonic",
  "pp-theme",
  "rusqlite",

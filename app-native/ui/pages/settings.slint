@@ -7,6 +7,7 @@ import { PlayingPreferencesPanel } from "playing_preferences.slint";
 import { ShortcutsPanel } from "shortcuts.slint";
 import { PlaybackSettingsPanel } from "playback_settings.slint";
 import { AboutPanel } from "about.slint";
+import { StylesPanel } from "styles.slint";
 export component SettingsPage inherits Rectangle {
     private property <string> tab: Shell.page-id;
     changed tab => { view.viewport-y = 0px; }
@@ -14,7 +15,7 @@ export component SettingsPage inherits Rectangle {
     private property <string> removal-name;
     VerticalLayout { padding: Theme.space-5; spacing: Theme.space-3;
         Label { text: "Settings"; font-size: Theme.text-2xl; font-weight: 650; }
-        tabs := Segmented { height: Theme.control; label: "Settings tab"; options: ["General", "Server", "Playback", "Appearance", "Now Playing", "Shortcuts", "About"]; current: Shell.page-id == "General" ? 0 : Shell.page-id == "Server" ? 1 : Shell.page-id == "Playback" ? 2 : Shell.page-id == "Now Playing" ? 4 : Shell.page-id == "Shortcuts" ? 5 : Shell.page-id == "About" ? 6 : 3;
+        tabs := Segmented { height: Theme.control; label: "Settings tab"; options: ["General", "Server", "Playback", "Appearance", "Now Playing", "Shortcuts", "Styles", "About"]; current: Shell.page-id == "General" ? 0 : Shell.page-id == "Server" ? 1 : Shell.page-id == "Playback" ? 2 : Shell.page-id == "Now Playing" ? 4 : Shell.page-id == "Shortcuts" ? 5 : Shell.page-id == "Styles" ? 6 : Shell.page-id == "About" ? 7 : 3;
             changed(i) => { Shell.navigate("Settings",self.options[i]); }
         }
         view := Flickable {
@@ -25,6 +26,7 @@ export component SettingsPage inherits Rectangle {
                 if Shell.page-id == "Shortcuts": ShortcutsPanel {}
                 if Shell.page-id == "Playback": PlaybackSettingsPanel {}
                 if Shell.page-id == "About": AboutPanel {}
+                if Shell.page-id == "Styles": StylesPanel {}
                 if Shell.page-id == "General": GeneralPanel {}
                 if Shell.page-id == "Server": VerticalLayout {
                     spacing: 10px;
