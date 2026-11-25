@@ -68,3 +68,7 @@ was stopped while system load remained high; no new CPU or PSS numbers were reco
 The native spectrum now defaults to 30 Hz, with a 60 Hz proof override. The historical
 sample above predates the position/state redraw changes and is not a measurement of them.
 The remaining unchecked keyboard/state proofs are follow-ups for the polish work.
+
+Final release-priority check: `just check` passed `cargo fmt --check` and workspace
+clippy, then was terminated by signal 15 while compiling `cargo test --workspace`.
+Workspace tests and the remaining check stages did not complete in this invocation.
