@@ -74,13 +74,39 @@ fn sync_status(view: &View, status: SyncStatus) {
 // Position is published separately at 20 Hz. Reprojecting the entire player state
 // for each tick needlessly invalidates unrelated bindings.
 fn same_transport_state(a: &PlayerState, b: &PlayerState) -> bool {
-    let mut a = a.clone();
-    let mut b = b.clone();
-    a.position_secs = 0.;
-    b.position_secs = 0.;
-    a.revision = 0;
-    b.revision = 0;
-    a == b
+    let mut left = a.clone();
+    let mut right = b.clone();
+    left.position_secs = 0.;
+    right.position_secs = 0.;
+    left.revision = 0;
+    right.revision = 0;
+    // Measured bitrate changes while decoding. A lossless chip does not display
+    // it; a lossy chip needs at most one update per displayed second.
+    if let Some(stream) = left.stream.as_mut() {
+        stream.bitrate_kbps = None;
+    }
+    if let Some(stream) = right.stream.as_mut() {
+        stream.bitrate_kbps = None;
+    }
+    if left != right {
+        return false;
+    }
+    match (a.stream, b.stream) {
+        (Some(old), Some(new)) if old.bitrate_kbps != new.bitrate_kbps => {
+            ignore_bitrate_change(new.codec, a.position_secs as f32, b.position_secs as f32)
+        }
+        _ => true,
+    }
+}
+
+fn ignore_bitrate_change(codec: &str, before: f32, after: f32) -> bool {
+    let codec = codec.to_ascii_lowercase();
+    let lossless = codec.starts_with("pcm")
+        || matches!(
+            codec.as_str(),
+            "flac" | "alac" | "wav" | "aiff" | "aif" | "ape" | "wv" | "dsf" | "dff"
+        );
+    lossless || position_bucket(before, false) == position_bucket(after, false)
 }
 
 fn position_bucket(value: f32, lyrics_open: bool) -> i64 {
@@ -195,7 +221,7 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
 
 #[cfg(test)]
 mod position_tests {
-    use super::{position_bucket, same_transport_state};
+    use super::{ignore_bitrate_change, position_bucket, same_transport_state};
     use pp_app::player::{PlayerState, Status};
 
     #[test]
@@ -210,6 +236,12 @@ mod position_tests {
         b.seek_revision = 0;
         b.status = Status::Playing;
         assert!(!same_transport_state(&a, &b));
+    }
+    #[test]
+    fn bitrate_updates_are_bounded_without_losing_lossy_details() {
+        assert!(ignore_bitrate_change("flac", 0.1, 2.0));
+        assert!(ignore_bitrate_change("opus", 1.1, 1.9));
+        assert!(!ignore_bitrate_change("opus", 1.9, 2.0));
     }
     #[test]
     fn positions_are_bucketed_for_closed_and_open_lyrics() {
