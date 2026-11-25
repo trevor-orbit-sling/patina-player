@@ -19,16 +19,13 @@ export global LyricsModel {
 export component LyricsView inherits Rectangle {
     in property <bool> immersive;
     property <bool> follow: true;
-    property <bool> setting-scroll;
     property <int> cursor;
     property <int> follow-revision;
     property <string> current-id: Playback.queue-id;
     changed current-id => { self.cursor = 0; self.follow = true; LyricsModel.load(self.current-id); }
     init => { LyricsModel.load(Playback.queue-id); initial.start(); }
     function pause-follow() { self.follow = false; timer.start(); timer.restart(); }
-    function scrolled-by-code() { self.setting-scroll = true; programmatic.start(); programmatic.restart(); }
     initial := Timer { interval: 150ms; running: false; triggered => { root.follow-revision += 1; self.stop(); } }
-    programmatic := Timer { interval: 60ms; running: false; triggered => { root.setting-scroll = false; self.stop(); } }
     timer := Timer { interval: 5s; running: false; triggered => { root.follow = true; self.stop(); } }
     VerticalLayout {
         spacing: Theme.space-2;
@@ -61,9 +58,7 @@ export component LyricsView inherits Rectangle {
             }
             words := Flickable {
             vertical-stretch: 1; viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);
-            changed viewport-y => {
-                if !root.setting-scroll { root.pause-follow(); }
-            }
+            flicked => { if LyricsModel.synced { root.pause-follow(); } }
             content := VerticalLayout { width: words.width; alignment: start; spacing: Theme.space-3;
                 for line[i] in LyricsModel.lines: row := ActionSurface {
                     width: words.width; height: max(40px, text.preferred-height + 16px);
@@ -74,13 +69,11 @@ export component LyricsView inherits Rectangle {
                     changed follow-request => {
                         if self.follow-request >= 0 {
                             root.cursor = i;
-                            root.scrolled-by-code();
                             words.viewport-y = min(0px, max(words.height - words.viewport-height, -self.y + words.height * 0.4));
                         }
                     }
                     changed cursor-selected => {
                         if self.cursor-selected && !root.follow {
-                            root.scrolled-by-code();
                             words.viewport-y = min(0px, max(words.height - words.viewport-height, -self.y + words.height * 0.4));
                         }
                     }
