@@ -63,8 +63,8 @@ APPIMAGE_EXTRACT_AND_RUN=1 run_gui fedora-appimage-launch "${apps[0]}"
 echo "Fedora 45 RPM extraction/run and AppImage launch passed" | tee "$PROOF/fedora.log"
 
 matrix_status=0
-for distro in ubuntu:24.04 debian:13; do
-  name="${distro%%:*}"
+for distro in ubuntu:22.04 ubuntu:24.04 debian:13; do
+  name="${distro//:/-}"
   log="$PROOF/$name-install.log"
   if ! podman run --rm -v "${debs[0]}:/tmp/patina-player.deb:ro,Z" -v "$PROOF:/proof:Z" -v "$ROOT/scripts/xvfb-launch-check.sh:/tmp/xvfb-launch-check.sh:ro,Z" "$distro" bash -lc \
     "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb x11-utils x11-apps libgtk-3-0 libwayland-client0 libxkbcommon0 libegl1 libfontconfig1 libfreetype6 libx11-6 libxkbcommon-x11-0 > /tmp/deps.log 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/patina-player.deb >> /tmp/install.log 2>&1 && command -v patina-player-native && ldd /usr/bin/patina-player-native > /proof/$name-ldd.log && ! grep -q 'not found' /proof/$name-ldd.log && timeout 30s xvfb-run -a bash /tmp/xvfb-launch-check.sh $name || { cat /tmp/patina-player-$name.log 2>/dev/null || true; cat /proof/$name-ldd.log 2>/dev/null || true; exit 1; } && DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq patina-player-native >> /tmp/install.log 2>&1 && ! command -v patina-player-native && echo 'install, first frame, purge passed'" \

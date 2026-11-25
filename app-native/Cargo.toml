@@ -27,7 +27,7 @@ license-file = ["../LICENSE", "0"]
 section = "sound"
 priority = "optional"
 assets = [
-  ["target/release/patina-player-native", "usr/bin/", "755"],
+  ["../target/release/patina-player-native", "usr/bin/", "755"],
   ["../packaging/patina-player.desktop", "usr/share/applications/io.github.trevororbitsling.PatinaPlayer.desktop", "644"],
   ["../packaging/io.github.trevororbitsling.PatinaPlayer.metainfo.xml", "usr/share/metainfo/io.github.trevororbitsling.PatinaPlayer.metainfo.xml", "644"],
   ["../app/src-tauri/icons/icon.png", "usr/share/icons/hicolor/128x128/apps/io.github.trevororbitsling.PatinaPlayer.png", "644"],
@@ -37,7 +37,7 @@ depends = "libwayland-client0, libxkbcommon0, libegl1, libfontconfig1, libfreety
 
 [package.metadata.generate-rpm]
 assets = [
-  { source = "target/release/patina-player-native", dest = "/usr/bin/patina-player-native", mode = "755" },
+  { source = "../target/release/patina-player-native", dest = "/usr/bin/patina-player-native", mode = "755" },
   { source = "../packaging/patina-player.desktop", dest = "/usr/share/applications/io.github.trevororbitsling.PatinaPlayer.desktop", mode = "644" },
   { source = "../packaging/io.github.trevororbitsling.PatinaPlayer.metainfo.xml", dest = "/usr/share/metainfo/io.github.trevororbitsling.PatinaPlayer.metainfo.xml", mode = "644" },
   { source = "../app/src-tauri/icons/icon.png", dest = "/usr/share/icons/hicolor/128x128/apps/io.github.trevororbitsling.PatinaPlayer.png", mode = "644" },

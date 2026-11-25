@@ -4,7 +4,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${1:-$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "$ROOT/Cargo.toml" | head -n1)}"
 cd "$ROOT"
 
-cargo build --release --locked -p patina-player-native
+if [[ "${PATINA_SKIP_NATIVE_BUILD:-0}" != 1 ]]; then
+  ./scripts/build-native-release.sh
+fi
 cargo deb -p patina-player-native --no-build --no-strip
 mkdir -p target/generate-rpm
 (cd app-native && cargo generate-rpm --auto-req builtin --output "../target/generate-rpm/patina-player-native-${VERSION}-1.x86_64.rpm")
