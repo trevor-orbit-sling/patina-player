@@ -20,19 +20,20 @@ export component InfoControl inherits Rectangle {
     in property <string> kind;
     in property <string> id;
     in property <string> name;
+    property <bool> expanded;
     width: button.preferred-width; height: Theme.control;
     button := Button { kind: text; label: root.name; accessible-label: "About " + root.name; enabled: root.id != "";
         Tooltip { WrappedTooltip { message: root.name; } }
-        activated => { InfoModel.kind = root.kind; InfoModel.id = root.id; InfoModel.name = root.name; InfoModel.facts = ""; InfoModel.text = ""; InfoModel.state = "loading"; InfoModel.load(root.kind, root.id); popup.show(); }
+        activated => { root.expanded = false; InfoModel.kind = root.kind; InfoModel.id = root.id; InfoModel.name = root.name; InfoModel.facts = ""; InfoModel.text = ""; InfoModel.state = "loading"; InfoModel.load(root.kind, root.id); popup.show(); }
     }
     popup := PopupWindow {
-        width: 400px; height: min(440px, Shell.window-height * 0.7); x: 0px; y: root.height + Theme.space-1;
+        width: 400px;
+        height: min(Shell.window-height * 0.7, 230px + (InfoModel.text == "" ? 0px : (root.expanded ? 230px : 110px)) + (InfoModel.similar.length > 0 ? 64px : 0px) + (InfoModel.links.length > 0 ? 40px : 0px)); x: 0px; y: root.height + Theme.space-1;
         close-policy: close-on-click-outside; forward-focus: keys;
         keys := FocusScope {
             init => { open-action.focus(); }
             capture-key-pressed(e) => { if e.text == Key.Escape { popup.close(); button.focus(); return accept; } return reject; }
-            panel := Popover {
-                property <bool> expanded;
+            Popover {
                 scroll := Flickable {
                     viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);
                     content := VerticalLayout { width: scroll.width; padding: Theme.space-4; spacing: Theme.space-2;
@@ -42,13 +43,13 @@ export component InfoControl inherits Rectangle {
                         VerticalLayout { Label { text: InfoModel.name; font-size: Theme.text-l; font-weight: 650; } Caption { text: InfoModel.facts; } }
                     }
                     if InfoModel.state == "loading": Caption { text: "Loading information…"; }
-                    if InfoModel.state == "error": HorizontalLayout { Caption { text: "Couldn't load information."; } Button { label: "Retry"; activated => { InfoModel.load(root.kind,root.id); } } }
-                    if InfoModel.state == "ready" && InfoModel.text == "": Caption { text: root.kind == "artist" ? "No biography on the server" : "No album notes on the server"; }
+                    if InfoModel.state == "error": HorizontalLayout { Caption { text: "Couldn't load information."; } Button { label: "Retry"; activated => { InfoModel.load(InfoModel.kind,InfoModel.id); } } }
+                    if InfoModel.state == "ready" && InfoModel.text == "": Caption { text: InfoModel.kind == "artist" ? "No biography on the server" : "No album notes on the server"; }
                     if InfoModel.text != "": body := Flickable {
-                        height: panel.expanded ? 180px : 72px; viewport-width: self.width; viewport-height: max(self.height, paragraph.preferred-height);
+                        height: root.expanded ? 180px : 72px; viewport-width: self.width; viewport-height: max(self.height, paragraph.preferred-height);
                         paragraph := Label { width: parent.width; height: self.preferred-height; text: InfoModel.text; wrap: word-wrap; overflow: clip; }
                     }
-                    if InfoModel.text != "": Button { kind: text; label: panel.expanded ? "Show less" : "Read more"; activated => { panel.expanded = !panel.expanded; } }
+                    if InfoModel.text != "": Button { kind: text; label: root.expanded ? "Show less" : "Read more"; activated => { root.expanded = !root.expanded; } }
                     if InfoModel.similar.length > 0: Caption { text: "Similar artists"; }
                     if InfoModel.similar.length > 0: HorizontalLayout { spacing: Theme.space-1;
                         for item[i] in InfoModel.similar: Button { visible: i < 3; kind: chip; label: item.name; enabled: item.id != ""; activated => { InfoModel.load("artist", item.id); } }

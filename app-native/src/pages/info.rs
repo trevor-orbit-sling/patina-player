@@ -51,11 +51,21 @@ async fn fetch(app: &App, view: &View, kind: String, id: String) -> Result<(), F
         state.set_facts(if kind == "artist" {
             format!("{} albums · {} tracks", info.album_count, info.track_count).into()
         } else {
+            let duration = if info.duration_secs < 60 {
+                format!("{} sec", info.duration_secs)
+            } else {
+                format!("{} min", info.duration_secs / 60)
+            };
+            let formats = if info.formats.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", info.formats.join(", "))
+            };
             format!(
-                "{} tracks · {} min{}",
+                "{} tracks · {duration}{}{}",
                 info.track_count,
-                info.duration_secs / 60,
-                info.year.map_or_else(String::new, |y| format!(" · {y}"))
+                info.year.map_or_else(String::new, |y| format!(" · {y}")),
+                formats
             )
             .into()
         });
