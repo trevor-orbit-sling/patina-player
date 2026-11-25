@@ -6,6 +6,10 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
+fn use_30_hz(override_hz: Option<&str>) -> bool {
+    override_hz != Some("60")
+}
+
 pub fn install(ui: &MainWindow, ctx: &Context) {
     // Keep the model identity stable so changing a band only invalidates its row.
     ui.global::<SpectrumModel>().set_bands(model(vec![0.; 64]));
@@ -31,8 +35,8 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 return Ok(());
             }
             let pending = Arc::new(AtomicBool::new(false));
-            // The proof override allows comparing both rates in the same release build.
-            let limit_30 = std::env::var("PATINA_NATIVE_SPECTRUM_HZ").ok().as_deref() == Some("30");
+            // Default to 30 Hz; the override supports a controlled 60 Hz proof.
+            let limit_30 = use_30_hz(std::env::var("PATINA_NATIVE_SPECTRUM_HZ").ok().as_deref());
             let trace = std::env::var_os("PATINA_NATIVE_SPECTRUM_TRACE").is_some();
             let mut previous = Vec::new();
             let mut changed = 0u32;
@@ -137,4 +141,17 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 std::thread::sleep(std::time::Duration::from_secs(2));
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::use_30_hz;
+
+    #[test]
+    fn spectrum_defaults_to_30_hz_with_a_60_hz_proof_override() {
+        assert!(use_30_hz(None));
+        assert!(use_30_hz(Some("30")));
+        assert!(use_30_hz(Some("invalid")));
+        assert!(!use_30_hz(Some("60")));
+    }
 }
