@@ -1,0 +1,14 @@
+import { Theme, SettingsGroup, SettingsRow, Keycap } from "../../../crates/pp-ui/ui/patina.slint";
+export component ShortcutsPanel inherits VerticalLayout {
+    spacing: Theme.space-3;
+    SettingsGroup {
+        title: "Navigation";
+        for row in [{action:"Jump to music or an action", keys:"Ctrl K"}, {action:"Go back",keys:"Alt ←"}, {action:"Go forward",keys:"Alt →"}, {action:"Close a popover",keys:"Esc"}, {action:"Toggle developer overlay",keys:"Ctrl Shift D"}]:
+            SettingsRow { title: row.action; Keycap { keys: row.keys; } }
+    }
+    SettingsGroup {
+        title: "Controls";
+        for row in [{action:"Next or previous control",keys:"Tab / Shift Tab"}, {action:"Activate a button",keys:"Enter / Space"}, {action:"Change a segmented option",keys:"← / →"}, {action:"Adjust a slider",keys:"Arrow keys"}, {action:"Minimum or maximum value",keys:"Home / End"}]:
+            SettingsRow { title: row.action; Keycap { keys: row.keys; } }
+    }
+}

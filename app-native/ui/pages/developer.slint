@@ -1,0 +1,34 @@
+import { Theme, Icons, Button, Popover, Label, Caption } from "../../../crates/pp-ui/ui/patina.slint";
+export struct CallTiming { name: string, n: string, p50: string, p95: string }
+export global Developer {
+    in-out property <bool> enabled;
+    in-out property <bool> development;
+    in-out property <bool> open;
+    in-out property <string> frames;
+    in-out property <string> events;
+    in-out property <string> memory;
+    in-out property <[CallTiming]> calls;
+    callback enable(bool);
+    callback monitor(bool);
+    changed open => { monitor(open); }
+    callback sample();
+    callback reset();
+    public function toggle() { if enabled || development { open = !open; } }
+}
+export component DeveloperOverlay inherits Popover {
+    width: 356px; height: body.preferred-height;
+    Timer { interval: 1000ms; running: Developer.open; triggered => { Developer.sample(); } }
+    init => { Developer.sample(); }
+    body := VerticalLayout { padding: Theme.space-3; spacing: Theme.space-2;
+        HorizontalLayout {
+            Label { text: "Developer"; font-weight: 650; horizontal-stretch: 1; }
+            Button { label: "Reset"; kind: text; activated => { Developer.reset(); } }
+            Button { label: "Hide developer overlay"; kind: icon; icon: Icons.x; activated => { Developer.open = false; } }
+        }
+        for row in [{name:"Frames", value:Developer.frames},{name:"Player events",value:Developer.events},{name:"Memory (PSS)",value:Developer.memory}]:
+            HorizontalLayout { spacing: Theme.space-2; Caption { width: 94px; text: row.name; } Label { text: row.value; wrap: word-wrap; font-family: Theme.font-mono; } }
+        HorizontalLayout { Caption { text: "Backend call"; horizontal-stretch: 1; } Caption { width: 32px; text: "n"; } Caption { width: 48px; text: "p50"; } Caption { width: 54px; text: "p95 ms"; } }
+        for t in Developer.calls: HorizontalLayout { Caption { text: t.name; horizontal-stretch: 1; } Caption { width: 32px; text:t.n; } Caption { width: 48px; text:t.p50; } Caption { width: 54px; text:t.p95; } }
+        if Developer.calls.length == 0: Caption { text: "No backend calls yet"; }
+    }
+}

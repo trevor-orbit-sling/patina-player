@@ -17,18 +17,20 @@ const ID: &str = "io.github.trevororbitsling.PatinaPlayer";
 type Job =
     Box<dyn FnOnce(App, View) -> Pin<Box<dyn Future<Output = Result<(), Failure>> + Send>> + Send>;
 #[derive(Clone)]
-struct Context(mpsc::UnboundedSender<Job>);
+struct Context(mpsc::UnboundedSender<(&'static std::panic::Location<'static>, Job)>);
 
 /// Intent order matters for quick consecutive edits to the same preference.
 impl Context {
+    #[track_caller]
     fn submit<F, Fut>(&self, action: F)
     where
         F: FnOnce(App, View) -> Fut + Send + 'static,
         Fut: Future<Output = Result<(), Failure>> + Send + 'static,
     {
-        let _ = self
-            .0
-            .send(Box::new(move |app, view| Box::pin(action(app, view))));
+        let _ = self.0.send((
+            std::panic::Location::caller(),
+            Box::new(move |app, view| Box::pin(action(app, view))),
+        ));
     }
 }
 
@@ -101,13 +103,16 @@ async fn bootstrap(view: View) -> Result<(), Box<dyn std::error::Error + Send + 
     let layout = app.desktop().button_layout();
     let first = app.server().list().is_empty();
     let syncing = app.settings().get("native.onboarding".into()) == Some(true.into());
-    let (tx, mut rx) = mpsc::unbounded_channel::<Job>();
+    let (tx, mut rx) = mpsc::unbounded_channel();
     let ctx = Context(tx);
     let worker = app.clone();
     let destination = view.clone();
     tokio::spawn(async move {
-        while let Some(job) = rx.recv().await {
-            if let Err(error) = job(worker.clone(), destination.clone()).await {
+        while let Some((site, job)) = rx.recv().await {
+            let started = std::time::Instant::now();
+            let result = job(worker.clone(), destination.clone()).await;
+            pages::developer::record(site, started.elapsed(), result.is_err());
+            if let Err(error) = result {
                 destination.error(error);
             }
         }

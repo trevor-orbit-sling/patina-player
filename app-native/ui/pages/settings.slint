@@ -1,21 +1,35 @@
-import { Theme, Icons, Button, Caption, Label, Segmented, Field, LibraryRow, Switch, ConfirmDialog } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, Button, Caption, Label, SettingsTabs, Scrollbar, Field, LibraryRow, Switch, ConfirmDialog } from "../../../crates/pp-ui/ui/patina.slint";
 import { Shell } from "../state.slint";
 import { Connection, ConnectForm } from "onboarding.slint";
 import { AppearancePanel } from "appearance.slint";
+import { GeneralPanel } from "general.slint";
+import { PlayingPreferencesPanel } from "playing_preferences.slint";
+import { ShortcutsPanel } from "shortcuts.slint";
+import { PlaybackSettingsPanel } from "playback_settings.slint";
+import { AboutPanel } from "about.slint";
+import { StylesPanel } from "styles.slint";
 export component SettingsPage inherits Rectangle {
+    private property <string> tab: Shell.page-id;
+    changed tab => { view.viewport-y = 0px; }
     private property <string> removal-id;
     private property <string> removal-name;
     VerticalLayout { padding: Theme.space-5; spacing: Theme.space-3;
-        HorizontalLayout {
-            Label { text: "Settings"; font-size: Theme.text-2xl; font-weight: 650; horizontal-stretch: 1; }
-            Segmented { width: 212px; y: (parent.height - self.height)/2; label: "Settings tab"; options: ["Server","Appearance"]; current: Shell.page-id == "Server" ? 0 : 1;
-                changed(i) => { Shell.navigate("Settings",i == 0 ? "Server" : "Appearance"); }
-            }
+        Label { text: "Settings"; font-size: Theme.text-xl; font-weight: 650; }
+        SettingsTabs { options: ["General","Server","Playback","Appearance","Now Playing","Shortcuts","Styles","About"];
+            current: Shell.page-id == "" ? "Appearance" : Shell.page-id;
+            index: self.current == "General" ? 0 : self.current == "Server" ? 1 : self.current == "Playback" ? 2 : self.current == "Now Playing" ? 4 : self.current == "Shortcuts" ? 5 : self.current == "Styles" ? 6 : self.current == "About" ? 7 : 3;
+            change(name) => { Shell.navigate("Settings",name); }
         }
-        view := Flickable {
+        view := Flickable { accessible-role: tab-panel; accessible-label: Shell.page-id + " settings";
             vertical-stretch: 1; viewport-width: self.width; viewport-height: max(self.height, sheet.preferred-height);
-            sheet := VerticalLayout { x: 0px; width: min(680px,view.width - 4px); height: self.preferred-height; alignment: start; spacing: Theme.space-3;
-                if Shell.page-id != "Server": AppearancePanel {}
+            sheet := VerticalLayout { x: 0px; y: 0px; width: min(680px,view.width - 4px); height: self.preferred-height; alignment: start; spacing: Theme.space-3;
+                if Shell.page-id == "" || Shell.page-id == "Appearance": AppearancePanel {}
+                if Shell.page-id == "Now Playing": PlayingPreferencesPanel {}
+                if Shell.page-id == "Shortcuts": ShortcutsPanel {}
+                if Shell.page-id == "Playback": PlaybackSettingsPanel {}
+                if Shell.page-id == "About": AboutPanel {}
+                if Shell.page-id == "Styles": StylesPanel {}
+                if Shell.page-id == "General": GeneralPanel {}
                 if Shell.page-id == "Server": VerticalLayout {
                     spacing: 10px;
                     for item in Connection.servers: LibraryRow {
@@ -45,6 +59,12 @@ export component SettingsPage inherits Rectangle {
                 }
             }
         }
+    }
+    if view.viewport-height > view.height: Scrollbar {
+            x: root.width - self.width - 4px; y: view.y; height: view.height;
+            visible-fraction: view.height / max(1px,view.viewport-height);
+            position: -view.viewport-y / max(1px,view.viewport-height - view.height);
+            scrolled(p) => { view.viewport-y = -p * (view.viewport-height - view.height); }
     }
     remove := ConfirmDialog { title: "Remove " + root.removal-name + "?"; message: "Remove the saved connection and its credential from this profile."; confirm: "Remove server"; destructive: true; confirmed => { Connection.remove(root.removal-id); } }
 }

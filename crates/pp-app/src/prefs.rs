@@ -109,7 +109,7 @@ impl Document {
             || self.progress_now_playing == ProgressStyle::Waveform
     }
 
-    fn gain(&self) -> pp_audio::ReplayGainSettings {
+    pub(crate) fn gain(&self) -> pp_audio::ReplayGainSettings {
         pp_audio::ReplayGainSettings {
             mode: match self.gain_mode {
                 GainMode::Off => pp_audio::ReplayGainMode::Off,

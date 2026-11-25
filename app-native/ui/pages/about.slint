@@ -1,0 +1,57 @@
+import { Theme, Icons, SettingsGroup, SettingsRow, SettingsToggle, Label, Caption, Button, Field, Skeleton } from "../../../crates/pp-ui/ui/patina.slint";
+import { Shell } from "../state.slint";
+import { Developer } from "developer.slint";
+export struct DiagnosticRow { name: string, value: string }
+export global About {
+    in-out property <[DiagnosticRow]> facts;
+    in-out property <[DiagnosticRow]> memory;
+    in-out property <string> logs;
+    in-out property <string> report;
+    in-out property <string> error;
+    in-out property <string> export-path;
+    in-out property <bool> busy;
+    in-out property <bool> exporting;
+    callback load();
+    callback folder();
+    callback save(string);
+}
+export component AboutPanel inherits VerticalLayout {
+    init => { About.load(); }
+    spacing: Theme.space-3;
+    property <bool> ask;
+    SettingsGroup { title: "Report a problem";
+        copy-source := TextInput { visible: false; height: 0px; read-only: true; text: About.report; }
+        SettingsRow { title: "Diagnostics"; help: "Copy the system details and the last 200 log lines.";
+            Button { label: "Copy diagnostics"; kind: primary; icon: Icons.copy; enabled: About.report != ""; activated => { copy-source.select-all(); copy-source.copy(); Shell.notice = "Diagnostics copied."; } }
+        }
+        SettingsRow { title: "Debug bundle"; help: "Save diagnostics and redacted logs together as a ZIP file.";
+            Button { label: "Export debug bundle…"; activated => { root.ask = !root.ask; } }
+        }
+        if root.ask: VerticalLayout { spacing: Theme.space-2;
+            path := Field { label: "Save debug bundle as"; init => { self.focus-input(); } value <=> About.export-path; accepted(v) => { if !About.exporting { About.save(v); } } }
+            HorizontalLayout { alignment: end; spacing: Theme.space-2;
+                Button { label: "Cancel"; enabled: !About.exporting; activated => { root.ask = false; } }
+                Button { label: "Export"; enabled: path.value != ""; busy: About.exporting; activated => { About.save(path.value); } }
+            }
+        }
+    }
+    if About.error != "": Caption { text: About.error; wrap: word-wrap; color: Theme.roles.error; }
+    SettingsGroup { title: "About";
+        Button { label: "Refresh diagnostics"; kind: text; busy: About.busy; activated => { About.load(); } }
+        if About.busy && About.facts.length == 0: Skeleton { height: 72px; }
+        for fact in About.facts: HorizontalLayout { spacing: Theme.space-3; Caption { width: 126px; text: fact.name; } Label { text: fact.value; wrap: word-wrap; horizontal-stretch: 1; } }
+    }
+    SettingsGroup { title: "Memory";
+        for row in About.memory: HorizontalLayout { Label { text: row.name; horizontal-stretch: 1; } Caption { text: row.value; } }
+        Caption { text: "PSS counts shared memory once across processes."; wrap: word-wrap; }
+    }
+    SettingsGroup { title: "Log";
+        SettingsRow { title: "Last 200 lines"; Button { label: "Open log folder"; icon: Icons.folder-plus; activated => { About.folder(); } } }
+        log := Flickable { height: 190px; viewport-width: self.width; viewport-height: max(self.height,lines.preferred-height); property <string> content: About.logs; changed content => { self.viewport-y = self.height - self.viewport-height; }
+            lines := Caption { width: parent.width; height: self.preferred-height; wrap: word-wrap; font-family: Theme.font-mono; text: About.logs == "" ? "No log lines yet." : About.logs; }
+        }
+    }
+    SettingsGroup { title: "Developer";
+        SettingsToggle { title: "Developer overlay"; help: "Allow Ctrl+Shift+D to show diagnostics over the player. Available by default in development builds."; checked: Developer.enabled; change(v) => { Developer.enable(v); } }
+    }
+}

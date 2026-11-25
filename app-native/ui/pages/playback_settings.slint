@@ -1,0 +1,120 @@
+import { Theme, SettingsGroup, SettingsRow, SettingsToggle, Button, Field, Label, Caption, Segmented, Slider, Skeleton, QualityPickerBody, QualityFormat } from "../../../crates/pp-ui/ui/patina.slint";
+import { Shell, Playback, Entry } from "../state.slint";
+import { Connection } from "onboarding.slint";
+export struct FilterBand { kind: int, hz: string, gain: string, q: string }
+export global Sound {
+    in-out property <bool> loaded;
+    in-out property <[Entry]> devices;
+    in-out property <string> device;
+    in-out property <string> device-error;
+    in-out property <int> gain-mode;
+    in-out property <float> preamp;
+    in-out property <float> fallback;
+    in-out property <bool> clipping;
+    in-out property <[float]> fades;
+    in-out property <bool> smart;
+    in-out property <int> curve;
+    in-out property <[FilterBand]> bands;
+    in-out property <float> eq-preamp;
+    in-out property <bool> guard;
+    callback load();
+    callback output(string);
+    callback edit(string,string,float);
+    callback band(string,int,FilterBand);
+    callback import-eq(string,string);
+}
+export global StreamDefaults {
+    in-out property <string> server;
+    in-out property <string> format;
+    in-out property <int> rate: 192;
+    in-out property <[string]> rates;
+    in-out property <int> index;
+    in-out property <[QualityFormat]> formats;
+    in-out property <string> preferred;
+    in-out property <string> last-format;
+    in-out property <string> held-format;
+    in-out property <int> held-rate;
+    in-out property <string> source;
+    in-out property <string> note;
+    in-out property <bool> retryable;
+    in-out property <bool> checking;
+    in-out property <int> generation;
+    in-out property <string> pending-id;
+    in-out property <bool> applying;
+    callback load(string,bool);
+    callback choose(string,string,int);
+    callback apply(string);
+}
+export component PlaybackSettingsPanel inherits VerticalLayout {
+    spacing: Theme.space-3;
+    init => { Sound.load(); StreamDefaults.load(Connection.active-id,false); }
+    property <string> track: Playback.queue-id;
+    changed track => { if StreamDefaults.server == Connection.active-id { StreamDefaults.load(Connection.active-id,false); } }
+    property <string> active-account: Connection.active-id;
+    changed active-account => { StreamDefaults.load(root.active-account,false); }
+    if !Sound.loaded: Skeleton { height: 72px; accessible-role: text; accessible-label: "Loading playback settings"; }
+    SettingsGroup { title: "Output";
+        SettingsRow { title: "Play through"; help: "System default follows the desktop audio output.";
+            Button { label: "Look again"; kind: text; activated => { Sound.load(); } } }
+        for device in Sound.devices: Button { kind: chip; label: device.title; selected: device.id == Sound.device; activated => { Sound.output(device.id); } }
+        if Sound.device-error != "": Caption { text: Sound.device-error; wrap: word-wrap; color: Theme.roles.error; }
+    }
+    SettingsGroup { title: "Volume matching (ReplayGain)";
+        SettingsRow { title: "Match loudness"; help: "Automatic uses album tags for an album and track tags otherwise.";
+            Button { label: "Restore defaults"; kind: text; activated => { Sound.edit(Sound.device,"reset",0); } } }
+        Segmented { label: "ReplayGain mode"; options: ["Off","Per track","Per album","Automatic"]; current: Sound.gain-mode; changed(v) => { Sound.edit(Sound.device,"mode",v); } }
+        for title[i] in ["Preamp","Tracks without tags"]: SettingsRow { title: title; help: (i == 0 ? Sound.preamp : Sound.fallback) + " dB";
+            Slider { label: title; width: 210px; maximum: 30; step: 0.5; enabled: Sound.gain-mode != 0; value: 15 + (i == 0 ? Sound.preamp : Sound.fallback);
+                value-description: (self.value - 15) + " dB"; changed(v) => { Sound.edit(Sound.device,i == 0 ? "preamp" : "fallback",v - 15); } }
+        }
+        SettingsToggle { title: "Prevent clipping"; help: "Limit gain when the track peak would distort."; checked: Sound.clipping; change(v) => { Sound.edit(Sound.device,"clip",v ? 1 : 0); } }
+    }
+    SettingsGroup { title: "Stream quality";
+        Caption { text: "Each server has its own default. Changes start with the next song."; wrap: word-wrap; }
+        for item in Connection.servers: Button { kind: chip; label: item.title + (item.id == Connection.active-id ? " · In use" : ""); selected: item.id == StreamDefaults.server; activated => { StreamDefaults.load(item.id,false); } }
+        if Connection.servers.length == 0: Button { label: "Open server settings"; activated => { Shell.navigate("Settings","Server"); } }
+        if StreamDefaults.server != "": QualityPickerBody {
+            format: StreamDefaults.format; rate: StreamDefaults.rate; rates: StreamDefaults.rates; rate-index: StreamDefaults.index;
+            formats: StreamDefaults.formats; preferred-format: StreamDefaults.preferred; note: StreamDefaults.note; source: StreamDefaults.source;
+            checking: StreamDefaults.checking; retryable: StreamDefaults.retryable;
+            applying: StreamDefaults.applying; pending: StreamDefaults.server == Connection.active-id && Playback.queue-id != "" && Playback.queue-id == StreamDefaults.pending-id;
+            choose(f,r) => { StreamDefaults.choose(StreamDefaults.server,f,r); }
+            retry => { StreamDefaults.load(StreamDefaults.server,true); }
+            apply-now => { StreamDefaults.apply(StreamDefaults.pending-id); }
+            next-song => { StreamDefaults.pending-id = ""; Shell.notice = "The new quality starts with the next song."; }
+        }
+    }
+    SettingsGroup { title: "Fades";
+        Caption { text: "Saved for the selected output. A duration of zero turns a fade off."; wrap: word-wrap; }
+        for name[i] in ["Crossfade","Fade on play","Fade on pause","Fade on seek"]: SettingsRow { title: name; help: Sound.fades[i] + " ms";
+            Slider { width: 210px; label: name; maximum: 10000; step: 10; value: Sound.fades[i]; value-description: self.value + " ms";
+                changed(v) => { Sound.edit(Sound.device,name,v); } }
+        }
+        Segmented { label: "Crossfade curve"; options: ["Linear","Equal power","S-curve"]; current: Sound.curve; changed(v) => { Sound.edit(Sound.device,"curve",v); } }
+        SettingsToggle { title: "Smart fades"; help: "Skip crossfades between consecutive tracks on an album."; checked: Sound.smart; change(v) => { Sound.edit(Sound.device,"smart",v ? 1 : 0); } }
+    }
+    SettingsGroup { title: "Parametric equalizer";
+        SettingsRow { title: "EQ preamp"; help: Sound.eq-preamp + " dB"; Slider { width: 210px; label: "EQ preamp"; maximum: 90; value: 60 + Sound.eq-preamp; step: 0.5; changed(v) => { Sound.edit(Sound.device,"eq-preamp",v - 60); } } }
+        SettingsToggle { title: "EQ clipping guard"; checked: Sound.guard; change(v) => { Sound.edit(Sound.device,"guard",v ? 1 : 0); } }
+        if Sound.bands.length == 0: Caption { text: "No filters. Add a band or import an AutoEQ profile."; }
+        for band[i] in Sound.bands: VerticalLayout { spacing: Theme.space-2;
+            Label { text: "Band " + (i + 1); font-weight: 650; }
+            kind := Segmented { label: "Filter type"; options: ["Peak","Low shelf","High shelf","Low pass","High pass"]; current: band.kind; }
+            HorizontalLayout { spacing: Theme.space-2;
+                VerticalLayout { Caption { text: "Frequency (Hz)"; } hz := Field { label: "Band frequency"; value: band.hz; } }
+                VerticalLayout { Caption { text: "Gain (dB)"; } gain := Field { label: "Band gain"; value: band.gain; } }
+                VerticalLayout { Caption { text: "Q"; } q := Field { label: "Band Q"; value: band.q; } }
+            }
+            HorizontalLayout { spacing: Theme.space-2; alignment: end;
+                Button { label: "Remove band"; activated => { Sound.band(Sound.device,i,{kind:-1,hz:"",gain:"",q:""}); } }
+                Button { label: "Save band"; activated => { Sound.band(Sound.device,i,{kind:kind.current,hz:hz.value,gain:gain.value,q:q.value}); } }
+            }
+        }
+        Button { label: "Add band"; enabled: Sound.bands.length < 10; activated => { Sound.band(Sound.device,Sound.bands.length,{kind:0,hz:"1000",gain:"0",q:"0.707"}); } }
+        Caption { text: "AutoEQ parametric EQ file"; }
+        HorizontalLayout { spacing: Theme.space-2;
+            path := Field { label: "AutoEQ file"; placeholder: "Path to ParametricEQ.txt"; horizontal-stretch: 1; }
+            Button { label: "Import AutoEQ"; enabled: path.value != ""; activated => { Sound.import-eq(Sound.device,path.value); } }
+        }
+    }
+}
