@@ -17,18 +17,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let failed = state == "error";
     let worst = state == "worst";
     let ui = MainWindow::new()?;
+    let shuffle_mode = std::env::var("PP_SHUFFLE_PROOF_MODE").ok();
+    let mode = if shuffle_mode.as_deref() == Some("light") {
+        Mode::Light
+    } else {
+        Mode::Dark
+    };
     let seed = pp_app::theme::ThemeSettings::default().seed;
     let tokens = pp_theme::generate(
         u32::from_str_radix(seed.trim_start_matches('#'), 16)?,
         Variant::TonalSpot,
         Spec::V2021,
         Contrast::Default,
-        Mode::Dark,
+        mode,
     )?;
-    pp_ui::apply_theme(&ui.global::<Theme>(), &tokens, Mode::Dark)?;
+    pp_ui::apply_theme(&ui.global::<Theme>(), &tokens, mode)?;
     let shell = ui.global::<Shell>();
     shell.set_page("Settings".into());
-    shell.set_page_id("General".into());
+    shell.set_page_id(
+        if shuffle_mode.is_some() {
+            "Playback"
+        } else {
+            "General"
+        }
+        .into(),
+    );
     shell.set_ready(true);
     let weak = ui.as_weak();
     shell.on_navigate(move |page, id| {
@@ -62,6 +75,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let sound = ui.global::<Sound>();
     sound.set_loaded(!loading);
+    if shuffle_mode.is_some() {
+        sound.set_spread_artists(true);
+        sound.set_spread_albums(true);
+        sound.set_skip_duplicates(true);
+        sound.set_endless(true);
+        sound.set_recent(2);
+        sound.set_shuffle_genres(rows(vec![
+            Entry {
+                id: "Audiobook".into(),
+                title: "Audiobook".into(),
+                detail: Default::default(),
+            },
+            Entry {
+                id: "Podcast".into(),
+                title: "Podcast".into(),
+                detail: Default::default(),
+            },
+        ]));
+    }
     sound.set_fades(rows(vec![0.; 4]));
     if failed {
         sound.set_device_error("Could not enumerate audio outputs.".into());

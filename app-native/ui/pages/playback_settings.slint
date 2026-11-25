@@ -4,6 +4,15 @@ import { Connection } from "onboarding.slint";
 export struct FilterBand { kind: int, hz: string, gain: string, q: string }
 export global Sound {
     in-out property <bool> loaded;
+    in-out property <bool> spread-artists;
+    in-out property <bool> spread-albums;
+    in-out property <bool> skip-duplicates;
+    in-out property <bool> endless;
+    in-out property <int> recent;
+    in-out property <int> favour;
+    in-out property <bool> album-shuffle;
+    in-out property <[Entry]> shuffle-genres;
+    callback shuffle-edit(string,int,string);
     in-out property <[Entry]> devices;
     in-out property <string> device;
     in-out property <string> device-error;
@@ -53,6 +62,24 @@ export component PlaybackSettingsPanel inherits VerticalLayout {
     property <string> active-account: Connection.active-id;
     changed active-account => { StreamDefaults.load(root.active-account,false); }
     if !Sound.loaded: Skeleton { height: 72px; accessible-role: text; accessible-label: "Loading playback settings"; }
+    SettingsGroup { title: "Shuffle";
+        HorizontalLayout { alignment: end; Button { label: "Restore defaults"; kind: text; activated => { Sound.shuffle-edit("reset",0,""); } } }
+        Caption { text: "Changes take effect on the next shuffle."; wrap: word-wrap; }
+        SettingsToggle { title: "Spread artists"; help: "Space each artist's songs evenly through the queue instead of bunching them."; checked: Sound.spread-artists; change(v) => { Sound.shuffle-edit("artists",v ? 1 : 0,""); } }
+        SettingsToggle { title: "Spread albums"; help: "Avoid two songs from the same album close together."; checked: Sound.spread-albums; change(v) => { Sound.shuffle-edit("albums",v ? 1 : 0,""); } }
+        SettingsToggle { title: "Skip duplicates"; help: "Treat the same song by the same artist (e.g. album and best-of versions) as one."; checked: Sound.skip-duplicates; change(v) => { Sound.shuffle-edit("duplicates",v ? 1 : 0,""); } }
+        SettingsToggle { title: "Endless Shuffle all"; help: "Keep adding songs so Shuffle all never runs out."; checked: Sound.endless; change(v) => { Sound.shuffle-edit("endless",v ? 1 : 0,""); } }
+        SettingsRow { title: "Avoid recently played"; help: "Don't bring back songs you heard recently."; }
+        Segmented { label: "Avoid recently played"; options: ["Off","1 day","3 days","7 days","30 days"]; current: Sound.recent; changed(v) => { Sound.shuffle-edit("recent",v,""); } }
+        SettingsRow { title: "Favour"; help: "Give these songs a better chance of coming up."; }
+        Segmented { label: "Favour"; options: ["Off","Starred","Highly rated","Rarely played"]; current: Sound.favour; changed(v) => { Sound.shuffle-edit("favour",v,""); } }
+        SettingsRow { title: "Exclude genres"; help: "Leave these out of Shuffle all, e.g. Audiobook or Podcast."; }
+        for genre in Sound.shuffle-genres: HorizontalLayout { alignment: start;
+            Button { kind: chip; label: genre.title; selected: genre.detail == "selected"; activated => { Sound.shuffle-edit("genre",0,genre.id); } }
+        }
+        if Sound.shuffle-genres.length == 0: Caption { text: "No genres in the library yet."; }
+        SettingsToggle { title: "Album shuffle"; help: "Shuffle whole albums and play each one in order (keeps gapless albums intact)."; checked: Sound.album-shuffle; change(v) => { Sound.shuffle-edit("album-shuffle",v ? 1 : 0,""); } }
+    }
     SettingsGroup { title: "Output";
         SettingsRow { title: "Play through"; help: "System default follows the desktop audio output.";
             Button { label: "Look again"; kind: text; activated => { Sound.load(); } } }

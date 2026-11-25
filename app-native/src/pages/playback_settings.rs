@@ -1,6 +1,6 @@
 use super::playing_preferences::ui_preferences;
 use crate::{Context, View, model};
-use pp_app::{App, Failure, prefs::GainMode};
+use pp_app::{App, Failure, prefs::{GainMode, ShuffleFavour}};
 use pp_audio::{CrossfadeCurve, DeviceProfile, DspSettings, EqBand, FilterKind, ReplayGainMode};
 use pp_ui::{Entry, FilterBand, MainWindow, Shell, Sound};
 use slint::ComponentHandle;
@@ -41,6 +41,13 @@ fn paint(app: &App, view: &View) {
     let profile = app.player().sound_profile(id.as_deref());
     view.update(move |ui| {
         let g = ui.global::<Sound>();
+        g.set_spread_artists(p.shuffle.spread_artists);
+        g.set_spread_albums(p.shuffle.spread_albums);
+        g.set_skip_duplicates(p.shuffle.skip_duplicates);
+        g.set_endless(p.shuffle.endless);
+        g.set_recent([0, 1, 3, 7, 30].iter().position(|v| *v == p.shuffle.avoid_recent_days).unwrap_or_default() as i32);
+        g.set_favour(match p.shuffle.favour { ShuffleFavour::Off => 0, ShuffleFavour::Starred => 1, ShuffleFavour::HighlyRated => 2, ShuffleFavour::RarelyPlayed => 3 });
+        g.set_album_shuffle(p.shuffle.album_shuffle);
         g.set_gain_mode(
             if id.is_some() {
                 MODES.iter().position(|v| *v == profile.replay_gain)
@@ -165,12 +172,22 @@ pub(super) fn read_file(path: &str, limit: usize) -> Result<Vec<u8>, Failure> {
     }
     Ok(data)
 }
+async fn shuffle_genres(app: &App, view: &View) -> Result<(), Failure> {
+    let mut names: Vec<String> = app.library().genres(Some(pp_app::library::Browse { limit: Some(5000), ..Default::default() })).await?.items.into_iter().map(|g| g.name).collect();
+    let excluded = app.prefs().get().shuffle.exclude_genres;
+    for name in &excluded { if !names.contains(name) { names.push(name.clone()); } }
+    names.sort(); names.dedup();
+    view.update(move |ui| ui.global::<Sound>().set_shuffle_genres(model(names.into_iter().map(|name| Entry { id: name.clone().into(), title: name.clone().into(), detail: if excluded.contains(&name) { "selected".into() } else { Default::default() } }).collect())));
+    Ok(())
+}
+
 pub fn install(ui: &MainWindow, ctx: &Context) {
     let g = ui.global::<Sound>();
     let c = ctx.clone();
     g.on_load(move || {
         c.submit(|app, view| async move {
             paint(&app, &view);
+            shuffle_genres(&app, &view).await?;
             let devices = app.player().output_devices().await;
             view.update(move |ui| {
                 let g = ui.global::<Sound>();
@@ -192,6 +209,29 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             });
             Ok(())
         })
+    });
+    let c = ctx.clone();
+    g.on_shuffle_edit(move |key, value, text| {
+        let (key, text) = (key.to_string(), text.to_string());
+        c.submit(move |app, view| async move {
+            let mut p = app.prefs().get();
+            match key.as_str() {
+                "reset" => p.shuffle = Default::default(),
+                "artists" => p.shuffle.spread_artists = value != 0,
+                "albums" => p.shuffle.spread_albums = value != 0,
+                "duplicates" => p.shuffle.skip_duplicates = value != 0,
+                "endless" => p.shuffle.endless = value != 0,
+                "recent" => p.shuffle.avoid_recent_days = [0,1,3,7,30][(value.max(0) as usize).min(4)],
+                "favour" => p.shuffle.favour = [ShuffleFavour::Off,ShuffleFavour::Starred,ShuffleFavour::HighlyRated,ShuffleFavour::RarelyPlayed][(value.max(0) as usize).min(3)],
+                "album-shuffle" => p.shuffle.album_shuffle = value != 0,
+                "genre" => if let Some(index) = p.shuffle.exclude_genres.iter().position(|g| g == &text) { p.shuffle.exclude_genres.remove(index); } else { p.shuffle.exclude_genres.push(text); },
+                _ => return Ok(()),
+            }
+            let result = app.prefs().set(p).await;
+            paint(&app, &view);
+            shuffle_genres(&app, &view).await?;
+            result.map(drop)
+        });
     });
     let c = ctx.clone();
     g.on_output(move |id| {
