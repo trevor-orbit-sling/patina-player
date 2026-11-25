@@ -1,3 +1,4 @@
+import { GenrePage } from "pages/genre.slint";
 import { PlaylistPage } from "pages/playlist.slint";
 import { ArtistPage } from "pages/artist.slint";
 import { AlbumPage } from "pages/album.slint"; export { Details, DetailHeader, InfoLink } from "pages/detail.slint";
@@ -26,7 +27,8 @@ component PageHost inherits Rectangle {
     if Shell.page == "Album": AlbumPage {}
     if Shell.page == "Artist": ArtistPage {}
     if Shell.page == "Playlist": PlaylistPage {}
-    if Shell.page != "Home" && Shell.page != "Settings" && Shell.page != "Albums" && Shell.page != "Artists" && Shell.page != "Album artists" && Shell.page != "Genres" && Shell.page != "Playlists" && Shell.page != "Tracks" && Shell.page != "Album" && Shell.page != "Artist" && Shell.page != "Playlist": EmptyState { title: Shell.page; message: "This screen is in development."; icon: Icons.disc-album; }
+    if Shell.page == "Genre": GenrePage {}
+    if Shell.page != "Home" && Shell.page != "Settings" && Shell.page != "Albums" && Shell.page != "Artists" && Shell.page != "Album artists" && Shell.page != "Genres" && Shell.page != "Playlists" && Shell.page != "Tracks" && Shell.page != "Album" && Shell.page != "Artist" && Shell.page != "Playlist" && Shell.page != "Genre": EmptyState { title: Shell.page; message: "This screen is in development."; icon: Icons.disc-album; }
 }
 export { Fonts } from "../../crates/pp-ui/ui/patina.slint";
 

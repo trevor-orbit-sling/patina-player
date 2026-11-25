@@ -1,0 +1,9 @@
+import { Icons } from "../../../crates/pp-ui/ui/patina.slint";
+import { Shell } from "../state.slint";
+import { Catalog, CatalogPage } from "catalog.slint";
+
+export component GenrePage inherits CatalogPage {
+    page-route: "Genre"; title: Catalog.filter-label; plural: "albums"; detail-route: "Album"; icon: Icons.disc-album;
+    empty-message: "Albums tagged with this genre appear here.";
+    quality-filters: true; play-badge: true; fixed-genre: Shell.page-id;
+}

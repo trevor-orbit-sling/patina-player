@@ -107,6 +107,10 @@ fn collection(route: &str) -> Collection {
         "Album artists" => album_artists::COLLECTION,
         "Genres" => genres::COLLECTION,
         "Playlists" => playlists::COLLECTION,
+        "Genre" => Collection {
+            route: "Genre",
+            ..ALBUMS
+        },
         _ => ALBUMS,
     }
 }

@@ -35,6 +35,7 @@ export global Catalog {
 
 export component CatalogPage inherits Rectangle {
     in property <string> title;
+    in property <string> page-route: title;
     in property <string> plural;
     in property <string> detail-route;
     in property <image> icon;
@@ -51,7 +52,7 @@ export component CatalogPage inherits Rectangle {
     function reload() {
         root.active-index = 0;
         grid.scroll-to(0px);
-        Catalog.mount(root.title, root.fixed-genre);
+        Catalog.mount(root.page-route, root.fixed-genre);
         Catalog.filter(text.value, Catalog.favourite, Catalog.lossless);
     }
     function request() {
