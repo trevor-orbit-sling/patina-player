@@ -253,3 +253,25 @@ Contrast numbers for Immersive. `--reduced-motion` run. `ai-look-scan --changed`
   fonts".
 - Immersive lyrics use a blurred cover background; glass on chrome stays banned.
 - `L` and every keyboard path in these surfaces switch instantly; pointer paths animate.
+
+## 8. Now Playing v2: lyrics by default, and interaction audit (added 2026-11-25)
+
+Trevor, after using the native app: Now Playing "doesn't look like a modern music app"; inside it
+"you can't click around properly": seeking by clicking the progress area does nothing, and he can't
+get out of Now Playing (even via the lyrics view). Speed is right; now it's design and interaction.
+
+Lyrics direction (to mock up first, then build):
+- Lyrics are on by default in Now Playing, not hidden behind a toggle.
+- The cover shrinks and the lyrics take the main area (Trevor: lyrics "on the left there").
+- Default view is the PATINA iPod style (reference:
+  ~/Personal/patina-repos/patina/docs/screenshots/lyrics-simulator/full-lyrics.png): about three
+  lines visible: previous line dimmed above, current line large and bold, next line dimmed below;
+  lines scroll up smoothly on each change; a soft gradient (from the cover's colours, or fade masks
+  top and bottom) behind or around them. Spotify-style is the bar: big type, colour field, calm motion.
+- Later: make layout adjustable (3-line vs full list vs Immersive).
+- No lyrics: the layout falls back gracefully (bigger cover, no empty hole).
+
+Interaction rules (S4 + DESIGN.md): every visible control responds to pointer and keyboard; nothing
+invisible sits above controls; clicking or dragging anywhere on the progress/waveform seeks;
+Escape, the collapse button and the back/close affordance always leave Now Playing; overlays close by
+Escape, outside click and their close button (S4.3.3).
