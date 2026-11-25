@@ -21,6 +21,8 @@ pub mod actions;
 mod album_artists;
 #[path = "browse_support/artists.rs"]
 mod artists;
+#[path = "browse_support/genres.rs"]
+mod genres;
 #[path = "browse_support/people.rs"]
 mod people;
 use actions::{counted, duration};
@@ -101,6 +103,7 @@ fn collection(route: &str) -> Collection {
     match route {
         "Artists" => artists::COLLECTION,
         "Album artists" => album_artists::COLLECTION,
+        "Genres" => genres::COLLECTION,
         _ => ALBUMS,
     }
 }
@@ -109,6 +112,7 @@ async fn read(app: &App, route: &str, request: Browse) -> Result<Page<Entry>, Fa
     match route {
         "Artists" => artists::read(app, request).await,
         "Album artists" => album_artists::read(app, request).await,
+        "Genres" => genres::read(app, request).await,
         _ => Ok(project(app.library().albums(Some(request)).await?)),
     }
 }

@@ -1,0 +1,8 @@
+import { Icons } from "../../../crates/pp-ui/ui/patina.slint";
+import { CatalogPage } from "catalog.slint";
+
+export component GenresPage inherits CatalogPage {
+    title: "Genres"; plural: "genres"; detail-route: "Genre"; icon: Icons.tags;
+    empty-message: "Genres come from your tracks’ tags once a library has synced.";
+    round-art: false;
+}
