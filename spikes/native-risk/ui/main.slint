@@ -1,0 +1,58 @@
+import { Button, LineEdit } from "std-widgets.slint";
+global Theme {
+    in property <color> surface: #151d1b;
+    in property <color> title: #202b28;
+    in property <color> text: #d5e6df;
+    in property <color> accent: #a4d1bd;
+}
+export component RiskWindow inherits Window {
+    title: "Patina native risk proof";
+    no-frame: true;
+    resize-border-width: 8px;
+    preferred-width: 900px; preferred-height: 600px;
+    min-width: 500px; min-height: 350px;
+    background: Theme.surface;
+    in property <[string]> left-buttons;
+    in property <[string]> right-buttons;
+    callback action(string);
+    callback drag();
+    callback title-click();
+    callback window-menu(float, float);
+    VerticalLayout {
+        spacing: 0px;
+        Rectangle {
+            height: 48px; background: Theme.title;
+            HorizontalLayout {
+                spacing: 4px; padding-left: 8px; padding-right: 8px;
+                for name in root.left-buttons: Button { text: name; clicked => { root.action(name); } }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    Text { text: "Patina Player · native risk proof"; color: Theme.text; vertical-alignment: center; height: parent.height; }
+                    TouchArea {
+                        pointer-event(event) => { if event.kind == PointerEventKind.down { if event.button == PointerEventButton.left { root.drag(); } else if event.button == PointerEventButton.right { root.window-menu((self.mouse-x + parent.x) / 1px, self.mouse-y / 1px); } } }
+                        double-clicked => { root.title-click(); }
+                    }
+                }
+                for name in root.right-buttons: Button { text: name; clicked => { root.action(name); } }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 28px; spacing: 16px;
+                Text { text: "64-band spectrum"; color: Theme.text; font-size: 22px; }
+                Rectangle {
+                    height: 160px;
+                    for n in 64: Rectangle {
+                        x: n * parent.width / 64; width: parent.width / 90;
+                        height: (15 + 120 * abs(sin(360deg * animation-tick() / 3s + n * 13deg))) * 1px;
+                        y: parent.height - self.height; background: Theme.accent;
+                    }
+                }
+                LineEdit { placeholder-text: "IME composition test"; }
+                Button { text: "Accessibility test"; clicked => { root.action("accessibility"); } }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+    }
+}
