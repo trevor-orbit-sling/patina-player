@@ -5,12 +5,16 @@ from pathlib import Path
 assert os.environ.get('PP_HEADLESS')=='1'
 def load(): return float(Path('/proc/loadavg').read_text().split()[0])
 results={}
-for renderer, mode in ((r,m) for r in ('femtovg','skia-vulkan') for m in ('rect','path','image')):
+label=os.environ.get('PP_RUN_LABEL', 'pacing')
+renderers=os.environ.get('PP_RENDERERS', 'femtovg,skia-vulkan').split(',')
+modes=os.environ.get('PP_MODES', 'rect,path,image').split(',')
+expected_frames=int(os.environ.get('PP_EXPECTED_HZ', '180')) * 10
+for renderer, mode in ((r,m) for r in renderers for m in modes):
     while True:
         while load()>=8:
             print('waiting for load below 8:',load(),flush=True); time.sleep(10)
         loads=[load()]
-        filename=f'spikes/native-risk/proof/pacing-{renderer}-{mode}.log'
+        filename=f'spikes/native-risk/proof/{label}-{renderer}-{mode}.log'
         with open(filename,'w') as trace:
             p=subprocess.Popen([os.environ.get('PP_RISK_BIN', 'target/native-risk/release/patina-native-risk')],env=dict(os.environ,SLINT_BACKEND='winit-'+renderer,PP_SPECTRUM_MODE=mode,WAYLAND_DEBUG='1'),stdout=trace,stderr=trace)
             try:
@@ -42,8 +46,8 @@ for renderer, mode in ((r,m) for r in ('femtovg','skia-vulkan') for m in ('rect'
     result={'seconds':10,'load_max':max(loads),'presentations':len(frames),'refresh_ns':sorted({r for _,r in frames}),
       'median_present_interval_ms':round(sorted(d for d,_ in intervals)[len(intervals)//2]/1e6,3) if intervals else None,
       'presentation_on_time_percent':round(100*sum(d<=1.5*r for d,r in intervals)/len(intervals),2) if intervals else None,
-      'slint_frame_callbacks':len(callbacks),'median_callback_interval_ms':sorted(callback_deltas)[len(callback_deltas)//2] if callback_deltas else None,
-      'note':'WAYLAND_DEBUG is intrusive. On-time presentation means <= 1.5 refresh periods. Callback timestamps are milliseconds and are not presentation timestamps.'}
+      'presentation_coverage_percent':round(100*len(frames)/expected_frames,2), 'slint_frame_callbacks':len(callbacks), 'callback_coverage_percent':round(100*len(callbacks)/expected_frames,2),'median_callback_interval_ms':sorted(callback_deltas)[len(callback_deltas)//2] if callback_deltas else None,
+      'note':'WAYLAND_DEBUG is intrusive. On-time means <= 1.5 refresh periods among observed intervals; it does not count a final stall. Callback timestamps are milliseconds and are not presentation timestamps.'}
     results[f'{renderer}/{mode}']=result
-    Path('spikes/native-risk/proof/pacing.json').write_text(json.dumps(results,indent=2)+'\n')
+    Path(f'spikes/native-risk/proof/{label}.json').write_text(json.dumps(results,indent=2)+'\n')
     print(renderer,mode,json.dumps(result),flush=True)

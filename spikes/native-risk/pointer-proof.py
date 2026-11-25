@@ -57,10 +57,11 @@ try:
                 if found: loc=found
                 if abs(tx-loc[0])<3 and abs(ty-loc[1])<3: return loc
             raise RuntimeError(f'cannot target {tx},{ty}: {loc}')
-        def button(state,code=272): call('NotifyPointerButton',GLib.Variant('(ib)',(code,state))); time.sleep(.08); update()
+        def button(state,code=272):
+            call('NotifyPointerButton',GLib.Variant('(ib)',(code,state))); time.sleep(.08); return update()
         def mark(s): trace.write('PROOF_MARK '+s+'\n'); trace.flush(); print(s,flush=True)
         call('Start'); time.sleep(.5)
-        w,h=rect(); position(w//2,24); mark('drag'); button(True); move(80,55); button(False); time.sleep(.4)
+        w,h=rect(); start=position(w//2,24); mark('drag'); button(True); move(80,55); after=button(False); time.sleep(.4); print('drag local',start,'after release',after,flush=True)
         w,h=rect(); position(w//2,24); mark('double-click'); button(True); button(False); button(True); button(False); time.sleep(.5)
         print('after double-click',rect(),flush=True)
         if os.environ.get('PP_DOUBLE_ONLY') == '1':

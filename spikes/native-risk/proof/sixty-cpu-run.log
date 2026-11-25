@@ -1,0 +1,11 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] before: nothing is mounted under /tmp/pp-headless-PLR0IV
+measuring femtovg rect start load 5.35
+{"renderer": "femtovg", "mode": "rect", "seconds": 15.005, "cpu_percent_one_core": 3.27, "load_max": 5.35, "eligible": true}
+measuring femtovg path start load 4.62
+{"renderer": "femtovg", "mode": "path", "seconds": 15.005, "cpu_percent_one_core": 4.6, "load_max": 4.93, "eligible": true}
+measuring femtovg image start load 4.86
+{"renderer": "femtovg", "mode": "image", "seconds": 15.005, "cpu_percent_one_core": 3.6, "load_max": 5.23, "eligible": true}
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] after: nothing is mounted under /tmp/pp-headless-PLR0IV
+[headless] runtime dir left in place: /tmp/pp-headless-PLR0IV

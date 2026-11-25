@@ -4,12 +4,15 @@ import json, os, subprocess, time
 from pathlib import Path
 assert os.environ.get('PP_HEADLESS')=='1'
 results=[]
+label=os.environ.get('PP_RUN_LABEL', 'cpu')
+renderers=os.environ.get('PP_RENDERERS', 'femtovg,skia-vulkan').split(',')
+modes=os.environ.get('PP_MODES', 'rect,path,image').split(',')
 def load(): return float(Path('/proc/loadavg').read_text().split()[0])
 def ticks(pid):
     stat=Path(f'/proc/{pid}/stat').read_text().rsplit(')',1)[1].split()
     return int(stat[11])+int(stat[12])
-for renderer in ('femtovg','skia-vulkan'):
-    for mode in ('rect','path','image'):
+for renderer in renderers:
+    for mode in modes:
         while True:
             while load() >= 8:
                 print('waiting for load below 8:',load(),flush=True); time.sleep(10)
@@ -28,7 +31,7 @@ for renderer in ('femtovg','skia-vulkan'):
                 print(json.dumps(result),flush=True)
                 if result['eligible']:
                     results.append(result)
-                    Path('spikes/native-risk/proof/cpu.json').write_text(json.dumps(results,indent=2)+'\n')
+                    Path(f'spikes/native-risk/proof/{label}.json').write_text(json.dumps(results,indent=2)+'\n')
                     break
                 print('load exceeded limit; retrying',flush=True)
             finally:

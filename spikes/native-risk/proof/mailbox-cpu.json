@@ -1,0 +1,26 @@
+[
+  {
+    "renderer": "skia-vulkan",
+    "mode": "rect",
+    "seconds": 15.005,
+    "cpu_percent_one_core": 8.46,
+    "load_max": 5.67,
+    "eligible": true
+  },
+  {
+    "renderer": "skia-vulkan",
+    "mode": "path",
+    "seconds": 15.005,
+    "cpu_percent_one_core": 10.0,
+    "load_max": 5.59,
+    "eligible": true
+  },
+  {
+    "renderer": "skia-vulkan",
+    "mode": "image",
+    "seconds": 15.005,
+    "cpu_percent_one_core": 12.53,
+    "load_max": 5.55,
+    "eligible": true
+  }
+]

@@ -1,12 +1,13 @@
 [headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
-[headless] before: nothing is mounted under /tmp/pp-headless-073ayy
+[headless] before: nothing is mounted under /tmp/pp-headless-s7oNfa
 ()
 SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
 drag
+drag local (450.0, 24.0) after release ((450.0, 24.0), False)
 double-click
 after double-click (1920, 1200)
 double-click-restore
 after restore (900, 600)
 [headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
-[headless] after: nothing is mounted under /tmp/pp-headless-073ayy
-[headless] runtime dir left in place: /tmp/pp-headless-073ayy
+[headless] after: nothing is mounted under /tmp/pp-headless-s7oNfa
+[headless] runtime dir left in place: /tmp/pp-headless-s7oNfa
