@@ -32,10 +32,6 @@ export component QueuePanel inherits Rectangle {
     function insertion-at(y: length) -> int {
         return clamp(floor((y + root.absolute-position.y - list.absolute-position.y + list.scroll-y + Theme.row-2 / 2) / Theme.row-2), 0, QueueModel.next.length);
     }
-    function before-at(y: length) -> string {
-        let at = root.insertion-at(y);
-        return at < QueueModel.next.length ? QueueModel.next[at].id : "";
-    }
     drop := DropArea {
         can-drop(e) => {
             if QueueDrop.item-id(e.data) != "" {
@@ -51,7 +47,7 @@ export component QueuePanel inherits Rectangle {
         dropped(e) => {
             let id = QueueDrop.item-id(e.data);
             let index = QueueDrop.track-index(e.data, TracksModel.request-id);
-            let before = root.before-at(e.position.y);
+            let before = root.drop-index < QueueModel.next.length ? QueueModel.next[root.drop-index].id : "";
             if id != "" {
                 QueueModel.command("move", id, before);
                 return DragAction.move;
