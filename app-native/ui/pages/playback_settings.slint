@@ -68,7 +68,7 @@ export component PlaybackSettingsPanel inherits VerticalLayout {
         SettingsToggle { title: "Spread artists"; help: "Space each artist's songs evenly through the queue instead of bunching them."; checked: Sound.spread-artists; change(v) => { Sound.shuffle-edit("artists",v ? 1 : 0,""); } }
         SettingsToggle { title: "Spread albums"; help: "Avoid two songs from the same album close together."; checked: Sound.spread-albums; change(v) => { Sound.shuffle-edit("albums",v ? 1 : 0,""); } }
         SettingsToggle { title: "Skip duplicates"; help: "Treat the same song by the same artist (e.g. album and best-of versions) as one."; checked: Sound.skip-duplicates; change(v) => { Sound.shuffle-edit("duplicates",v ? 1 : 0,""); } }
-        SettingsToggle { title: "Endless Shuffle all"; help: "Keep adding songs so Shuffle all never runs out."; checked: Sound.endless; change(v) => { Sound.shuffle-edit("endless",v ? 1 : 0,""); } }
+        SettingsToggle { title: "Endless Shuffle all"; help: "Keep adding songs so Shuffle all never runs out; after everything has played, it starts a fresh pass."; checked: Sound.endless; change(v) => { Sound.shuffle-edit("endless",v ? 1 : 0,""); } }
         SettingsRow { title: "Avoid recently played"; help: "Don't bring back songs you heard recently."; }
         Segmented { label: "Avoid recently played"; options: ["Off","1 day","3 days","7 days","30 days"]; current: Sound.recent; changed(v) => { Sound.shuffle-edit("recent",v,""); } }
         SettingsRow { title: "Favour"; help: "Give these songs a better chance of coming up."; }

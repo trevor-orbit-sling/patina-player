@@ -973,7 +973,18 @@ def settings(w):
     w.click("Clear cache…")
     w.click("Keep")
     w.absent("Keep", BUTTON_ROLES)
-    tab("Playback", "ReplayGain mode")
+    tab("Playback", "Spread artists")
+    w.node("Keep adding songs so Shuffle all never runs out; after everything has played, it starts a fresh pass.")
+    w.point(650, 600)
+    for _ in range(15):
+        gain = w.lookup("ReplayGain mode")
+        preamp = w.lookup("Preamp", ("slider",))
+        if gain and preamp and 170 < w.rect(gain).y < 650 and w.rect(preamp).y < 800:
+            break
+        w.input("wheel 2")
+        time.sleep(0.15)
+    else:
+        raise AssertionError("Could not scroll to ReplayGain settings")
     w.click("Per track", ("radio button",))
     w.checked("Per track", True, ("radio button",))
     w.click("Automatic", ("radio button",))
@@ -984,7 +995,7 @@ def settings(w):
         lambda: abs(json.loads(prefs.read_text())["gainPreampDb"] - 9) < 0.4,
         "Settings scrolling interrupted the ReplayGain preamp drag",
     )
-    w.click("Restore defaults")
+    w.click("Restore defaults", region=lambda r: r.y > 100)
     until(
         lambda: json.loads(prefs.read_text())["gainPreampDb"] == 0,
         "ReplayGain defaults were not restored",

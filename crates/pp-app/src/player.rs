@@ -2,7 +2,7 @@
 use crate::{App, Event};
 use crate::{
     library::{self, Browse, Track, tracks_for_queue},
-    prefs::Transcode,
+    prefs::{ShuffleSettings, Transcode},
     server::{Failure, blocking},
 };
 use pp_audio::{
@@ -11,7 +11,7 @@ use pp_audio::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     path::PathBuf,
     sync::{
         Arc,
@@ -1438,25 +1438,123 @@ fn refill_end(remaining: usize, next: usize, total: usize) -> Option<usize> {
     (remaining <= 20 && next < total).then_some((next + PLAY_LIST_LIMIT as usize).min(total))
 }
 
-/// Refill from the session's preselected, unique IDs, keeping each decision stable.
-async fn refill_shuffle(app: App, ids: Vec<String>, mut next: usize, generation: u64) {
+/// Move the previous pass's tail behind the fresh material at the start of the next pass.
+/// In album mode, move whole albums so their tracks remain contiguous and in order.
+fn defer_seam(
+    ids: Vec<String>,
+    previous: &[String],
+    rows: &[crate::shuffle::Candidate],
+    album_shuffle: bool,
+) -> Vec<String> {
+    let keep_back = ids.len().div_ceil(10).clamp(20, 200).min(previous.len());
+    let recent: HashSet<&str> = previous[previous.len() - keep_back..]
+        .iter()
+        .map(String::as_str)
+        .collect();
+    if !album_shuffle {
+        let (mut fresh, deferred): (Vec<_>, Vec<_>) = ids
+            .into_iter()
+            .partition(|id| !recent.contains(id.as_str()));
+        fresh.extend(deferred);
+        return fresh;
+    }
+    let albums: HashMap<&str, &str> = rows
+        .iter()
+        .map(|row| (row.id.as_str(), row.album.as_str()))
+        .collect();
+    let deferred_albums: HashSet<&str> = recent
+        .iter()
+        .filter_map(|id| albums.get(id).copied())
+        .filter(|album| !album.is_empty())
+        .collect();
+    let (mut fresh, deferred): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| {
+        !recent.contains(id.as_str())
+            && albums
+                .get(id.as_str())
+                .is_none_or(|album| album.is_empty() || !deferred_albums.contains(album))
+    });
+    fresh.extend(deferred);
+    fresh
+}
+
+/// Append one unique pass at a time, then reshuffle the captured eligible pool.
+async fn refill_shuffle(
+    app: App,
+    mut ids: Vec<String>,
+    mut rows: Vec<crate::shuffle::Candidate>,
+    settings: ShuffleSettings,
+    mut next: usize,
+    generation: u64,
+) {
     let control = &app.core.control;
     let mut view = control.view();
+    let mut heard = VecDeque::<String>::new();
+    let mut last_queue_id = None;
     loop {
         let snapshot = view.borrow_and_update().clone();
+        if let Some(current) = &snapshot.state.current
+            && last_queue_id.as_deref() != Some(current.queue_id.as_str())
+        {
+            last_queue_id = Some(current.queue_id.clone());
+            heard.push_back(current.track.id.clone());
+            if heard.len() > 200 {
+                heard.pop_front();
+            }
+        }
         if control.generation.load(Ordering::SeqCst) != generation || snapshot.queue_len == 0 {
             return;
         }
         let remaining = snapshot
             .queue_len
             .saturating_sub((snapshot.state.index.max(0) as usize) + 1);
+        if remaining <= 20 && next == ids.len() {
+            if rows.is_empty() {
+                return;
+            }
+            let fresh = crate::shuffle::select(rows.clone(), &settings, &mut fastrand::Rng::new());
+            if fresh.is_empty() {
+                return;
+            }
+            // Include queued tracks that will play before the seam, and prefer actual
+            // playback history over the old planned order if the user jumped around.
+            let mut near: Vec<String> = ids.iter().rev().take(200).rev().cloned().collect();
+            near.extend(heard.iter().cloned());
+            if let Some(queue) = snapshot.session_ids.as_deref() {
+                near.extend(
+                    queue
+                        .iter()
+                        .skip((snapshot.state.index.max(0) as usize) + 1)
+                        .cloned(),
+                );
+            }
+            let mut unique = HashSet::new();
+            near = near
+                .into_iter()
+                .rev()
+                .filter(|id| unique.insert(id.clone()))
+                .take(200)
+                .collect();
+            near.reverse();
+            ids = defer_seam(fresh, &near, &rows, settings.album_shuffle);
+            next = 0;
+        }
         if let Some(end) = refill_end(remaining, next, ids.len()) {
             let _ops = app.core.accounts.operations.lock().await;
             if control.generation.load(Ordering::SeqCst) != generation {
                 return;
             }
             let entries = match prepare_rows(&app, ids[next..end].to_vec()).await {
-                Ok(rows) => rows.into_iter().flatten().collect(),
+                Ok(prepared) => {
+                    let missing: HashSet<_> = prepared
+                        .iter()
+                        .zip(&ids[next..end])
+                        .filter_map(|(row, id)| row.is_none().then_some(id.as_str()))
+                        .collect();
+                    if !missing.is_empty() {
+                        rows.retain(|row| !missing.contains(row.id.as_str()));
+                    }
+                    prepared.into_iter().flatten().collect()
+                }
                 Err(error) => {
                     tracing::warn!("could not refill shuffle: {error}");
                     return;
@@ -1473,9 +1571,6 @@ async fn refill_shuffle(app: App, ids: Vec<String>, mut next: usize, generation:
                 return;
             }
             next = end;
-            if next == ids.len() {
-                return;
-            }
             continue;
         }
         if view.changed().await.is_err() {
@@ -1831,7 +1926,7 @@ impl crate::PlayerApi<'_> {
         let _ops = accounts.operations.lock().await;
         let settings = app.core.prefs.get().shuffle;
         let rows = library::shuffle_candidates(app.clone(), settings.avoid_recent_days).await?;
-        let ids = crate::shuffle::select(rows, &settings, &mut fastrand::Rng::new());
+        let ids = crate::shuffle::select(rows.clone(), &settings, &mut fastrand::Rng::new());
         let initial = if settings.endless {
             ids.len().min(PLAY_LIST_LIMIT as usize)
         } else {
@@ -1843,10 +1938,15 @@ impl crate::PlayerApi<'_> {
             .control
             .request(Intent::StartShuffle(entries, generation))
             .await?;
-        if settings.endless && initial < ids.len() {
+        if settings.endless && !ids.is_empty() {
+            let selected: HashSet<_> = ids.iter().map(String::as_str).collect();
+            let rows = rows
+                .into_iter()
+                .filter(|row| selected.contains(row.id.as_str()))
+                .collect();
             let app = app.clone();
             tokio::spawn(async move {
-                refill_shuffle(app, ids, initial, generation).await;
+                refill_shuffle(app, ids, rows, settings, initial, generation).await;
             });
         }
         Ok(())
@@ -1894,7 +1994,7 @@ mod profile_tests {
 
 #[cfg(test)]
 mod refill_tests {
-    use super::{Control, Intent, refill_end};
+    use super::{Control, Intent, defer_seam, refill_end};
     use std::sync::Arc;
 
     #[test]
@@ -1910,6 +2010,65 @@ mod refill_tests {
         }
         assert_eq!(queued, ids);
         assert_eq!(refill_end(0, next, ids.len()), None);
+    }
+
+    #[test]
+    fn fresh_pass_holds_recent_tail_out_of_the_opening() {
+        for size in [1_usize, 19, 40, 100, 500, 4000] {
+            let previous: Vec<_> = (0..size).map(|id| id.to_string()).collect();
+            let proposed: Vec<_> = previous.iter().rev().cloned().collect();
+            let fresh = defer_seam(proposed, &previous, &[], false);
+            let recent_count = size.div_ceil(10).clamp(20, 200).min(size);
+            let recent: std::collections::HashSet<_> =
+                previous[size - recent_count..].iter().collect();
+            let available = size - recent_count;
+            assert!(
+                fresh[..available].iter().all(|id| !recent.contains(id)),
+                "size {size}"
+            );
+            let mut sorted = fresh;
+            sorted.sort();
+            let mut expected = previous;
+            expected.sort();
+            assert_eq!(sorted, expected);
+        }
+    }
+
+    #[test]
+    fn fresh_pass_keeps_complete_albums_together_at_the_seam() {
+        use crate::shuffle::Candidate;
+        let rows: Vec<_> = (0..60)
+            .map(|id| Candidate {
+                id: id.to_string(),
+                title: id.to_string(),
+                artist: "artist".into(),
+                album: format!("album{}", id / 5),
+                disc: 1,
+                number: id % 5,
+                quality: (true, 16, 44100, 0),
+                favourite: false,
+                rating: 0,
+                plays: 0,
+                recent: false,
+                genres: vec![],
+                order: 0,
+            })
+            .collect();
+        let previous: Vec<_> = rows.iter().map(|row| row.id.clone()).collect();
+        let proposed: Vec<_> = (0..12)
+            .rev()
+            .flat_map(|album| (album * 5..album * 5 + 5).map(|id| id.to_string()))
+            .collect();
+        let fresh = defer_seam(proposed, &previous, &rows, true);
+        assert!(
+            fresh[..40]
+                .iter()
+                .all(|id| id.parse::<usize>().unwrap() < 40)
+        );
+        for album in fresh.as_chunks::<5>().0 {
+            let n: Vec<usize> = album.iter().map(|id| id.parse().unwrap()).collect();
+            assert_eq!(n, (n[0]..n[0] + 5).collect::<Vec<_>>());
+        }
     }
 
     #[tokio::test]
