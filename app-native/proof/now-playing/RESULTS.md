@@ -34,3 +34,8 @@ met. The accessibility tree exposes the position slider and it works with keyboa
 AT-SPI did not expose its value interface in the proof environment. Multi-artist credit selection,
 large worst-case state captures, and complete keyboard coverage are still outstanding. See
 `PARITY.md` for the checklist.
+
+Final check: the single `just check` passed its Rust and dependency-policy stages but stopped
+at `pnpm check` because `app/node_modules` was absent. After `pnpm install --frozen-lockfile`,
+`cd app && pnpm check && pnpm build` passed separately (Svelte: 0 errors, 0 warnings; static
+build completed). The original `just check` invocation exited nonzero and was not rerun.
