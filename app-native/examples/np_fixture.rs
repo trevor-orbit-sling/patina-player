@@ -6,7 +6,7 @@ use pp_ui::{
     SimilarArtist, SpectrumModel, Theme,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
-use std::{env, path::Path, rc::Rc};
+use std::{env, path::PathBuf, rc::Rc};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     slint::BackendSelector::new()
@@ -61,12 +61,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.global::<InfoModel>()
         .on_load(|kind, id| println!("FIXTURE_INFO {kind} {id}"));
     page.set_album("Été à 東京 — a record with a very long name".into());
-    let image =
-        slint::Image::load_from_path(Path::new("app/src/lib/api/mock/covers/vespertine.png"))?;
+    let path = env::var_os("PP_FIXTURE_COVER")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "app/src/lib/api/mock/covers/vespertine.png".into());
+    let image = slint::Image::load_from_path(&path)?;
     page.set_cover(image.clone());
     page.set_blur(image);
     let lyrics = ui.global::<LyricsModel>();
-    lyrics.set_open(true);
+    lyrics.set_open(env::var_os("PP_FIXTURE_PLAYER").is_none());
+    if env::var_os("PP_FIXTURE_IMMERSIVE").is_some() {
+        lyrics.set_layout(1);
+    }
     let state = env::var("PP_FIXTURE_STATE").unwrap_or_else(|_| "synced".into());
     lyrics.set_state(
         if matches!(state.as_str(), "synced" | "plain") {
