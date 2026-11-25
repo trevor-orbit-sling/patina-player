@@ -1,0 +1,121 @@
+export enum ThemeMode { light, dark, black }
+export struct MaterialRoles {
+    background: color,
+    error: color,
+    error-container: color,
+    inverse-on-surface: color,
+    inverse-primary: color,
+    inverse-surface: color,
+    on-background: color,
+    on-error: color,
+    on-error-container: color,
+    on-primary: color,
+    on-primary-container: color,
+    on-primary-fixed: color,
+    on-primary-fixed-variant: color,
+    on-secondary: color,
+    on-secondary-container: color,
+    on-secondary-fixed: color,
+    on-secondary-fixed-variant: color,
+    on-surface: color,
+    on-surface-variant: color,
+    on-tertiary: color,
+    on-tertiary-container: color,
+    on-tertiary-fixed: color,
+    on-tertiary-fixed-variant: color,
+    outline: color,
+    outline-variant: color,
+    primary: color,
+    primary-container: color,
+    primary-fixed: color,
+    primary-fixed-dim: color,
+    scrim: color,
+    secondary: color,
+    secondary-container: color,
+    secondary-fixed: color,
+    secondary-fixed-dim: color,
+    shadow: color,
+    surface: color,
+    surface-bright: color,
+    surface-container: color,
+    surface-container-high: color,
+    surface-container-highest: color,
+    surface-container-low: color,
+    surface-container-lowest: color,
+    surface-dim: color,
+    surface-tint: color,
+    surface-variant: color,
+    tertiary: color,
+    tertiary-container: color,
+    tertiary-fixed: color,
+    tertiary-fixed-dim: color,
+    primary-dim: color,
+    secondary-dim: color,
+    tertiary-dim: color,
+    error-dim: color,
+    hover-primary: color,
+    hover-tonal: color,
+    ink-disabled: color,
+}
+
+export struct ShadowLayer { y: length, blur: length, ink: color }
+export global Theme {
+    in-out property <MaterialRoles> roles;
+    in-out property <ThemeMode> mode: dark;
+    in-out property <float> shape-scale: 1;
+    in-out property <float> density: 1;
+    in-out property <float> text-scale: 1;
+    in-out property <string> font-ui;
+    in-out property <string> font-mono: "monospace";
+    in-out property <bool> reduced-motion: false;
+    out property <length> radius-xs: 4px * clamp(shape-scale, 0, 2);
+    out property <length> radius-s: 6px * clamp(shape-scale, 0, 2);
+    out property <length> radius-m: 8px * clamp(shape-scale, 0, 2);
+    out property <length> radius-l: 12px * clamp(shape-scale, 0, 2);
+    out property <length> radius-full: 999px;
+    out property <length> text-xs: 12px * text-scale;
+    out property <length> text-s: 13px * text-scale;
+    out property <length> text-m: 14px * text-scale;
+    out property <length> text-l: 16px * text-scale;
+    out property <length> text-xl: 20px * text-scale;
+    out property <length> text-2xl: 28px * text-scale;
+    out property <length> space-1: 4px;
+    out property <length> space-2: 8px;
+    out property <length> space-3: 12px;
+    out property <length> space-4: 16px;
+    out property <length> space-5: 24px;
+    out property <length> space-6: 32px;
+    out property <length> space-7: 48px;
+    in-out property <length> row: 32px * density;
+    in-out property <length> row-2: 48px * density;
+    in-out property <length> control: 32px * density;
+    in-out property <length> control-l: 40px * density;
+    in-out property <length> headerbar: 46px * density;
+    in-out property <length> transport: 72px * density;
+    in-out property <length> sidebar: 232px;
+    in-out property <length> queue: 320px;
+    in-out property <length> tile: 160px;
+    out property <easing> ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    out property <easing> ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    out property <duration> dur-press: reduced-motion ? 0ms : 120ms;
+    out property <duration> dur-pop: reduced-motion ? 0ms : 150ms;
+    out property <duration> dur-panel: reduced-motion ? 0ms : 220ms;
+    out property <duration> dur-theme: reduced-motion ? 0ms : 320ms;
+    out property <color> clear: transparent;
+    out property <color> focus: roles.primary;
+    out property <color> state-hover: roles.on-surface.transparentize(0.92);
+    out property <color> state-press: roles.on-surface.transparentize(0.86);
+    out property <color> state-hover-primary: roles.hover-primary;
+    out property <color> ink-disabled: roles.ink-disabled;
+    out property <color> wave-rest: roles.on-surface-variant.transparentize(0.58);
+    out property <color> scrim: roles.scrim.transparentize(0.52);
+    out property <color> veil: roles.surface.transparentize(0.22);
+    out property <ShadowLayer> shadow-float-edge: { y: 1px, blur: 2px, ink: roles.shadow.transparentize(0.76) };
+    out property <ShadowLayer> shadow-float: { y: 10px, blur: 32px, ink: roles.shadow.transparentize(0.70) };
+    out property <ShadowLayer> shadow-cover-edge: { y: 2px, blur: 6px, ink: roles.shadow.transparentize(0.78) };
+    out property <ShadowLayer> shadow-cover: { y: 18px, blur: 48px, ink: roles.shadow.transparentize(0.66) };
+    // Reference-page scaffolding only.
+    out property <color> mock-sysbar: mode == ThemeMode.light ? #ebebed : #2e2e32;
+    out property <color> mock-sysbar-ink: mode == ThemeMode.light ? #2e2e32 : #ffffff;
+    out property <color> mock-desk: mode == ThemeMode.light ? #d6d6da : #1d1d20;
+}

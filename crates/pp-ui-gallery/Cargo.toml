@@ -1,0 +1,14 @@
+[package]
+name = "pp-ui-gallery"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+
+[lints]
+workspace = true
+
+[dependencies]
+pp-ui = { path = "../pp-ui", features = ["gallery"] }
+pp-theme = { path = "../pp-theme" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+slint = { version = "=1.17.1", default-features = false, features = ["compat-1-2"] }

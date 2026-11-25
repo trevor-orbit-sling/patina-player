@@ -1,0 +1,8 @@
+export { Theme, MaterialRoles, ThemeMode } from "theme.slint";
+import { Theme } from "theme.slint";
+export component PatinaWindow inherits Window {
+    background: Theme.roles.surface;
+    default-font-family: Theme.font-ui;
+    default-font-size: Theme.text-m;
+    default-font-weight: 400;
+}
