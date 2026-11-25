@@ -5,8 +5,9 @@ import { Connection } from "onboarding.slint";
 import { QueueDrop } from "queue_drop.slint";
 import { TracksModel } from "track_table.slint";
 
-export struct QueueRow { id: string, track-id: string, title: string, artist: string, album-id: string, artist-id: string, time: string }
+export struct QueueRow { id: string, track-id: string, title: string, artist: string, album-id: string, artist-id: string, time: string, cover-id: string, art: image }
 export global QueueModel {
+    callback thumbnail(int,string,string);
     in-out property <QueueRow> current;
     in-out property <[QueueRow]> next;
     in-out property <string> summary;
@@ -132,6 +133,12 @@ export component QueuePanel inherits Rectangle {
                     for i in list.slot-count: slot := Rectangle {
                         property <int> index: list.first + i;
                         property <QueueRow> item: QueueModel.next[index];
+                        property <string> missing-cover: item.art.width == 0 && item.cover-id != "" ? item.id + item.cover-id : "";
+                        function fetch-thumbnail() {
+                            if missing-cover != "" { QueueModel.thumbnail(index, item.id, item.cover-id); }
+                        }
+                        init => { fetch-thumbnail(); }
+                        changed missing-cover => { fetch-thumbnail(); }
                         property <bool> marker: root.show-drop && root.drop-index == index && !drag.dragging;
                         y: index * Theme.row-2; width: list.content-width; height: Theme.row-2;
                         drag := DragArea {
@@ -140,7 +147,7 @@ export component QueuePanel inherits Rectangle {
                             LibraryRow {
                                 x: 2px; width: max(1px, parent.width - 4px); height: Theme.row-2 - 4px;
                                 kind: two-line; tab-stop: false;
-                                title: slot.item.title; artist: slot.item.artist; time: slot.item.time;
+                                title: slot.item.title; art: slot.item.art; artist: slot.item.artist; time: slot.item.time;
                                 dragging: drag.dragging; drop-target: slot.marker;
                                 preview: keys.has-focus && root.active == slot.index ? focus : rest;
                                 activated => { root.active = slot.index; keys.focus(); }
