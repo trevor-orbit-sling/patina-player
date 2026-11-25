@@ -160,13 +160,13 @@ Sizes are in rem so the desktop text-scale setting applies.
   right. Click the view outside the queue or press Escape to close the overlay.
 - **Transport:** cover and title, controls, waveform with times, tools. Below 1100 px shuffle,
   repeat, lyrics, output and the volume slider fold away. Minimum window is 900 x 600.
-- **Native Now Playing with lyrics:** Lyrics left is the default. Large lyrics sit left of the cover
+- Native **Now Playing** opens in Lyrics left by default. Large lyrics sit left of the cover
   and playback controls. Over colour centres the lyrics on the cover-derived primary container and
   uses a horizontal player below. Under cover keeps the large cover beside the title, lyrics and
   waveform. Settings > Now Playing selects the arrangement; every arrangement starts with 3 lines.
   The [approved mockup](mockups/now-playing-v2.html) shows all three.
-- **Balanced cover view:** used when the song has no lyrics or the listener hides them. The cover
-  and the info column form one centred group,
+- The **balanced cover view** opens when the song has no lyrics or the listener hides them. The
+  cover and the info column form one centred group,
   48 px apart, centred in the window. The cover's edge is the smaller of the free height and 46% of the
   window's width; the info column is as tall as the cover and 360 to 640 px wide, with the track at the
   cover's top edge, the waveform and controls in the middle, and Next up at its bottom edge. No panel

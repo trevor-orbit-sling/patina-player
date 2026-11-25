@@ -2,6 +2,8 @@
 """Drive the native window with Mutter's virtual seat and read back app state."""
 
 import argparse
+import ast
+import base64
 import json
 import os
 import re
@@ -30,6 +32,7 @@ GEOMETRY = re.compile(r"xdg_surface#\d+\.set_window_geometry\(0, 0, (\d+), (\d+)
 TRACK = "Continuous Sine Part "
 SERVER = "http://127.0.0.1:4533"
 ESC = 1
+LYRIC_LAYOUTS = ("Lyrics left", "Over colour", "Under cover")
 
 
 def until(predicate, description, timeout=10):
@@ -115,7 +118,15 @@ class Walk:
         for _ in range(8):
             if abs(self.position[0] - x) < 2 and abs(self.position[1] - y) < 2:
                 return
-            if not self.move(x - self.position[0], y - self.position[1]):
+            before = self.position
+            self.move(x - before[0], y - before[1])
+            # Mutter acknowledges injection before the client logs the motion.
+            # Wait for delivery before computing another relative displacement.
+            deadline = time.monotonic() + 2
+            while self.position == before and time.monotonic() < deadline:
+                time.sleep(0.025)
+                self.read_trace()
+            if self.position is None:
                 self.calibrate()
         raise AssertionError(f"Pointer at {self.position}, expected {(x, y)}")
 
@@ -258,7 +269,7 @@ def onboard(w):
     print("Onboarding pointer flow reached Home", flush=True)
 
 
-def prepare_queue(w, config, size=(1280, 800)):
+def prepare_queue(w, config, size=(1280, 800), check_migration=False):
     mirror = config / "library.sqlite"
 
     def sine_ids():
@@ -283,6 +294,11 @@ def prepare_queue(w, config, size=(1280, 800)):
     path = config / "views.json"
     views = json.loads(path.read_text()) if path.exists() else {}
     views["session.queue"] = {"ids": ids, "index": 0, "positionSecs": 0}
+    if check_migration:
+        # Exercise startup migration on the isolated account and keep unrelated fields.
+        views.setdefault("ui", {}).setdefault("lyrics", {}).update(
+            layout="immersive", proof=True
+        )
     path.write_text(json.dumps(views))
     prefs_path = config / "prefs.json"
     prefs = json.loads(prefs_path.read_text()) if prefs_path.exists() else {}
@@ -303,6 +319,17 @@ def prepare_queue(w, config, size=(1280, 800)):
     )
     w.start()
     w.playing(TRACK + "1")
+    if check_migration:
+        until(
+            lambda: (
+                json.loads(path.read_text())["ui"]["lyrics"]
+                == {"layout": "over-colour", "proof": True}
+            ),
+            "Legacy lyric layout was not migrated in place",
+        )
+        print(
+            "PASS legacy immersive preference migrated in the saved profile", flush=True
+        )
 
 
 def now_playing(w, baseline=False):
@@ -421,27 +448,10 @@ def now_playing(w, baseline=False):
 
     check("quality and credits, Escape and outside dismissal", popups)
 
-    def lyrics():
-        w.click("Show lyrics", region=lambda r: r.width < 60)
-        w.node("Lyrics layout")
-        w.click("Immersive", ("radio button",))
-        w.checked("Immersive", True, ("radio button",))
-        w.screenshot("lyrics-immersive")
-        seek(0.42)
-        w.click("Split", ("radio button",))
-        w.checked("Split", True, ("radio button",))
-        w.click("Hide lyrics", region=lambda r: r.y > 330)
-        w.absent("Lyrics layout")
-        w.click("Show lyrics", region=lambda r: r.width > 100)
-        w.node("Lyrics layout")
-        w.click("Back to library")
-        w.node("Open Now Playing")
-        w.click("Open Now Playing")
-        w.node("Back to library")
-        w.key(ESC)
-        w.node("Open Now Playing")
-
-    check("lyrics modes, close, collapse and Escape", lyrics)
+    if not baseline:
+        w.node("No lyrics for this song")
+        w.absent("Lyric window")
+        print("PASS absent lyrics fall back to the balanced player", flush=True)
 
     def collapse():
         if not w.lookup("Back to library"):
@@ -459,9 +469,6 @@ def now_playing(w, baseline=False):
 
 def now_playing_edges(w, baseline):
     w.click("Open Now Playing")
-    if w.lookup("Lyrics layout"):
-        w.click("Hide lyrics", region=lambda r: r.width < 60)
-        w.absent("Lyrics layout")
     seek = w.node("Playback position", ("slider",))
     slider_before = w.rect(seek)
     until(
@@ -522,9 +529,10 @@ def shell_and_jump(w):
     until(lambda: w.dimensions() == (1744, 921), "Double-click did not maximise")
     w.click_at(245, 23, count=2)
     until(lambda: w.dimensions() == (1280, 800), "Double-click did not restore")
-    w.click("maximize")
+    # Configure geometry arrives before the accessible controls reflow.
+    w.click("maximize", region=lambda r: r.x < 1280)
     until(lambda: w.dimensions() == (1744, 921), "Maximise button did not maximise")
-    w.click("maximize")
+    w.click("maximize", region=lambda r: r.x > 1280)
     until(lambda: w.dimensions() == (1280, 800), "Maximise button did not restore")
     print(
         "PASS titlebar drag, window menu and double-click maximise/restore", flush=True
@@ -692,7 +700,8 @@ def browse(w):
 
     filter_page("Tracks")
     w.fill("Filter tracks", "Continuous Sine Part")
-    w.node("3 tracks")
+    # The full development mirror has 100,000 tracks.
+    w.node("3 tracks", timeout=45)
 
     def row(n):
         return n.startswith(TRACK + "2 ·")
@@ -713,7 +722,7 @@ def browse(w):
     w.click("Back")
     w.node("Filter tracks", ("entry",))
     w.fill("Filter tracks", "Continuous Sine Part 2")
-    w.node("1 track")
+    w.node("1 track", timeout=45)
     w.click(row, ("list item",), count=2, fx=0.2)
     w.playing(TRACK + "2")
     w.click("Pause", region=lambda r: r.y > 720)
@@ -798,7 +807,7 @@ def queue_and_transport(w):
     w.key(ESC)
     w.absent("Stream quality")
     w.click("Lyrics", region=transport)
-    w.node("Lyrics layout")
+    w.node("No lyrics for this song")
     w.key(ESC)
     w.node("Open Now Playing")
     w.click("Toggle queue")
@@ -911,6 +920,24 @@ def settings(w):
     w.checked("Bar", True, ("radio button",), region=bar_row)
     w.click("Waveform", ("radio button",), region=bar_row)
     w.checked("Waveform", True, ("radio button",), region=bar_row)
+    layout_preferences = w.session.profile / "config/player/views.json"
+    for label, value in zip(
+        LYRIC_LAYOUTS, ("lyrics-left", "over-colour", "under-cover")
+    ):
+        w.click(label, ("radio button",))
+        w.checked(label, True, ("radio button",))
+        until(
+            lambda: (
+                json.loads(layout_preferences.read_text())
+                .get("ui", {})
+                .get("lyrics", {})
+                .get("layout")
+                == value
+            ),
+            f"{label} was not saved",
+        )
+    w.click("Lyrics left", ("radio button",))
+    w.checked("Lyrics left", True, ("radio button",))
     tab("Shortcuts", "Jump to music or an action")
     tab("Styles", "Import style")
     w.fill("Style file", str(w.session.profile / "missing-style.json"))
@@ -962,51 +989,128 @@ def narrow(w, config, baseline):
     print("PASS narrow queue outside dismissal and collapse", flush=True)
 
 
+def mockup_fixture(profile):
+    """Use the approved demo's own cues and artwork in the Slint proof window."""
+    page = (ROOT / "design/mockups/now-playing-v2.html").read_text()
+    cues = ast.literal_eval(
+        re.search(r"const cues = (\[.*?\]);", page, re.S)[1].replace("null", "None")
+    )
+    covers = json.loads(re.search(r"const cards = (\{.*?\});", page)[1])
+    cover = profile / "warm.webp"
+    cover.write_bytes(base64.b64decode(covers["warm"].split(",", 1)[1]))
+    lines = profile / "mockup-cues.json"
+    lines.write_text(json.dumps(cues))
+    return {"PP_FIXTURE_COVER": str(cover), "PP_FIXTURE_CUES": str(lines)}
+
+
 def synced_lyrics(w):
     fixture = ROOT / "target/debug/examples/np_fixture"
+    w.session.env.update(mockup_fixture(w.session.profile))
     w.start(fixture, "lyrics-fixture")
     log = w.session.profile / "lyrics-fixture.log"
-    seekbar = w.rect(w.node("Playback position", ("slider",)))
-    layout = w.rect(w.node("Lyrics layout"))
-    assert seekbar.y + seekbar.height <= layout.y, (
-        "Split lyrics overlap the playback controls"
-    )
-    w.click("Playback position", ("slider",), fx=0.62)
 
-    def sought():
-        positions = re.findall(r"FIXTURE_SEEK (\d+\.\d+)", log.read_text())
-        return positions and abs(float(positions[-1]) - 496) < 3
+    def sought(seconds, label, tolerance=0.1):
+        def latest():
+            positions = re.findall(r"FIXTURE_SEEK (\d+\.\d+)", log.read_text())
+            return positions and abs(float(positions[-1]) - seconds) < tolerance
 
-    until(sought, "Split lyrics swallowed the playback seek")
-    w.click(lambda n: n.startswith("Stream quality:"))
-    w.click("Close stream quality")
-    w.absent("Stream quality")
-    bounds = w.rect(w.node("Lyrics lines"))
-    w.point(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
-    w.input("wheel 3")
-    w.node("Back to current line")
-    line = w.click(
-        lambda n: n.startswith("Line "),
-        ("button",),
-        region=lambda r: (
-            bounds.y + 8 < r.y and r.y + r.height < bounds.y + bounds.height
-        ),
+        until(latest, f"{label} did not seek to {seconds:.2f}s")
+
+    def open_player():
+        w.click("Open Now Playing")
+        w.node("Synced lyrics")
+        w.checked("3 lines", True, ("radio button",))
+
+    for i, label in enumerate(LYRIC_LAYOUTS):
+        if i:
+            w.click("Settings", ("list item",))
+            w.click("Now Playing", ("page tab", "tab"))
+            w.click(label, ("radio button",))
+            w.checked(label, True, ("radio button",))
+            open_player()
+        else:
+            w.node("Synced lyrics")
+            w.checked("3 lines", True, ("radio button",))
+            w.click("Playback position", ("slider",), fx=79.5 / 242)
+            w.click("Play")
+            w.node("Line 15 of 40")
+            w.click("Pause")
+            w.click("Playback position", ("slider",), fx=0.2)
+            w.key(102)  # Home
+            sought(0, "Keyboard Home")
+            w.node("Line 1 of 40")
+            w.key(106)  # Right
+            sought(5, "Keyboard Right")
+            w.node("Line 2 of 40")
+        viewport = w.rect(w.node("Lyrics lines"))
+        seekbar = w.rect(w.node("Playback position", ("slider",)))
+        if i == 0:
+            assert viewport.x + viewport.width <= seekbar.x
+        else:
+            assert viewport.y + viewport.height <= seekbar.y
+        waveform = w.node("Playback position", ("slider",))
+        w.drag_at(w.coordinates(waveform, 0.13), w.coordinates(waveform, 0.72))
+        sought(242 * 0.72, f"{label} waveform drag", 2)
+        w.click("Playback position", ("slider",), fx=0.42)
+        sought(242 * 0.42, f"{label} waveform", 1)
+        w.node("Line 18 of 40")
+        w.click(
+            "With the sun on our shoulders",
+            ("button",),
+            region=lambda r: viewport.y <= r.y < viewport.y + viewport.height,
+        )
+        sought(105, f"{label} lyric")
+        w.node("Line 19 of 40")
+        w.click("Full list", ("radio button",))
+        w.checked("Full list", True, ("radio button",))
+        viewport = w.rect(w.node("Lyrics lines"))
+        w.point(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2)
+        w.input("wheel 3")
+        w.click("Back to current line")
+        w.click("3 lines", ("radio button",))
+        w.checked("3 lines", True, ("radio button",))
+        w.click("Advance lyrics by half a second")
+        w.node("0.5 s")
+        w.click("Delay lyrics by half a second")
+        w.node("0 s")
+        w.click("Hide lyrics", ("toggle button",))
+        w.absent("Lyric window")
+        w.click("Show lyrics", ("button",), region=lambda r: r.width > 100)
+        w.node("Lyric window")
+        w.key(ESC)
+        w.node("Open Now Playing")
+        open_player()
+        w.click("Back to library")
+        w.node("Open Now Playing")
+        print(
+            f"PASS {label}, waveform and lyric seeks, full list, offset, Escape and collapse",
+            flush=True,
+        )
+
+    # Exercise the long-title and CJK data independently of the mockup fixture.
+    w.app.terminate()
+    w.app.wait(15)
+    for key in ("PP_FIXTURE_CUES", "PP_FIXTURE_COVER"):
+        w.session.env.pop(key, None)
+    w.session.env.update(
+        PP_FIXTURE_LAYOUT="c", PP_FIXTURE_SIZE="900x600", PP_FIXTURE_REDUCED_MOTION="1"
     )
-    timecode = int(line.split()[1]) * 2
-    until(
-        lambda: f"FIXTURE_SEEK {timecode:.1f}" in log.read_text(),
-        "Lyric click did not seek",
+    w.start(fixture, "lyrics-stress")
+    w.node("Synced lyrics")
+    w.node("Line 51 of 400")
+    w.click("Play")
+    w.node("Line 52 of 400")
+    w.click("Pause")
+    w.click("Full list", ("radio button",))
+    w.checked("Full list", True, ("radio button",))
+    w.key(ESC)
+    w.node("Open Now Playing")
+    print(
+        "PASS narrow long CJK lyrics and reduced-motion cue advance and exit",
+        flush=True,
     )
-    w.click("Advance lyrics by half a second")
-    w.node("0.5 s")
-    w.click("Delay lyrics by half a second")
-    w.node("0 s")
-    w.screenshot("lyrics-synced")
-    w.click("Immersive", ("radio button",))
-    w.checked("Immersive", True, ("radio button",))
-    w.click("Hide lyrics")
-    w.absent("Lyrics layout")
-    print("PASS synced-lyric wheel, cue seek, offset and dismiss", flush=True)
+    w.app.terminate()
+    w.app.wait(15)
 
 
 def minimize(w):
@@ -1049,7 +1153,9 @@ def main():
         "--binary", type=Path, default=ROOT / "target/debug/patina-player-native"
     )
     parser.add_argument(
-        "--phase", choices=("all", "narrow", "library", "settings"), default="all"
+        "--phase",
+        choices=("all", "narrow", "library", "settings", "lyrics"),
+        default="all",
     )
     args = parser.parse_args()
     profile_name = (
@@ -1070,13 +1176,16 @@ def main():
     try:
         session.prepare()
         walk = Walk(session, args.binary)
+        if args.phase == "lyrics":
+            synced_lyrics(walk)
+            return
         walk.start()
         if not args.replay:
             onboard(walk)
         if args.phase == "settings":
             settings(walk)
         elif args.phase != "narrow":
-            prepare_queue(walk, config)
+            prepare_queue(walk, config, check_migration=not args.baseline)
             if args.phase == "all":
                 failures = now_playing(walk, args.baseline)
                 now_playing_edges(walk, args.baseline)
