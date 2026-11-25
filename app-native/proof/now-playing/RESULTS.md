@@ -61,3 +61,10 @@ updates. `quality-shared.log` records the dev-server conversion walk. A release 
 been prepared for the load-qualified comparison; `release_preflight.py` verifies live
 spectrum input using generated pink-noise audio placed solely in the isolated proof cache.
 The fixture does not change the dev server. See `performance_fixture.py` for its construction.
+
+Release-priority follow-up: the release binary built successfully, and the isolated
+preflight received changing spectrum input. At Trevor's direction the queued CPU sampling
+was stopped while system load remained high; no new CPU or PSS numbers were recorded.
+The native spectrum now defaults to 30 Hz, with a 60 Hz proof override. The historical
+sample above predates the position/state redraw changes and is not a measurement of them.
+The remaining unchecked keyboard/state proofs are follow-ups for the polish work.

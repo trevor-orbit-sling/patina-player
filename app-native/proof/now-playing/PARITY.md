@@ -14,8 +14,8 @@ An unchecked line identifies an incomplete or incompletely verified requirement.
   bitrate estimates, apply now/next, loading/error/busy behavior.
 - [ ] Split and immersive lyrics: layout, preblur, contrast bound, follow pause/resume,
   seeking, offset, states and L are implemented; not every lyric action was keyboard-walked.
-- [ ] Optional 64-band spectrum, capped at 60 Hz and stopped when hidden/paused or reduced
-  motion: implemented; full-window femtovg redraw and high CPU remain.
+- [ ] Optional 64-band spectrum, defaulting to 30 Hz and stopped when hidden/paused or reduced
+  motion: implemented; full-window femtovg redraw and current-build CPU measurement remain.
 - [ ] Mini-player view and return implemented; full window-manager behavior is not verified.
 - [ ] Keyboard walk with visible focus and all data states: partial interaction coverage only.
 - [x] Screen and popovers captured light/dark/black at 1280×800 and 1744×921.
