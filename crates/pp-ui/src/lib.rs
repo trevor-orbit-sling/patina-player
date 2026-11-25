@@ -11,3 +11,7 @@ mod navigation;
 pub use navigation::install_menu_navigation;
 mod licenses;
 pub use licenses::ASSET_LICENSES;
+#[cfg(feature = "shell")]
+mod lyrics;
+#[cfg(feature = "shell")]
+pub use lyrics::install_lyrics_cue;

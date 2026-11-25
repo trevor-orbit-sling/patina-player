@@ -26,7 +26,7 @@ export component ShellWindow inherits PatinaWindow {
         commands.focus();
     }
     property <bool> jump-open <=> WindowChrome.jump-open;
-    property <bool> spectrum-active: Shell.page == "Now Playing" && WindowChrome.shown && Playback.playing && SpectrumModel.on && !Theme.reduced-motion && !(LyricsModel.open && LyricsModel.layout == 1);
+    property <bool> spectrum-active: Shell.page == "Now Playing" && WindowChrome.shown && Playback.playing && SpectrumModel.on && !Theme.reduced-motion;
     changed spectrum-active => { SpectrumModel.active(self.spectrum-active); }
     property <int> onboarding-step: Shell.step;
     changed onboarding-step => { commands.focus(); }

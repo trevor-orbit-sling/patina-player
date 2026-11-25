@@ -1,11 +1,11 @@
 import { Theme, SettingsGroup, SettingsRow, SettingsToggle, Caption, Button, Segmented, Skeleton } from "../../../crates/pp-ui/ui/patina.slint";
+import { LyricsModel } from "lyrics.slint";
 export global PlayingPreferences {
     in-out property <bool> loaded;
     in-out property <int> spectrum-choice: -1;
     out property <bool> spectrum: spectrum-choice < 0 ? !Theme.reduced-motion : spectrum-choice == 1;
     in-out property <bool> transport-bar;
     in-out property <bool> expanded-bar;
-    in-out property <bool> immersive;
     callback load();
     callback change(string,int);
 }
@@ -29,8 +29,8 @@ export component PlayingPreferencesPanel inherits VerticalLayout {
     }
     if PlayingPreferences.loaded: SettingsGroup {
         title: "Lyrics";
-        SettingsRow { title: "Default layout"; help: "Split keeps the artwork and controls beside the lyrics.";
-            Segmented { width: 190px; label: "Lyrics layout"; options: ["Split","Immersive"]; current: PlayingPreferences.immersive ? 1 : 0; changed(v) => { PlayingPreferences.change("lyrics",v); } }
+        SettingsRow { title: "Default layout"; help: "Choose where synced lyrics sit in Now Playing.";
+            Segmented { width: 306px; label: "Lyrics layout"; options: ["Lyrics left","Over colour","Under cover"]; current: LyricsModel.layout; changed(v) => { PlayingPreferences.change("lyrics",v); } }
         }
     }
 }

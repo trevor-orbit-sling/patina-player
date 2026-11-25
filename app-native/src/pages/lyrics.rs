@@ -3,15 +3,14 @@ use pp_ui::{LyricLine, LyricsModel, MainWindow, Playback};
 use slint::ComponentHandle;
 
 pub fn install(ui: &MainWindow, ctx: &Context) {
+    pp_ui::install_lyrics_cue(&ui.global::<LyricsModel>());
     let worker = ctx.clone();
     ui.global::<LyricsModel>().on_load(move |id| {
         let id = id.to_string();
         worker.submit(move |app, view| async move {
-            let layout = app
-                .settings()
-                .get("ui".into())
-                .and_then(|v| v.get("lyrics")?.get("layout")?.as_str().map(str::to_owned))
-                .unwrap_or_else(|| "split".into());
+            if id.is_empty() {
+                return Ok(());
+            }
             let source = app
                 .server()
                 .list()
@@ -28,7 +27,6 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 lyrics.set_id(requested.into());
                 lyrics.set_state("loading".into());
                 lyrics.set_lines(Default::default());
-                lyrics.set_layout(i32::from(layout == "immersive"));
             });
             tokio::spawn(async move {
                 let result = app.lyrics().get(id.clone()).await;
@@ -89,18 +87,6 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 }
             });
             Ok(())
-        });
-    });
-    let worker = ctx.clone();
-    ui.global::<LyricsModel>().on_save_layout(move |layout| {
-        worker.submit(move |app, _| async move {
-            let preferences = super::now_playing::patch_ui(
-                app.settings().get("ui".into()),
-                "lyrics",
-                "layout",
-                serde_json::json!(if layout == 1 { "immersive" } else { "split" }),
-            );
-            app.settings().set("ui".into(), preferences).await
         });
     });
 }

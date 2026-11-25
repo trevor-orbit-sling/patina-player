@@ -1,6 +1,6 @@
 use crate::{Context, View};
 use pp_app::{App, prefs::ProgressStyle};
-use pp_ui::{MainWindow, Playback, PlayingPreferences};
+use pp_ui::{LyricsModel, MainWindow, Playback, PlayingPreferences};
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 
@@ -10,13 +10,24 @@ pub(super) fn ui_preferences(app: &App) -> Value {
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}))
 }
+const LYRICS_LAYOUTS: [&str; 3] = ["lyrics-left", "over-colour", "under-cover"];
+
+fn lyrics_layout(value: &Value) -> usize {
+    match value.as_str() {
+        Some("immersive" | "over-colour") => 1,
+        Some("under-cover") => 2,
+        _ => 0,
+    }
+}
+
 fn refresh(app: &App, view: &View) {
     let doc = ui_preferences(app);
     let prefs = app.prefs().get();
     view.update(move |ui| {
         let g = ui.global::<PlayingPreferences>();
         g.set_spectrum_choice(doc["spectrum"]["on"].as_bool().map(i32::from).unwrap_or(-1));
-        g.set_immersive(doc["lyrics"]["layout"] == "immersive");
+        ui.global::<LyricsModel>()
+            .set_layout(lyrics_layout(&doc["lyrics"]["layout"]) as i32);
         g.set_transport_bar(prefs.progress_transport == ProgressStyle::Bar);
         g.set_expanded_bar(prefs.progress_now_playing == ProgressStyle::Bar);
         ui.global::<Playback>().set_waveform(!g.get_transport_bar());
@@ -27,6 +38,17 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     let c = ctx.clone();
     ui.global::<PlayingPreferences>().on_load(move || {
         c.submit(|app, view| async move {
+            let doc = ui_preferences(&app);
+            let stored = &doc["lyrics"]["layout"];
+            if matches!(stored.as_str(), Some("split" | "immersive")) {
+                let migrated = super::now_playing::patch_ui(
+                    Some(doc.clone()),
+                    "lyrics",
+                    "layout",
+                    json!(LYRICS_LAYOUTS[lyrics_layout(stored)]),
+                );
+                app.settings().set("ui".into(), migrated).await?;
+            }
             refresh(&app, &view);
             Ok(())
         })
@@ -51,7 +73,9 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             } else {
                 let mut doc = ui_preferences(&app);
                 if key == "lyrics" {
-                    doc["lyrics"] = json!({"layout":if v==1 {"immersive"} else {"split"}});
+                    let layout = LYRICS_LAYOUTS.get(v as usize).unwrap_or(&LYRICS_LAYOUTS[0]);
+                    doc =
+                        super::now_playing::patch_ui(Some(doc), "lyrics", "layout", json!(layout));
                 } else {
                     doc["spectrum"] = json!({"on":(v>=0).then_some(v==1)});
                 }
@@ -62,4 +86,23 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         });
     });
     ui.global::<PlayingPreferences>().invoke_load();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_legacy_and_current_lyric_layouts() {
+        for (saved, expected) in [
+            (Value::Null, 0),
+            (json!("split"), 0),
+            (json!("immersive"), 1),
+            (json!("lyrics-left"), 0),
+            (json!("over-colour"), 1),
+            (json!("under-cover"), 2),
+        ] {
+            assert_eq!(lyrics_layout(&saved), expected);
+        }
+    }
 }

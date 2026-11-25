@@ -1,4 +1,4 @@
-use pp_ui::{MainWindow, Shell};
+use pp_ui::{LyricsModel, MainWindow, Shell};
 use slint::ComponentHandle;
 use std::{cell::RefCell, rc::Rc};
 
@@ -35,6 +35,12 @@ impl History {
         let shell = ui.global::<Shell>();
         let (page, id) = &self.entries[self.index];
         shell.set_page_id(id.as_str().into());
+        if page == "Now Playing" && shell.get_page() != "Now Playing" && shell.get_page() != "Mini"
+        {
+            let lyrics = ui.global::<LyricsModel>();
+            lyrics.set_open(true);
+            lyrics.set_full_list(false);
+        }
         shell.set_page(page.as_str().into());
         shell.set_can_back(self.index > 0);
         shell.set_can_forward(self.index + 1 < self.entries.len());

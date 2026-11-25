@@ -174,7 +174,8 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                     view.update(move |ui| {
                         let playback = ui.global::<Playback>();
                         let position = pos.position_secs as f32;
-                        let lyrics_open = ui.global::<pp_ui::LyricsModel>().get_open();
+                        let lyrics = ui.global::<pp_ui::LyricsModel>();
+                        let lyrics_open = lyrics.get_open() && lyrics.get_state() == "ready";
                         let now_playing = ui.global::<Shell>().get_page() == "Now Playing";
                         if !now_playing
                             || position_bucket(playback.get_position(), lyrics_open)

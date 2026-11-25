@@ -83,6 +83,7 @@ pub fn state(app: &App, view: &View, state: &PlayerState, current: &mut Option<S
         p.set_shuffle(state.shuffle);
         p.set_muted(state.muted);
         p.set_volume(state.volume);
+        p.set_seek_generation(state.seek_revision.to_string().into());
         p.set_position(state.position_secs as f32);
         p.set_repeat_mode(
             match state.repeat {

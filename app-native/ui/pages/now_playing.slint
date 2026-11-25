@@ -1,4 +1,4 @@
-import { Theme, Icons, Button, Caption, Label, Slider, Glyph, EmptyState, WrappedTooltip, ActionSurface } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, Button, Caption, Label, Slider, Glyph, EmptyState, WrappedTooltip, ActionSurface, Cover } from "../../../crates/pp-ui/ui/patina.slint";
 import { QueueDrawer } from "queue.slint";
 import { InfoControl, SimilarArtist } from "info.slint";
 import { SpectrumModel, SpectrumView } from "spectrum.slint";
@@ -18,146 +18,262 @@ export global NowPlayingModel {
     callback load(string);
     callback toggle-favourite(string, bool);
 }
-export component NowPlayingPage inherits Rectangle {
-    background: Theme.roles.surface;
-    property <bool> immersive: LyricsModel.open && LyricsModel.layout == 1;
-    property <bool> queue-docked: root.width >= 1200px;
-    if NowPlayingModel.blur.width > 0: Image { width: parent.width; height: parent.height; source: NowPlayingModel.blur; image-fit: cover; }
-    if root.immersive: Rectangle { background: Theme.roles.scrim.transparentize(0.52); }
-    if NowPlayingModel.blur.width > 0: Rectangle { background: root.immersive ? Theme.roles.surface.transparentize(0.16) : Theme.veil; }
-    property <string> current-id: Playback.queue-id;
-    changed current-id => { NowPlayingModel.load(self.current-id); }
-    init => { NowPlayingModel.load(Playback.queue-id); }
+component PlayerArt inherits Rectangle {
+    in property <bool> lyrics-available;
+    in property <bool> panel;
+    Rectangle {
+        property <float> ratio: NowPlayingModel.cover.height > 0 ? NowPlayingModel.cover.width / NowPlayingModel.cover.height : 1;
+        width: parent.width * min(1, self.ratio);
+        height: parent.height * min(1, 1 / max(0.001,self.ratio));
+        border-radius: root.panel ? Theme.radius-s : Theme.radius-l;
+        drop-shadow-blur: root.panel ? 0px : Theme.shadow-cover.blur;
+        drop-shadow-offset-y: Theme.shadow-cover.y;
+        drop-shadow-color: Theme.shadow-cover.ink;
+        Cover { width: parent.width; height: parent.height; border-radius: parent.border-radius; art: NowPlayingModel.cover; }
+        if root.lyrics-available: ActionSurface {
+            border-radius: parent.border-radius;
+            label: LyricsModel.open ? "Hide lyrics" : "Show lyrics";
+            activated => { LyricsModel.open = !LyricsModel.open; }
+        }
+    }
+}
+
+component TrackDetails inherits VerticalLayout {
+    in property <bool> panel;
+    in property <bool> fallback;
+    in property <string> lyric-state;
+    alignment: start;
+    spacing: Theme.space-1;
+    Rectangle {
+        height: min(title.preferred-height, title.font-size * (root.panel ? 1.4 : 2.7));
+        clip: true;
+        title := Label {
+            x: 0px; y: 0px; width: parent.width; height: self.preferred-height;
+            text: Playback.title; font-size: root.panel ? Theme.text-xl : Theme.text-2xl; font-weight: 700;
+            vertical-alignment: top; wrap: root.panel ? no-wrap : word-wrap; overflow: root.panel ? elide : clip;
+        }
+        Tooltip { WrappedTooltip { message: Playback.title; } }
+    }
+    HorizontalLayout {
+        alignment: start; spacing: Theme.space-2; height: Theme.control;
+        InfoControl { available-width: NowPlayingModel.album == "" ? parent.width : parent.width * 0.48; kind: "artist"; name: Playback.artist; id: NowPlayingModel.artist-id; artists: NowPlayingModel.artists; label-size: Theme.text-m; }
+        if NowPlayingModel.album != "": Caption { text: "·"; }
+        if NowPlayingModel.album != "": InfoControl { available-width: parent.width * 0.46; kind: "album"; name: NowPlayingModel.album; id: NowPlayingModel.album-id; label-size: Theme.text-m; }
+    }
+    QualityControl { x: 0px; above: root.panel; }
+    if root.fallback && LyricsModel.open && root.lyric-state == "loading": Caption { text: "Loading lyrics…"; }
+    if root.fallback && LyricsModel.open && root.lyric-state == "empty": Caption { text: "No lyrics for this song"; }
+    if root.fallback && LyricsModel.open && root.lyric-state == "error": HorizontalLayout {
+        alignment: start; spacing: Theme.space-2;
+        Caption { text: "Couldn’t load lyrics"; }
+        Button { kind: text; label: "Retry lyrics"; activated => { LyricsModel.load(Playback.queue-id); } }
+    }
+}
+
+component PlayerControls inherits VerticalLayout {
+    in property <bool> fallback;
+    in property <bool> lyric-available;
+    in property <int> layout;
+    in property <length> progress-height: 36px;
+    property <bool> inline-controls: (layout == 1 || layout == 2) && self.width >= 430px;
+    property <length> buttons-width: 208px;
+    spacing: Theme.space-2;
+    public function focus-lyrics() { lyric-button.focus(); }
+
     pure function clock(s: float) -> string {
         return "\{floor(max(0,s)/60)}:" + (mod(floor(max(0,s)),60) < 10 ? "0" : "") + "\{mod(floor(max(0,s)),60)}";
     }
-    VerticalLayout {
-        x: 0px; width: root.width - (root.queue-docked ? drawer.width : 0px);
-        padding-top: Theme.space-4; padding-bottom: Theme.space-6;
-        padding-left: root.immersive ? Theme.space-4 : Theme.space-5;
-        padding-right: root.immersive ? Theme.space-4 : Theme.space-5;
-        if Playback.queue-id == "": EmptyState { title: "Nothing is playing"; message: "Go back to the library and play an album or a track."; icon: Icons.disc-album; }
-        if Playback.queue-id != "": body := Flickable {
-            vertical-stretch: 1; viewport-width: self.width;
-            // Keep wheel scrolling in the stacked layout. Slint's mouse panning
-            // delays presses and can take a diagonal drag from the seek slider.
-            interactive: false;
-            property <bool> lyrics-open: LyricsModel.open;
-            changed lyrics-open => { if !self.lyrics-open { lyric-trigger.focus(); } }
-            property <bool> narrow: root.width < 1100px && !LyricsModel.open;
-            property <length> edge: LyricsModel.open ? min(280px, self.height * 0.45) : narrow ? min(400px, self.width - 32px, self.height * 0.32) : min(self.height, root.width * 0.46, self.width - Theme.space-7 - 360px);
-            property <length> side-width: narrow ? min(640px, self.width - 32px) : clamp(min(LyricsModel.open ? 640px : self.edge, self.width - self.edge - Theme.space-7), 360px, 640px);
-            property <length> group-width: narrow ? max(self.edge, self.side-width) : self.edge + 48px + self.side-width;
-            property <length> side-height: max(narrow ? 400px : self.edge, controls.preferred-height);
-            property <length> lyrics-top: self.side-height + (SpectrumModel.on && !Theme.reduced-motion ? 84px : 20px);
-            viewport-height: root.immersive ? self.height : LyricsModel.open ? max(self.height, self.lyrics-top + 160px)
-                : narrow ? max(self.height, self.edge + 24px + self.side-height) : max(self.height, self.side-height);
-            content := Rectangle { width: body.width; height: body.viewport-height;
-                property <length> top: LyricsModel.open || body.narrow ? 0px : (self.height - body.side-height)/2;
-                if !root.immersive: ActionSurface {
-                    label: LyricsModel.open ? "Hide lyrics" : "Show lyrics";
-                    activated => { LyricsModel.open = !LyricsModel.open; }
-                    x: (parent.width - body.group-width)/2 + ((body.narrow ? body.group-width : body.edge) - self.width)/2; y: parent.top + (body.edge - self.height)/2;
-                    property <float> ratio: NowPlayingModel.cover.height > 0 ? NowPlayingModel.cover.width / NowPlayingModel.cover.height : 1;
-                    width: body.edge * min(1, self.ratio); height: body.edge * min(1, 1 / max(0.001,self.ratio));
-                    border-radius: Theme.radius-l;
-                    drop-shadow-blur: Theme.shadow-cover.blur; drop-shadow-offset-y: Theme.shadow-cover.y; drop-shadow-color: Theme.shadow-cover.ink;
-                    Rectangle { width: parent.width; height: parent.height; border-radius: Theme.radius-l; clip: true;
-                        if NowPlayingModel.cover.width > 0: Image { width: parent.width; height: parent.height; source: NowPlayingModel.cover; image-fit: contain; }
-                        if NowPlayingModel.cover.width == 0: EmptyState { title: ""; icon: Icons.disc-album; }
-                    }
-                }
-                controls := VerticalLayout {
-                    visible: !root.immersive;
-                    x: body.narrow ? (parent.width - self.width)/2 : (parent.width - body.group-width)/2 + body.edge + 48px;
-                    y: body.narrow ? body.edge + 24px : parent.top;
-                    width: body.side-width; height: body.side-height; spacing: LyricsModel.open ? 2px : Theme.space-2;
-                    VerticalLayout {
-                        alignment: start; spacing: LyricsModel.open ? 0px : Theme.space-1;
-                        Rectangle {
-                            height: min(title.preferred-height, Theme.text-2xl * (LyricsModel.open ? 2.7 : 4));
-                            clip: true;
-                            title := Label {
-                                x: 0px; y: 0px; width: parent.width; height: self.preferred-height;
-                                text: Playback.title; font-size: Theme.text-2xl; font-weight: 700;
-                                vertical-alignment: TextVerticalAlignment.top; wrap: word-wrap; overflow: clip;
-                            }
-                            Tooltip { WrappedTooltip { message: Playback.title; } }
-                        }
-                        InfoControl { available-width: body.side-width; x: 0px; kind: "album"; name: NowPlayingModel.album; id: NowPlayingModel.album-id; }
-                        InfoControl { available-width: body.side-width; x: 0px; kind: "artist"; name: Playback.artist; id: NowPlayingModel.artist-id; artists: NowPlayingModel.artists; }
-                        QualityControl { x: 0px; }
-                    }
-                    Rectangle { vertical-stretch: 1; }
-                    Slider { height: LyricsModel.open || !NowPlayingModel.waveform ? Theme.control : clamp(body.edge * 0.14, 48px, 96px);
-                        label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration);
-                        value: Playback.position; maximum: Playback.duration; step: 5; page-step: 30; waveform: NowPlayingModel.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0; commit-on-release: true;
-                        changed(v) => { Playback.seek(v,Playback.queue-id); }
-                    }
-                    HorizontalLayout { Caption { text: root.clock(Playback.position); } Rectangle { horizontal-stretch: 1; } Caption { text: root.clock(Playback.duration); } }
-                    HorizontalLayout { alignment: center; spacing: LyricsModel.open ? Theme.space-2 : Theme.space-4;
-                        for action[i] in ["Shuffle","Previous","Play","Next","Repeat"]: Button {
-                            y: (parent.height - self.height) / 2; kind: i == 2 ? play : icon; large: true;
-                            height: i == 2 && !LyricsModel.open ? 56px : Theme.control-l;
-                            icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Icons.repeat;
-                            label: i == 2 && Playback.playing ? "Pause" : action;
-                            selected: (i == 0 && Playback.shuffle) || (i == 4 && Playback.repeat-mode != "off");
-                            activated => { Playback.command(action); }
-                        }
-                    }
-                    HorizontalLayout { spacing: Theme.space-2;
-                        Button { kind: icon; icon: Icons.heart; label: NowPlayingModel.favourite ? "Remove from favourites" : "Add to favourites"; selected: NowPlayingModel.favourite; activated => { NowPlayingModel.toggle-favourite(Playback.queue-id, !NowPlayingModel.favourite); } }
-                        Button { kind: icon; icon: Icons.audio-lines; label: Theme.reduced-motion ? "Spectrum is off because reduced motion is enabled" : (SpectrumModel.on ? "Turn spectrum off" : "Turn spectrum on"); selected: SpectrumModel.on && !Theme.reduced-motion; enabled: !Theme.reduced-motion;
-                            Tooltip { WrappedTooltip { message: Theme.reduced-motion ? "Spectrum is off because reduced motion is enabled" : (SpectrumModel.on ? "Turn spectrum off" : "Turn spectrum on"); } }
-                            activated => { SpectrumModel.explicit-choice = true; SpectrumModel.on = !SpectrumModel.on; SpectrumModel.choose(SpectrumModel.on); }
-                        }
-                        lyric-trigger := Button { kind: icon; icon: Icons.mic-vocal; label: LyricsModel.open ? "Hide lyrics" : "Show lyrics"; selected: LyricsModel.open; activated => { LyricsModel.open = !LyricsModel.open; } }
-                        Button { kind: icon; icon: Playback.muted ? Icons.volume-x : Icons.volume-2; label: Playback.muted ? "Unmute" : "Mute"; activated => { Playback.command("Mute"); } }
-                        Slider { horizontal-stretch: 1; label: "Volume"; wheel-enabled: true; maximum: 1; step: 0.05; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
-                    }
-                    Rectangle { vertical-stretch: 1; }
-                    if SpectrumModel.on && Playback.playing && !Theme.reduced-motion && !LyricsModel.open: SpectrumView { height: clamp(body.edge - 500px, 0px, body.edge * 0.27); }
-                    if !LyricsModel.open && Playback.queue-index >= 0 && Playback.queue-index + 1 < Playback.queue.length: next-row := ActionSurface {
-                        height: Theme.row-2; border-radius: Theme.radius-s;
-                        background: self.down || self.hot ? Theme.state-press : Theme.state-hover;
-                        property <string> next-title: Playback.queue[Playback.queue-index + 1].title;
-                        property <string> next-artist: Playback.queue[Playback.queue-index + 1].detail;
-                        label: "Next up · " + self.next-title + " · " + self.next-artist;
-                        Tooltip { WrappedTooltip { message: next-row.label; } }
-                        activated => { Playback.command("Next"); }
-                        HorizontalLayout {
-                            padding-left: Theme.space-3; padding-right: Theme.space-3; spacing: Theme.space-3;
-                            Glyph { y: (parent.height - self.height)/2; source: Icons.list-start; }
-                            VerticalLayout { alignment: center; horizontal-stretch: 1; min-width: 0px;
-                                Caption { text: "Next up"; font-size: Theme.text-xs; }
-                                Label { text: Playback.queue[Playback.queue-index + 1].title; font-weight: 600; }
-                            }
-                            Caption { text: Playback.queue[Playback.queue-index + 1].detail; max-width: parent.width * 0.38; }
-                        }
-                    }
-                }
-                if LyricsModel.open && !root.immersive && SpectrumModel.on && !Theme.reduced-motion: SpectrumView {
-                    x: (parent.width - body.group-width)/2; y: body.side-height + 12px; width: body.group-width; height: 60px;
-                }
-                if LyricsModel.open: LyricsView {
-                    x: root.immersive ? 0px : (parent.width - body.group-width)/2;
-                    y: root.immersive ? 0px : body.lyrics-top;
-                    width: root.immersive ? parent.width : body.group-width;
-                    height: max(0px, parent.height - self.y - (root.immersive ? 92px : 0px)); immersive: root.immersive;
-                }
-                if root.immersive: HorizontalLayout {
-                    x: 0px; y: parent.height - 84px; width: parent.width; height: 84px; spacing: Theme.space-2;
-                    Rectangle { y: (parent.height - self.height)/2; width: 56px; height: self.width; clip: true; border-radius: Theme.radius-s; Image { width: parent.width; height: parent.height; source: NowPlayingModel.cover; image-fit: contain; } }
-                    VerticalLayout { alignment: center; width: 200px; Label { text: Playback.title; font-weight: 650; } Caption { text: Playback.artist; } }
-                    for action[i] in ["Previous", "Play", "Next"]: Button {
-                        y: (parent.height - self.height)/2; kind: i == 1 ? play : icon; icon: i == 0 ? Icons.skip-back : i == 1 ? (Playback.playing ? Icons.pause : Icons.play) : Icons.skip-forward;
-                        label: i == 1 && Playback.playing ? "Pause" : action; activated => { Playback.command(action); }
-                    }
-                    Slider { y: (parent.height - self.height)/2; horizontal-stretch: 1; label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration); value: Playback.position; maximum: Playback.duration; step: 5; waveform: NowPlayingModel.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0; commit-on-release: true; changed(v) => { Playback.seek(v, Playback.queue-id); } }
-                }
+    Rectangle {
+        height: root.inline-controls ? max(seek.preferred-height, 48px) : seek.preferred-height + 48px + Theme.space-2;
+        seek := VerticalLayout {
+            x: root.inline-controls && root.layout == 1 ? root.buttons-width + Theme.space-4 : 0px;
+            y: root.inline-controls ? (parent.height - self.height) / 2 : 0px;
+            width: root.inline-controls ? parent.width - root.buttons-width - Theme.space-4 : parent.width;
+            height: self.preferred-height;
+            spacing: Theme.space-1;
+            Slider {
+                height: root.progress-height;
+                label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration);
+                value: Playback.position; maximum: Playback.duration; step: 5; page-step: 30;
+                waveform: NowPlayingModel.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0; commit-on-release: true;
+                changed(v) => { Playback.seek(v, Playback.queue-id); }
+            }
+            HorizontalLayout {
+                Caption { text: root.clock(Playback.position); font-family: Theme.font-mono; font-size: Theme.text-xs; color: Theme.roles.on-surface; }
+                Rectangle { horizontal-stretch: 1; }
+                Caption { text: root.clock(Playback.duration); font-family: Theme.font-mono; font-size: Theme.text-xs; }
+            }
+        }
+        HorizontalLayout {
+            x: root.inline-controls && root.layout == 2 ? parent.width - self.width : 0px;
+            y: root.inline-controls ? (parent.height - self.height) / 2 : seek.height + Theme.space-2;
+            width: root.inline-controls ? root.buttons-width : parent.width;
+            height: 48px; spacing: Theme.space-1; alignment: center;
+            for action[i] in ["Shuffle", "Previous", "Play", "Next", "Repeat"]: Button {
+                y: (parent.height - self.height) / 2; kind: i == 2 ? play : icon; large: true;
+                height: i == 2 ? 48px : 36px;
+                icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Icons.repeat;
+                label: i == 2 && Playback.playing ? "Pause" : action;
+                selected: (i == 0 && Playback.shuffle) || (i == 4 && Playback.repeat-mode != "off");
+                activated => { Playback.command(action); }
             }
         }
     }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        Button { kind: icon; icon: Icons.heart; label: NowPlayingModel.favourite ? "Remove from favourites" : "Add to favourites"; selected: NowPlayingModel.favourite; activated => { NowPlayingModel.toggle-favourite(Playback.queue-id, !NowPlayingModel.favourite); } }
+        Button { kind: icon; icon: Icons.audio-lines; label: Theme.reduced-motion ? "Spectrum is off because reduced motion is enabled" : (SpectrumModel.on ? "Turn spectrum off" : "Turn spectrum on"); selected: SpectrumModel.on && !Theme.reduced-motion; enabled: !Theme.reduced-motion;
+            Tooltip { WrappedTooltip { message: Theme.reduced-motion ? "Spectrum is off because reduced motion is enabled" : (SpectrumModel.on ? "Turn spectrum off" : "Turn spectrum on"); } }
+            activated => { SpectrumModel.explicit-choice = true; SpectrumModel.on = !SpectrumModel.on; SpectrumModel.choose(SpectrumModel.on); }
+        }
+        lyric-button := Button { kind: icon; icon: Icons.mic-vocal; label: LyricsModel.open && root.lyric-available ? "Hide lyrics" : "Show lyrics"; enabled: root.lyric-available; selected: LyricsModel.open && root.lyric-available;
+            activated => { LyricsModel.open = !LyricsModel.open; }
+        }
+        Button { kind: icon; icon: Playback.muted ? Icons.volume-x : Icons.volume-2; label: Playback.muted ? "Unmute" : "Mute"; activated => { Playback.command("Mute"); } }
+        Slider { horizontal-stretch: 1; label: "Volume"; wheel-enabled: true; maximum: 1; step: 0.05; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
+    }
+    if SpectrumModel.on && !Theme.reduced-motion: Rectangle {
+        height: 22px;
+        if Playback.playing: SpectrumView {}
+    }
+    if root.fallback && Playback.queue-index >= 0 && Playback.queue-index + 1 < Playback.queue.length: next-row := ActionSurface {
+        height: Theme.row-2; border-radius: Theme.radius-s;
+        background: self.down || self.hot ? Theme.state-press : Theme.state-hover;
+        property <string> next-title: Playback.queue[Playback.queue-index + 1].title;
+        property <string> next-artist: Playback.queue[Playback.queue-index + 1].detail;
+        label: "Next up · " + self.next-title + " · " + self.next-artist;
+        Tooltip { WrappedTooltip { message: next-row.label; } }
+        activated => { Playback.command("Next"); }
+        HorizontalLayout {
+            padding-left: Theme.space-3; padding-right: Theme.space-3; spacing: Theme.space-3;
+            Glyph { source: Icons.list-start; }
+            VerticalLayout { alignment: center; horizontal-stretch: 1; min-width: 0px;
+                Caption { text: "Next up"; font-size: Theme.text-xs; }
+                Label { text: next-row.next-title; font-weight: 600; }
+            }
+            Caption { text: next-row.next-artist; max-width: parent.width * 0.38; }
+        }
+    }
+}
+
+export component NowPlayingPage inherits Rectangle {
+    property <string> current-id: Playback.queue-id;
+    property <string> lyric-state: LyricsModel.id == self.current-id ? LyricsModel.state : "loading";
+    property <bool> lyric-available: self.lyric-state == "ready" && LyricsModel.lines.length > 0;
+    property <int> layout: LyricsModel.open && self.lyric-available ? LyricsModel.layout : -1;
+    property <bool> has-colour: self.layout == 1;
+    property <bool> queue-docked: root.width >= 1200px;
+    property <color> field: root.has-colour ? Theme.roles.primary-container : Theme.roles.surface;
+    background: root.field;
+    if root.has-colour && NowPlayingModel.cover.width > 0: Rectangle {
+        width: parent.width; height: parent.height; clip: true;
+        Image {
+            width: parent.width * 1.25;
+            height: self.width * NowPlayingModel.cover.height / max(1, NowPlayingModel.cover.width);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) * 0.70;
+            source: NowPlayingModel.cover; image-fit: cover; opacity: 0.085;
+        }
+    }
+    if root.layout == 0 || root.layout == 2: Rectangle {
+        width: parent.width; height: parent.height;
+        background: @linear-gradient(90deg, Theme.roles.surface 15%, Theme.roles.primary-container.transparentize(0.76) 100%);
+    }
+    if root.layout < 0 && NowPlayingModel.blur.width > 0: Image {
+        width: parent.width; height: parent.height; source: NowPlayingModel.blur; image-fit: cover; opacity: 0.22;
+    }
+    function load-track() {
+        NowPlayingModel.load(self.current-id);
+        if self.current-id != "" && LyricsModel.id != self.current-id {
+            LyricsModel.load(self.current-id);
+        }
+    }
+    changed current-id => { self.load-track(); }
+    init => { self.load-track(); }
+
+    if Playback.queue-id == "": EmptyState { title: "Nothing is playing"; message: "Go back to the library and play an album or a track."; icon: Icons.disc-album; }
+    if Playback.queue-id != "": scroll := Flickable {
+        x: 0px; width: root.width - (root.queue-docked ? drawer.width : 0px); height: root.height;
+        interactive: false;
+        viewport-width: self.width;
+        viewport-height: max(self.height, scene.height + 2 * Theme.space-5);
+        property <int> shown-layout: root.layout;
+        changed shown-layout => {
+            self.viewport-y = 0px;
+            if self.shown-layout < 0 && root.lyric-available { controls.focus-lyrics(); }
+        }
+        scene := Rectangle {
+            x: (scroll.width - self.width) / 2;
+            y: max(Theme.space-5, (scroll.viewport-height - self.height) / 2);
+            width: root.has-colour ? min(scroll.width * 0.90, 1480px) : min(scroll.width * (self.narrow ? 0.92 : 0.87), root.layout == 2 ? 1320px : 1410px);
+            height: root.has-colour ? self.deck-top + self.deck-height
+                : self.narrow ? self.cover-edge + Theme.space-5 + meta.height + Theme.space-3 + controls.height
+                : root.layout == 2 ? max(self.cover-edge, meta.height + 2 * Theme.space-5 + self.reading-height + controls.height)
+                : max(self.reading-height, self.cover-edge + (root.layout == 0 ? meta.height + controls.height + 2 * Theme.space-4 : 0px), meta.height + controls.height + Theme.space-5);
+            property <bool> narrow: root.layout < 0 && scroll.width < 1100px;
+            property <length> gap: root.layout == 0 ? clamp(scroll.width * 0.08, 36px, 152px)
+                : root.layout == 2 ? clamp(scroll.width * 0.06, 36px, 104px) : Theme.space-7;
+            property <length> deck-width: clamp(scroll.width * 0.21, 264px, 352px);
+            property <length> cover-edge: root.layout == 0 ? min(self.deck-width, scroll.height * (scroll.height < 715px ? 0.40 : 0.60))
+                : root.has-colour ? 68px
+                : root.layout == 2 ? min(self.width * 0.40, 490px, scroll.height * 0.56)
+                : self.narrow ? min(self.width, scroll.height * 0.31, 380px)
+                : min(self.width * 0.45, scroll.height * 0.82, 620px);
+            property <length> right-x: self.cover-edge + self.gap;
+            property <length> right-width: self.width - self.right-x;
+            property <length> reading-window: root.layout == 0 ? (LyricsModel.full-list ? clamp(scroll.height * 0.48, 265px, 465px) : clamp(scroll.height * 0.44, 275px, 415px))
+                : root.has-colour ? clamp(scroll.height * 0.42, 230px, 390px)
+                : root.layout == 2 ? clamp(scroll.height * 0.27, 180px, LyricsModel.full-list ? 300px : 250px) : 0px;
+            property <length> reading-height: root.layout >= 0 ? self.reading-window + 2 * Theme.control + 2 * Theme.space-2 : 0px;
+            property <length> deck-height: max(self.cover-edge, meta.height, controls.height) + 2 * Theme.space-4;
+            property <length> deck-top: max(self.reading-height + Theme.space-4, scroll.height - self.deck-height - 2 * Theme.space-5);
+            property <length> deck-meta-x: self.cover-edge + 2 * Theme.space-4;
+            property <length> deck-meta-width: clamp(self.width * 0.22, 184px, 315px);
+            property <length> player-x: root.layout == 0 ? self.width - self.deck-width : self.narrow ? (self.width - min(self.width, 640px)) / 2 : self.right-x;
+            property <length> player-width: root.layout == 0 ? self.deck-width : self.narrow ? min(self.width, 640px) : self.right-width;
+
+            if root.has-colour: Rectangle {
+                x: 0px; y: scene.deck-top; width: parent.width; height: scene.deck-height;
+                border-radius: Theme.radius-m; background: Theme.roles.surface-container;
+            }
+            PlayerArt {
+                x: root.layout == 0 ? scene.player-x + (scene.deck-width - self.width) / 2
+                    : root.has-colour ? Theme.space-4 : scene.narrow ? (parent.width - self.width) / 2 : 0px;
+                y: root.layout == 0 ? (parent.height - scene.cover-edge - meta.height - controls.height - 2 * Theme.space-4) / 2
+                    : root.has-colour ? scene.deck-top + (scene.deck-height - self.height) / 2 : scene.narrow ? 0px : (parent.height - self.height) / 2;
+                width: scene.cover-edge; height: self.width;
+                panel: root.has-colour; lyrics-available: root.lyric-available;
+            }
+            meta := TrackDetails {
+                x: root.has-colour ? scene.deck-meta-x : scene.player-x;
+                y: root.layout == 0 ? (scene.height + scene.cover-edge - self.height - controls.height) / 2
+                    : root.has-colour ? scene.deck-top + (scene.deck-height - self.height) / 2
+                    : root.layout == 2 ? (scene.height - self.height - scene.reading-height - controls.height - 2 * Theme.space-5) / 2
+                    : scene.narrow ? scene.cover-edge + Theme.space-5 : (scene.height - self.height - controls.height - Theme.space-5) / 2;
+                width: root.has-colour ? scene.deck-meta-width : scene.player-width; height: self.preferred-height;
+                panel: root.has-colour; fallback: root.layout < 0; lyric-state: root.lyric-state;
+            }
+            controls := PlayerControls {
+                x: root.has-colour ? scene.deck-meta-x + scene.deck-meta-width + Theme.space-4 : scene.player-x;
+                y: root.has-colour ? scene.deck-top + (scene.deck-height - self.height) / 2
+                    : meta.y + meta.height + (root.layout == 2 ? scene.reading-height + 2 * Theme.space-5 : root.layout == 0 ? Theme.space-4 : Theme.space-3);
+                width: root.has-colour ? scene.width - self.x - Theme.space-4 : scene.player-width;
+                height: self.preferred-height; layout: root.layout; fallback: root.layout < 0; lyric-available: root.lyric-available;
+                progress-height: root.layout < 0 && NowPlayingModel.waveform ? clamp(scene.cover-edge * 0.14, 48px, 88px) : 36px;
+            }
+            if root.layout >= 0: LyricsView {
+                x: root.layout == 2 ? scene.right-x : 0px;
+                y: root.has-colour ? (scene.deck-top - self.height - Theme.space-4) / 2
+                    : root.layout == 2 ? meta.y + meta.height + Theme.space-5 : (scene.height - self.height) / 2;
+                width: root.layout == 0 ? scene.player-x - scene.gap : scene.width - self.x;
+                height: scene.reading-height; window-height: scene.reading-window;
+                layout: root.layout; stage-width: scroll.width;
+                ink: root.has-colour ? Theme.roles.on-primary-container : Theme.roles.on-surface;
+                quiet: root.has-colour ? Theme.roles.on-primary-container.mix(root.field, 0.91) : Theme.roles.on-surface-variant.mix(root.field, 0.81);
+            }
+        }
+    }
+
     if !root.queue-docked && Shell.queue-open: TouchArea {
         clicked => { Shell.show-queue(false, true); }
         scroll-event(_) => { return accept; }
