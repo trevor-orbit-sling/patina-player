@@ -72,8 +72,30 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
     });
     // Keep the last normal geometry when closing a maximised window. Wayland owns position.
     let ctx_events = ctx.clone();
+    let weak = ui.as_weak();
+    let mut control = false;
     ui.window().on_winit_window_event(move |window, event| {
         use slint::winit_030::{EventResult, winit::event::WindowEvent};
+        match event {
+            WindowEvent::ModifiersChanged(modifiers) => control = modifiers.state().control_key(),
+            WindowEvent::Focused(false) => control = false,
+            WindowEvent::KeyboardInput { event, .. }
+                if control
+                    && event.state.is_pressed()
+                    && event
+                        .logical_key
+                        .to_text()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("k")) =>
+            {
+                if let Some(ui) = weak.upgrade()
+                    && ui.global::<pp_ui::Shell>().get_step() < 0
+                {
+                    ui.global::<WindowChrome>().set_jump_open(true);
+                    return EventResult::PreventDefault;
+                }
+            }
+            _ => {}
+        }
         if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
             window.with_winit_window(|w| {
                 let scale = w.scale_factor();

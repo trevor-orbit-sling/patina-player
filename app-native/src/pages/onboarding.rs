@@ -1,14 +1,34 @@
 use crate::{Context, View, model};
-use pp_app::{App, Failure, server::Credentials};
+use pp_app::{App, server::Credentials};
 use pp_ui::{Connection, Entry, MainWindow, Shell};
 use slint::ComponentHandle;
 
-pub fn accounts(app: &App, view: &View) {
+pub async fn accounts(app: &App, view: &View) {
     let servers = app.server().list();
+    let active = servers.iter().find(|s| s.active);
+    let permissions = match active {
+        Some(s) => app.server().writes(s.id.clone()).await.ok(),
+        None => None,
+    };
     view.update(move |ui| {
         let shell = ui.global::<Shell>();
+        let connection = ui.global::<Connection>();
+        connection.set_active_id(
+            servers
+                .iter()
+                .find(|s| s.active)
+                .map(|s| s.id.as_str())
+                .unwrap_or("")
+                .into(),
+        );
+        connection.set_permissions(model(
+            permissions
+                .map(|w| vec![w.scrobble, w.favourites, w.playlists, w.play_queue])
+                .unwrap_or_default(),
+        ));
         if let Some(s) = servers.iter().find(|s| s.active) {
             shell.set_server(s.name.as_str().into());
+            shell.set_last_sync(s.last_synced_at.as_deref().unwrap_or("").into());
             shell.set_account(format!("{} · {}", s.username, s.url).into());
         }
         let rows = servers
@@ -38,14 +58,18 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             return;
         }
         let input = Credentials {
-            id: None,
-            name: String::new(),
+            id: (!c.get_edit_id().is_empty()).then(|| c.get_edit_id().to_string()),
+            name: if c.get_edit_id().is_empty() {
+                String::new()
+            } else {
+                ui.global::<Shell>().get_server().to_string()
+            },
             url: c.get_address().to_string(),
             username: c.get_username().to_string(),
             password: c.get_password().to_string(),
             allow_plain_http: c.get_http(),
             trusted_fingerprint: c.get_trust().then(|| c.get_fingerprint().to_string()),
-            use_api_key: None,
+            use_api_key: Some(c.get_api_key()),
         };
         let onboarding = ui.global::<Shell>().get_step() >= 0;
         c.set_busy(true);
@@ -91,37 +115,13 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 }
             });
             if saved {
-                accounts(&app, &view);
+                accounts(&app, &view).await;
                 if onboarding {
                     app.settings()
                         .set("native.onboarding".into(), true.into())
                         .await?;
                 }
             }
-            Ok(())
-        });
-    });
-    let actions = ctx.clone();
-    ui.global::<Connection>().on_choose(move |id| {
-        let id = id.to_string();
-        actions.submit(move |app, view| async move {
-            app.server().set_active(id).await?;
-            accounts(&app, &view);
-            crate::events::library(&app, &view).await
-        });
-    });
-    let actions = ctx.clone();
-    ui.global::<Connection>().on_rename(move |name| {
-        let name = name.to_string();
-        actions.submit(move |app, view| async move {
-            let active = app
-                .server()
-                .list()
-                .into_iter()
-                .find(|s| s.active)
-                .ok_or_else(|| Failure::new("server", "No active server."))?;
-            app.server().rename(active.id, name).await?;
-            accounts(&app, &view);
             Ok(())
         });
     });

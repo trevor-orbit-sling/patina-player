@@ -134,12 +134,15 @@ async fn bootstrap(view: View) -> Result<(), Box<dyn std::error::Error + Send + 
             let _ = slint::quit_event_loop();
         }
     });
-    pages::onboarding::accounts(&app, &view);
+    pages::onboarding::accounts(&app, &view).await;
     let events_app = app.clone();
     let events_view = view.clone();
     tokio::spawn(async move {
         events::listen(events_app, events_view, receiver, rev).await;
     });
+    if !first && let Err(error) = transport::restore(&app).await {
+        view.error(error);
+    }
     if let Err(error) = app.activate().await {
         view.error(error);
     }

@@ -108,7 +108,7 @@ export component LibraryRow inherits ActionSurface {
         }
         if root.kind == RowKind.track: Caption { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: root.artist; }
         if root.kind == RowKind.track: Caption { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: root.album; }
-        if root.time != "": Caption { text: root.time; width: 34px; font-size: Theme.text-xs; horizontal-alignment: right; }
+        if root.time != "": Caption { text: root.time; min-width: 34px; horizontal-stretch: 0; font-size: Theme.text-xs; horizontal-alignment: right; }
         if root.kind == RowKind.two-line && (root.hot || root.lifted): Glyph { y: (parent.height - self.height) / 2; source: Icons.grip-vertical; }
     }
 }

@@ -14,6 +14,12 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     });
 }
 pub async fn refresh(app: &App, view: &View) -> Result<(), Failure> {
+    let account = app
+        .server()
+        .list()
+        .into_iter()
+        .find(|s| s.active)
+        .map(|s| s.id);
     let shelf = app
         .library()
         .home()
@@ -26,13 +32,11 @@ pub async fn refresh(app: &App, view: &View) -> Result<(), Failure> {
         .enumerate()
         .filter_map(|(i, a)| Some((i, a.id.clone(), a.cover_id.clone()?)))
         .collect::<Vec<_>>();
-    let account = app
-        .server()
-        .list()
-        .into_iter()
-        .find(|s| s.active)
-        .map(|s| s.id);
+    let source = account.clone().unwrap_or_default();
     view.update(move |ui| {
+        if ui.global::<pp_ui::Connection>().get_active_id() != source {
+            return;
+        }
         ui.global::<HomeModel>().set_albums(model(
             albums
                 .into_iter()
@@ -60,7 +64,11 @@ pub async fn refresh(app: &App, view: &View) -> Result<(), Failure> {
                 break;
             }
             if let Ok(pixels) = app.covers().rgba(&cover, 300).await {
+                let source = account.clone().unwrap_or_default();
                 view.update(move |ui| {
+                    if ui.global::<pp_ui::Connection>().get_active_id() != source {
+                        return;
+                    }
                     let rows = ui.global::<HomeModel>().get_albums();
                     if let Some(mut album) = rows.row_data(i)
                         && album.id == id

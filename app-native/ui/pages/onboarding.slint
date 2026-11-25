@@ -3,6 +3,13 @@ import { Shell, Entry } from "../state.slint";
 import { AppearancePanel } from "appearance.slint";
 
 export global Connection {
+    in-out property <string> active-id;
+    in-out property <string> edit-id;
+    in-out property <bool> api-key;
+    in-out property <[bool]> permissions;
+    callback edit();
+    callback remove(string);
+    callback permission(string,int,bool);
     in-out property <string> address;
     in-out property <string> username;
     in-out property <string> password;
@@ -17,9 +24,9 @@ export global Connection {
     in-out property <[Entry]> servers;
     callback submit(bool);
     callback choose(string);
-    callback rename(string);
+    callback rename(string,string);
     public function invalidate() { tested = false; trust = false; fingerprint = ""; feedback = ""; error-code = ""; }
-    public function reset() { invalidate(); address = ""; username = ""; password = ""; http = false; }
+    public function reset() { invalidate(); edit-id = ""; api-key = false; address = ""; username = ""; password = ""; http = false; }
 }
 export component ConnectForm inherits VerticalLayout {
     spacing: Theme.space-2; alignment: start;
@@ -28,10 +35,14 @@ export component ConnectForm inherits VerticalLayout {
     Label { text: "Username"; }
     Field { label: "Username"; enabled: !Connection.busy; value <=> Connection.username; edited(_) => { Connection.invalidate(); } }
     Label { text: "Password or API key"; }
-    Field { label: "Password or API key"; password: true; enabled: !Connection.busy; value <=> Connection.password; invalid: Connection.error-code == "auth"; edited(_) => { Connection.invalidate(); } accepted(_) => { if !Connection.busy { Connection.submit(false); } } }
+    Field { label: "Password or API key"; password: true; placeholder: Connection.edit-id == "" ? "" : "Use saved credential"; enabled: !Connection.busy; value <=> Connection.password; invalid: Connection.error-code == "auth"; edited(_) => { Connection.invalidate(); } accepted(_) => { if !Connection.busy { Connection.submit(false); } } }
     HorizontalLayout { spacing: 8px;
         Checkbox { label: "Allow plain HTTP"; selected: Connection.http; enabled: !Connection.busy; activated => { Connection.invalidate(); Connection.http = !Connection.http; } }
         Label { horizontal-stretch: 1; text: "Allow plain HTTP"; }
+    }
+    HorizontalLayout {
+        Checkbox { label: "Use an API key"; selected: Connection.api-key; enabled: !Connection.busy; activated => { Connection.invalidate(); Connection.api-key = !Connection.api-key; } }
+        Label { horizontal-stretch: 1; text: "Use an API key"; }
     }
     if Connection.http: Caption { text: "HTTP sends music and account requests without encryption."; wrap: word-wrap; }
     if Connection.fingerprint != "": VerticalLayout {
@@ -44,7 +55,7 @@ export component ConnectForm inherits VerticalLayout {
     }
     if Connection.feedback != "": Caption { text: Connection.feedback; color: Connection.error-code == "" ? Theme.roles.primary : Theme.roles.error; wrap: word-wrap; }
     HorizontalLayout { alignment: end; spacing: 8px;
-        Button { label: "Test connection"; busy: Connection.busy; enabled: Connection.address != "" && Connection.username != "" && Connection.password != ""; activated => { Connection.submit(false); } }
+        Button { label: "Test connection"; busy: Connection.busy; enabled: Connection.address != "" && Connection.username != "" && (Connection.password != "" || Connection.edit-id != ""); activated => { Connection.submit(false); } }
         Button { kind: primary; label: "Connect"; enabled: Connection.tested && !Connection.busy; activated => { Connection.submit(true); } }
     }
 }

@@ -15,6 +15,7 @@ pub async fn library(app: &App, view: &View) -> Result<(), Failure> {
         .await?;
     view.update(move |ui| {
         let s = ui.global::<Shell>();
+        s.set_library_revision(s.get_library_revision().wrapping_add(1));
         s.set_counts(model(
             [
                 counts.albums,
@@ -105,7 +106,7 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                     let complete = matches!(s, SyncStatus::Complete { .. });
                     sync_status(&view, s);
                     if complete {
-                        pages::onboarding::accounts(&app, &view);
+                        pages::onboarding::accounts(&app, &view).await;
                         if let Err(error) = library(&app, &view).await {
                             view.error(error);
                         }

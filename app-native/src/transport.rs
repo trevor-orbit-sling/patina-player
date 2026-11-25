@@ -136,3 +136,29 @@ pub fn state(app: &App, view: &View, state: &PlayerState, current: &mut Option<S
         });
     }
 }
+
+/// The other shell and pp-app checkpoint the same local queue on close.
+pub async fn restore(app: &App) -> Result<(), Failure> {
+    if !app.prefs().get().restore_queue || app.player().state().current.is_some() {
+        return Ok(());
+    }
+    let Some(saved) = app.settings().get("session.queue".into()) else {
+        return Ok(());
+    };
+    let Some(ids) = saved.get("ids").and_then(|v| v.as_array()) else {
+        return Ok(());
+    };
+    let tracks = ids
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    if tracks.is_empty() {
+        return Ok(());
+    }
+    let index = saved.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let position = saved
+        .get("positionSecs")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.);
+    app.queue().restore(tracks, index, position).await
+}

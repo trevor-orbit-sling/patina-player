@@ -13,3 +13,5 @@
 The pp-ui `shell` feature compiles the registered window alongside the component host, and also the gallery when both features are enabled. All windows share the one generated Slint module in pp-ui. The binary and its build script forbid unsafe code.
 
 Use `just quick patina-player-native` for the inner loop. Launch interactive proofs through `app/proof/tools/headless.sh` with private XDG directories and a private session bus.
+
+Pages can bind to `Shell.library-revision` to refresh after a mirror update and to `Connection.active-id` to discard results from an old account. Native shortcuts and window operations are installed once per window. Wayland supplies the logical size and retains control of absolute placement. On backends which expose a position, the close checkpoint includes it.

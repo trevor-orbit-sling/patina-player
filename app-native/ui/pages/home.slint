@@ -1,4 +1,4 @@
-import { Theme, Icons, Label, Caption, AlbumTile, SectionHeader, EmptyState } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, Label, Caption, AlbumTile, SectionHeader, EmptyState, ContextMenu } from "../../../crates/pp-ui/ui/patina.slint";
 import { Shell } from "../state.slint";
 export struct RecordTile { id: string, title: string, artist: string, art: image }
 export global HomeModel {
@@ -6,6 +6,7 @@ export global HomeModel {
     callback play(string);
 }
 export component HomePage inherits Rectangle {
+    in-out property <string> selection;
     VerticalLayout { padding: Theme.space-5; spacing: Theme.space-3;
         Label { text: "Home"; font-size: Theme.text-2xl; font-weight: 650; }
         if HomeModel.albums.length == 0: EmptyState { title: Shell.sync-state == "running" ? "Syncing your library" : "No albums yet"; message: Shell.status; icon: Icons.disc-album; }
@@ -15,10 +16,18 @@ export component HomePage inherits Rectangle {
             property <int> columns: max(1,floor(self.width / (Theme.tile + 12px)));
             property <length> tile-width: (self.width + 12px) / self.columns - 12px;
             viewport-height: max(self.height,ceil(HomeModel.albums.length/self.columns) * (self.tile-width+60px));
-            for record[i] in HomeModel.albums: AlbumTile {
+            for record[i] in HomeModel.albums: tile := AlbumTile {
                 x: mod(i,view.columns) * (view.tile-width + 12px); y: floor(i/view.columns) * (view.tile-width + 60px);
                 width: view.tile-width; title: record.title; artist: record.artist; art: record.art;
-                activated => { Shell.navigate("Album",record.id); } play => { HomeModel.play(record.id); }
+                selected: root.selection == record.id;
+                activated => { root.selection = record.id; }
+                play => { HomeModel.play(record.id); }
+                context-requested(x,y) => { root.selection = record.id; menu.open-at(x,y); }
+                menu := ContextMenu { x: 0px; y: 0px; label: record.title;
+                    actions: [{ title: "Play now", icon: Icons.play, hint: "Enter", disabled: false, divider-before: false },
+                              { title: "Open album", icon: Icons.disc-3, hint: "", disabled: false, divider-before: false }];
+                    invoked(i) => { if i == 0 { HomeModel.play(record.id); } else { Shell.navigate("Album",record.id); } }
+                }
             }
         }
     }

@@ -11,12 +11,16 @@ export component ShellWindow inherits PatinaWindow {
     preferred-width: 1280px; preferred-height: 800px;
     min-width: 900px; min-height: 600px; max-width: 16000px; max-height: 16000px;
     changed width => { Shell.window-width = self.width; }
-    public function show-jump() { jump.show(); }
+    property <bool> jump-open <=> WindowChrome.jump-open;
+    property <int> onboarding-step: Shell.step;
+    changed onboarding-step => { commands.focus(); }
+    forward-focus: commands;
     commands := FocusScope {
         width: root.width; height: root.height;
+        enabled: !root.jump-open;
         init => { self.focus(); }
         capture-key-pressed(e) => {
-            if Shell.step < 0 && Shell.ready && e.modifiers.control && e.text.to-lowercase() == "k" { root.show-jump(); return accept; }
+            if Shell.step < 0 && Shell.ready && e.modifiers.control && e.text.to-lowercase() == "k" { root.jump-open = true; return accept; }
             if Shell.step < 0 && e.modifiers.alt && (e.text == Key.LeftArrow || e.text == Key.RightArrow) { Shell.history(e.text == Key.LeftArrow ? -1 : 1); return accept; }
             return reject;
         }
@@ -45,7 +49,7 @@ export component ShellWindow inherits PatinaWindow {
                     if Shell.step < 0 && Shell.ready: ActionSurface {
                         y: (parent.height - self.height)/2; width: 300px; height: Theme.control;
                         label: "Jump"; border-radius: Theme.radius-s; background: self.hot ? Theme.roles.surface-container-highest : Theme.roles.surface-container-high;
-                        activated => { root.show-jump(); }
+                        activated => { root.jump-open = true; }
                         HorizontalLayout { padding-left: 10px; padding-right: 8px; spacing: 6px;
                             Glyph { y: (parent.height - self.height)/2; source: Icons.search; }
                             Caption { horizontal-stretch: 1; text: "Jump to…"; }
@@ -58,6 +62,7 @@ export component ShellWindow inherits PatinaWindow {
                     for b in WindowChrome.right-buttons: WindowButton { y: (parent.height - self.height)/2; action: b; activated => { WindowChrome.window-action(b); } }
                 }
             }
+            Rectangle { vertical-stretch: 1;
             if Shell.step >= 0: Onboarding {}
             HorizontalLayout { visible: Shell.ready && Shell.step < 0;
                 vertical-stretch: 1;
@@ -68,24 +73,31 @@ export component ShellWindow inherits PatinaWindow {
                 }
                 if Shell.queue-open && Shell.window-width >= 1200px: QueuePanel {}
             }
-            if Shell.ready && Shell.step < 0: Transport {}
             if !Shell.ready: EmptyState { title: "Opening your library…"; icon: Icons.disc-album; }
+            }
+            if Shell.ready && Shell.step < 0: Transport {}
         }
         if Shell.notice != "": Toast {
             x: (parent.width - self.width)/2; y: parent.height - Theme.transport - self.height - Theme.space-3;
             width: min(parent.width - 40px, 540px); message: Shell.notice; action: "Dismiss"; action-invoked => { Shell.notice = ""; }
         }
     }
-    jump := PopupWindow {
-        x: (root.width - self.width)/2; y: Theme.headerbar + 24px; width: 640px; height: 148px;
-        close-policy: close-on-click-outside;
-        FocusScope {
-            key-pressed(e) => { if e.text == Key.Escape { jump.close(); return accept; } return reject; }
-            Popover { VerticalLayout { padding: Theme.space-4; spacing: Theme.space-3;
+    if root.jump-open: FocusScope {
+        accessible-role: AccessibleRole.search; accessible-label: "Jump";
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { root.jump-open = false; commands.focus(); return accept; }
+            return reject;
+        }
+        TouchArea { clicked => { root.jump-open = false; commands.focus(); } }
+        Popover {
+            x: (parent.width - self.width)/2; y: Theme.headerbar + 24px;
+            width: 640px; height: 148px;
+            TouchArea {}
+            VerticalLayout { padding: Theme.space-4; spacing: Theme.space-3;
                 search := Field { init => { self.focus-input(); } label: "Jump search"; placeholder: "Search the library"; icon: Icons.search; }
                 Caption { text: "Library search is coming in the Jump screen."; }
-                HorizontalLayout { alignment: end; Button { kind: text; label: "Close"; activated => { jump.close(); } } }
-            } }
+                HorizontalLayout { alignment: end; Button { kind: text; label: "Close"; activated => { root.jump-open = false; commands.focus(); } } }
+            }
         }
     }
 }

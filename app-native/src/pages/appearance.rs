@@ -62,6 +62,7 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
         "black" => pp_theme::Mode::Black,
         _ => pp_theme::Mode::Dark,
     };
+    let previous = theme.get_roles();
     if let Err(error) = pp_ui::apply_theme(&theme, &payload.tokens, mode) {
         tracing::warn!(%error,"Invalid theme");
         return;
@@ -69,6 +70,11 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
     let s = &payload.settings;
     let values = serde_json::to_value(s).expect("serialize theme settings");
     let appearance = ui.global::<Appearance>();
+    appearance.invoke_transition(
+        previous,
+        theme.get_roles(),
+        ui.global::<pp_ui::Shell>().get_ready() && !s.instant && !theme.get_reduced_motion(),
+    );
     appearance.set_seed(s.seed.as_str().into());
     appearance.set_omarchy(payload.omarchy_available);
     appearance.set_ignore(s.ignore_surfaces);
@@ -192,6 +198,7 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
     }
     ui.global::<pp_ui::Playback>()
         .set_waveform(prefs.progress_transport == ProgressStyle::Waveform);
+    appearance.set_setup_options(model(rows[..2].to_vec()));
     appearance.set_settings(model(rows));
     tracing::info!(
         revision = payload.rev,
@@ -203,6 +210,40 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
 }
 
 pub fn install(ui: &MainWindow, ctx: &Context) {
+    let weak = ui.as_weak();
+    let timer = std::rc::Rc::new(slint::Timer::default());
+    ui.global::<Appearance>()
+        .on_transition(move |from, to, fade| {
+            timer.stop();
+            if !fade || from == to {
+                return;
+            }
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let duration =
+                std::time::Duration::from_millis(ui.global::<Theme>().get_dur_theme() as u64);
+            ui.global::<Theme>().set_roles(from.clone());
+            let began = std::time::Instant::now();
+            let weak = ui.as_weak();
+            let running = std::rc::Rc::downgrade(&timer);
+            timer.start(
+                slint::TimerMode::Repeated,
+                std::time::Duration::from_millis(8),
+                move || {
+                    let t = (began.elapsed().as_secs_f32() / duration.as_secs_f32()).min(1.);
+                    if let Some(ui) = weak.upgrade() {
+                        ui.global::<Theme>()
+                            .set_roles(pp_ui::blend_roles(&from, &to, t));
+                    }
+                    if t >= 1.
+                        && let Some(timer) = running.upgrade()
+                    {
+                        timer.stop();
+                    }
+                },
+            );
+        });
     let ctx = ctx.clone();
     ui.global::<Appearance>().on_change(move |key, value| {
         let (key, value) = (key.to_string(), value.to_string());

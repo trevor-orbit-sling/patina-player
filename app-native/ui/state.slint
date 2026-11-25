@@ -8,6 +8,8 @@ export global Shell {
     in-out property <bool> can-back;
     in-out property <bool> can-forward;
     in-out property <string> server;
+    in-out property <string> last-sync;
+    in-out property <int> library-revision;
     in-out property <string> account;
     in-out property <string> status;
     in-out property <string> sync-state;
@@ -44,6 +46,7 @@ export global Playback {
 export global WindowChrome {
     in-out property <[string]> left-buttons;
     in-out property <[string]> right-buttons;
+    in-out property <bool> jump-open;
     callback window-action(string);
     callback drag(float,float);
     callback window-menu(float,float);
