@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
+#[derive(Clone)]
 pub(crate) struct Mirror(PathBuf);
 
 impl Mirror {
@@ -17,6 +18,10 @@ impl Mirror {
             "CREATE TABLE IF NOT EXISTS patina_track_favourites (
             server TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE, track TEXT NOT NULL, favourite INTEGER NOT NULL,
             PRIMARY KEY (server,track)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS patina_track_plays (
+            server TEXT NOT NULL, track TEXT NOT NULL, played INTEGER NOT NULL, plays INTEGER NOT NULL,
+            PRIMARY KEY(server,track)
         ) WITHOUT ROWID;",
         )?;
         Ok(mirror)
@@ -42,6 +47,11 @@ impl Mirror {
                 "That track is no longer in the library.",
             ));
         }
+        Ok(())
+    }
+
+    pub fn record_play(&self, server: &str, track: &str) -> Result<(), Failure> {
+        self.writer()?.execute("INSERT INTO patina_track_plays(server,track,played,plays) VALUES(?1,?2,unixepoch(),1) ON CONFLICT(server,track) DO UPDATE SET played=excluded.played,plays=plays+1", params![server,track])?;
         Ok(())
     }
 
@@ -414,7 +424,7 @@ fn read_rows<T: Projection>(
         .collect()
 }
 
-fn fold(text: &str) -> String {
+pub(crate) fn fold(text: &str) -> String {
     text.nfd()
         .filter(|c| !is_combining_mark(*c))
         .flat_map(char::to_lowercase)
@@ -648,16 +658,57 @@ impl Projection for TrackId {
     }
 }
 
-pub(crate) async fn random_tracks(app: App, limit: u32) -> Result<Vec<String>, Failure> {
+pub(crate) async fn shuffle_candidates(
+    app: App,
+    days: u32,
+) -> Result<Vec<crate::shuffle::Candidate>, Failure> {
     read(
         app,
-        move |conn, id| {
+        move |conn, server| {
             let mut query = conn.prepare(
-                "SELECT id FROM items WHERE server=? AND kind='track' ORDER BY random() LIMIT ?",
+                "SELECT i.id,i.title,i.artist,i.parent,i.disc,i.number,i.data,
+             COALESCE(f.favourite,i.starred IS NOT NULL),i.rating,i.plays,
+             (COALESCE(unixepoch(i.played) >= unixepoch('now') - ?2 * 86400,0) OR COALESCE(p.played >= unixepoch('now') - ?2 * 86400,0))
+             FROM items i LEFT JOIN patina_track_favourites f ON f.server=i.server AND f.track=i.id
+             LEFT JOIN patina_track_plays p ON p.server=i.server AND p.track=i.id
+             WHERE i.server=?1 AND i.kind='track'",
             )?;
-            Ok(query
-                .query_map(params![id, limit], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?)
+            let rows = query.query_map(params![server, days], |row| {
+                let data: String = row.get(6)?;
+                let raw: pp_subsonic::Track = serde_json::from_str(&data).unwrap_or_default();
+                let mut genres: Vec<String> = raw.genres.into_iter().map(|g| g.name).collect();
+                if let Some(genre) = raw.genre {
+                    genres.push(genre);
+                }
+                let suffix = raw
+                    .suffix
+                    .as_deref()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                Ok(crate::shuffle::Candidate {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    artist: row.get(2)?,
+                    album: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    disc: row.get::<_, Option<i64>>(4)?.unwrap_or(0),
+                    number: row.get::<_, Option<i64>>(5)?.unwrap_or(0),
+                    quality: (
+                        matches!(
+                            suffix.as_str(),
+                            "flac" | "alac" | "wav" | "aiff" | "ape" | "wv"
+                        ),
+                        raw.bit_depth.unwrap_or(0),
+                        raw.sampling_rate.unwrap_or(0),
+                        raw.bit_rate.unwrap_or(0),
+                    ),
+                    favourite: row.get(7)?,
+                    rating: row.get::<_, Option<i64>>(8)?.unwrap_or(0),
+                    plays: row.get(9)?,
+                    recent: row.get(10)?,
+                    genres,
+                })
+            })?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
         },
         vec![],
     )

@@ -194,7 +194,7 @@ pub(crate) enum Intent {
     Mute(bool),
     Shuffle(bool),
     Repeat(Repeat),
-    Replace(Vec<Prepared>, usize),
+    Replace(Vec<Prepared>, usize, bool),
     InsertNext(Vec<Prepared>),
     Append(Vec<Prepared>, Option<String>),
     GoTo(String),
@@ -236,7 +236,18 @@ impl Control {
         spectrum: Spectrum,
         settings: Arc<crate::settings::Settings>,
         events: tokio::sync::broadcast::Sender<Event>,
+        mirror: library::Mirror,
     ) -> std::io::Result<Self> {
+        let (history, plays) = mpsc::channel::<(String, String)>();
+        std::thread::Builder::new()
+            .name("patina-play-history".into())
+            .spawn(move || {
+                while let Ok((server, track)) = plays.recv() {
+                    if let Err(error) = mirror.record_play(&server, &track) {
+                        tracing::warn!("could not record play: {error}");
+                    }
+                }
+            })?;
         let (tx, rx) = mpsc::channel();
         let (view, snapshot) = watch::channel(Snapshot::default());
         std::thread::Builder::new()
@@ -248,6 +259,7 @@ impl Control {
                         .get("ui")
                         .and_then(|v| v["output"]["id"].as_str()?.parse().ok()),
                     spectrum,
+                    history: Some(history),
                     ..Playback::default()
                 };
                 loop {
@@ -369,6 +381,7 @@ struct Engine {
     events: mpsc::Receiver<PlayerEvent>,
     state: pp_audio::PlayerState,
     entries: HashMap<pp_audio::TrackId, Entry>,
+    history: Option<mpsc::Sender<(String, String)>>,
 }
 
 impl Engine {
@@ -388,6 +401,7 @@ impl Engine {
             events,
             state: pp_audio::PlayerState::Idle,
             entries: HashMap::new(),
+            history: None,
         })
     }
 
@@ -455,6 +469,12 @@ impl Engine {
                         "Playback encountered an audio error.",
                     ))
                 }
+                PlayerEvent::Played(id) => {
+                    if let (Some(history), Some(entry)) = (&self.history, self.entries.get(&id)) {
+                        let _ = history
+                            .send((entry.media.server.clone(), entry.media.track_id.clone()));
+                    }
+                }
                 // Server writes are never dispatched.
                 _ => {}
             }
@@ -465,6 +485,7 @@ impl Engine {
 
 #[derive(Default)]
 struct Playback {
+    history: Option<mpsc::Sender<(String, String)>>,
     profiles: HashMap<String, pp_audio::DeviceProfile>,
     preferred_device: Option<pp_audio::DeviceId>,
     engine: Option<Engine>,
@@ -555,6 +576,7 @@ impl Playback {
     }
     fn open_engine(&self, selection: DeviceSelection) -> Result<Engine, Failure> {
         let mut engine = Engine::open(selection, self.spectrum.clone())?;
+        engine.history = self.history.clone();
         engine.audio.set_paused(true);
         engine.audio.set_volume(self.view.volume);
         engine.audio.set_muted(self.view.muted);
@@ -673,7 +695,7 @@ impl Playback {
                     engine.audio.set_repeat(repeat.into());
                 }
             }
-            Replace(tracks, index) => {
+            Replace(tracks, index, already_shuffled) => {
                 if tracks.is_empty() {
                     return self.apply(Clear);
                 }
@@ -685,7 +707,7 @@ impl Playback {
                 }
                 let entries = self.entries(tracks);
                 let original = self.view.shuffle.then(|| queue_ids(&entries));
-                let shuffle = self.view.shuffle;
+                let shuffle = self.view.shuffle && !already_shuffled;
                 let engine = self.engine()?;
                 engine.audio.set_shuffle(pp_audio::Shuffle::Off);
                 engine.restart(entries, index, false);
@@ -1304,7 +1326,7 @@ async fn replace(app: &App, track_ids: Vec<String>, index: usize) -> Result<(), 
     let entries = prepare(app, track_ids).await?;
     app.core
         .control
-        .request(Intent::Replace(entries, index))
+        .request(Intent::Replace(entries, index, false))
         .await
 }
 
@@ -1594,8 +1616,18 @@ impl crate::PlayerApi<'_> {
         let app = self.0;
         let accounts = &app.core.accounts;
         let _ops = accounts.operations.lock().await;
-        let ids = library::random_tracks(app.clone(), PLAY_LIST_LIMIT).await?;
-        replace(app, ids, 0).await
+        let settings = app.core.prefs.get().shuffle;
+        let rows = library::shuffle_candidates(app.clone(), settings.avoid_recent_days).await?;
+        let ids = crate::shuffle::select(rows, &settings, &mut fastrand::Rng::new());
+        let entries = prepare(
+            app,
+            ids.into_iter().take(PLAY_LIST_LIMIT as usize).collect(),
+        )
+        .await?;
+        app.core
+            .control
+            .request(Intent::Replace(entries, 0, true))
+            .await
     }
 
     pub async fn waveform(&self, queue_id: String) -> Result<Option<Waveform>, Failure> {

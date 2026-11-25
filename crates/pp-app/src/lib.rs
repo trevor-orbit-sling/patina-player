@@ -14,6 +14,7 @@ pub mod prefs;
 pub mod quality;
 pub mod server;
 mod settings;
+mod shuffle;
 pub mod spectrum;
 pub mod theme;
 
@@ -77,9 +78,13 @@ impl App {
         let settings = Arc::new(settings::Settings::load(config_dir));
         let spectrum = spectrum::SpectrumState::default();
         let (events, _) = broadcast::channel(256);
-        let control =
-            player::Control::start(spectrum.analyzer.clone(), settings.clone(), events.clone())
-                .map_err(|_| Failure::new("worker", "Could not start the playback worker."))?;
+        let control = player::Control::start(
+            spectrum.analyzer.clone(),
+            settings.clone(),
+            events.clone(),
+            mirror.clone(),
+        )
+        .map_err(|_| Failure::new("worker", "Could not start the playback worker."))?;
         let app = Self {
             core: Arc::new(Core {
                 accounts,
