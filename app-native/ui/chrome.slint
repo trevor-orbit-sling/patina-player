@@ -68,23 +68,6 @@ export component Sidebar inherits Rectangle {
         LibraryRow { title: "Settings"; icon: Icons.settings; selected: Shell.page == "Settings"; activated => { Shell.navigate("Settings","Appearance"); } }
     }
 }
-export component QueuePanel inherits Rectangle {
-    width: Theme.queue; background: Theme.roles.surface-container-low;
-    VerticalLayout {
-        padding: Theme.space-3; spacing: 4px;
-        SectionHeader { title: "Queue"; detail: "\{Playback.queue.length}";
-            Button { kind: icon; icon: Icons.x; label: "Close queue"; activated => { Shell.queue-open = false; } }
-        }
-        if Playback.queue.length == 0: EmptyState { title: "The queue is empty"; message: "Play an album to start listening."; icon: Icons.list-music; }
-        if Playback.queue.length > 0: list := Flickable {
-            viewport-width: self.width; viewport-height: max(self.height, Playback.queue.length * Theme.row-2);
-            for item[i] in Playback.queue: LibraryRow {
-                y: i * Theme.row-2; width: list.width; kind: two-line; title: item.title; artist: item.detail;
-                current: item.id == Playback.queue-id; activated => { Playback.play-item(item.id); }
-            }
-        }
-    }
-}
 export component Transport inherits Rectangle {
     min-width: 0px; preferred-width: 900px;
     height: Theme.transport; background: Theme.roles.surface-container;
