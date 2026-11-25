@@ -49,3 +49,9 @@ The long-title fixture recorded `FIXTURE_SEEK 496.0` for the waveform click and 
 - [Mini player at 400×160](interaction-audit/mini.webp)
 
 The walk uses one local account and exercises the controls available on that fixture. Alternate server capabilities, destructive confirmations and every settings permutation remain outside the automated coverage. The planned default three-line lyrics presentation remains separate work.
+
+## Returning from Now Playing
+
+`just native-interactions --phase now-playing-exit` enters through the transport cover and Ctrl+N. It toggles lyrics, opens both kinds of popover and seeks before leaving via Collapse, Escape and Back. After each exit, it checks the first sidebar click, an album tile, a compact transport seek and Settings. It also exercises Jump navigation while a quality popover is open and collapse with the queue open at 900×600.
+
+At 900×600 the old route carried the open queue into Albums, and its outside-dismiss surface consumed the first tile click. The regression expects that click to open the album. Navigation now closes the overlay queue, clears the player’s transient state and dismisses outstanding window popups before changing routes. A docked queue keeps its reserved space.

@@ -1,5 +1,5 @@
-use pp_ui::{MainWindow, Shell};
-use slint::ComponentHandle;
+use pp_ui::{MainWindow, Shell, WindowChrome};
+use slint::{ComponentHandle, private_unstable_api::re_exports::WindowInner};
 use std::{cell::RefCell, rc::Rc};
 
 #[derive(Default)]
@@ -34,6 +34,18 @@ impl History {
     fn apply(&self, ui: &MainWindow) {
         let shell = ui.global::<Shell>();
         let (page, id) = &self.entries[self.index];
+        if shell.get_page() == "Now Playing" && page != "Now Playing" {
+            // Slint keeps popup input in the window's popup stack. Dismiss it
+            // while its anchors still belong to the outgoing route.
+            WindowInner::from_pub(ui.window()).close_all_popups();
+            ui.global::<WindowChrome>().set_jump_open(false);
+            ui.global::<pp_ui::LyricsModel>().set_open(false);
+            // The narrow drawer is modal. A docked queue can follow the user
+            // because it reserves space and has no outside-dismiss surface.
+            if !shell.get_queue_docked() {
+                shell.invoke_show_queue(false, false);
+            }
+        }
         shell.set_page_id(id.as_str().into());
         shell.set_page(page.as_str().into());
         shell.set_can_back(self.index > 0);

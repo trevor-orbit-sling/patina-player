@@ -21,7 +21,7 @@ export global NowPlayingModel {
 export component NowPlayingPage inherits Rectangle {
     background: Theme.roles.surface;
     property <bool> immersive: LyricsModel.open && LyricsModel.layout == 1;
-    property <bool> queue-docked: root.width >= 1200px;
+    property <bool> queue-docked: Shell.queue-docked;
     if NowPlayingModel.blur.width > 0: Image { width: parent.width; height: parent.height; source: NowPlayingModel.blur; image-fit: cover; }
     if root.immersive: Rectangle { background: Theme.roles.scrim.transparentize(0.52); }
     if NowPlayingModel.blur.width > 0: Rectangle { background: root.immersive ? Theme.roles.surface.transparentize(0.16) : Theme.veil; }
