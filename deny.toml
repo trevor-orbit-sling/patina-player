@@ -9,7 +9,11 @@ allow = [
   "Apache-2.0 WITH LLVM-exception",
   "BSD-3-Clause",
   "CC0-1.0",
+  "GPL-3.0-only",  # Slint (chosen option of GPL-3.0-only OR LicenseRef-Slint-*)
   "GPL-3.0-or-later",
+  "NCSA",  # (MIT OR Apache-2.0) AND NCSA in the Slint stack
+  "BSL-1.0",  # xxhash-rust and others
+  "BSD-2-Clause",  # arrayref and others via Slint/iced graphics stacks
   "ISC",
   "MIT",
   "MPL-2.0",
@@ -17,6 +21,9 @@ allow = [
   "Zlib",
 ]
 confidence-threshold = 0.8
+# Slint is used under GPL-3.0-only (roadmap decision 7); its crates also list proprietary options.
+exceptions = []
+
 
 [bans]
 multiple-versions = "warn"
