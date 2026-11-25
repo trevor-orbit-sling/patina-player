@@ -1,11 +1,6 @@
 export global QueueDrop {
-    in-out property <bool> dragging-tracks;
-    in-out property <length> x;
-    in-out property <length> y;
-    in-out property <length> left;
-    in-out property <length> top;
-    in-out property <length> width;
-    in-out property <length> height;
-    in-out property <string> before;
-    out property <bool> over: x >= left && x < left + width && y >= top && y < top + height;
+    pure callback track(int, int) -> data-transfer;
+    pure callback queue-item(string) -> data-transfer;
+    pure callback track-index(data-transfer, int) -> int;
+    pure callback item-id(data-transfer) -> string;
 }

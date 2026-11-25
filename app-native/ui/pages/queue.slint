@@ -3,6 +3,7 @@ import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
 import { Shell, Playback, Entry } from "../state.slint";
 import { Connection } from "onboarding.slint";
 import { QueueDrop } from "queue_drop.slint";
+import { TracksModel } from "track_table.slint";
 
 export struct QueueRow { id: string, track-id: string, title: string, artist: string, album-id: string, artist-id: string, time: string }
 export global QueueModel {
@@ -22,29 +23,46 @@ export component QueuePanel inherits Rectangle {
     private property <string> account: Connection.active-id;
     private property <int> active;
     private property <QueueRow> picked;
-    private property <string> dragged;
-    private property <length> pointer-y: QueueDrop.y - list.absolute-position.y;
-    private property <length> panel-left: root.absolute-position.x;
-    private property <length> panel-top: root.absolute-position.y;
-    private property <bool> show-drop: (QueueDrop.dragging-tracks || dragged != "") && QueueDrop.over;
-    private property <int> drop-index: clamp(floor((pointer-y + list.scroll-y + Theme.row-2 / 2) / Theme.row-2), 0, QueueModel.next.length);
-    changed panel-left => { root.bounds(); }
-    changed panel-top => { root.bounds(); }
-    changed width => { root.bounds(); }
-    changed height => { root.bounds(); }
-    changed drop-index => { root.target(); }
+    private property <int> drop-index;
+    private property <bool> show-drop: drop.has-drag;
     changed revision => { QueueModel.refresh(); }
     changed current-id => { QueueModel.refresh(); }
     changed account => { QueueModel.refresh(); }
-    init => {
-        QueueModel.refresh();
-        root.bounds(); root.target();
+    init => { QueueModel.refresh(); }
+    function insertion-at(y: length) -> int {
+        return clamp(floor((y + root.absolute-position.y - list.absolute-position.y + list.scroll-y + Theme.row-2 / 2) / Theme.row-2), 0, QueueModel.next.length);
     }
-    function bounds() {
-        QueueDrop.left = root.panel-left; QueueDrop.top = root.panel-top;
-        QueueDrop.width = root.width; QueueDrop.height = root.height;
+    function before-at(y: length) -> string {
+        let at = root.insertion-at(y);
+        return at < QueueModel.next.length ? QueueModel.next[at].id : "";
     }
-    function target() { QueueDrop.before = drop-index < QueueModel.next.length ? QueueModel.next[drop-index].id : ""; }
+    drop := DropArea {
+        can-drop(e) => {
+            if QueueDrop.item-id(e.data) != "" {
+                root.drop-index = root.insertion-at(e.position.y);
+                return DragAction.move;
+            }
+            if QueueDrop.track-index(e.data, TracksModel.request-id) >= 0 {
+                root.drop-index = root.insertion-at(e.position.y);
+                return DragAction.copy;
+            }
+            return DragAction.none;
+        }
+        dropped(e) => {
+            let id = QueueDrop.item-id(e.data);
+            let index = QueueDrop.track-index(e.data, TracksModel.request-id);
+            let before = root.before-at(e.position.y);
+            if id != "" {
+                QueueModel.command("move", id, before);
+                return DragAction.move;
+            }
+            if index >= 0 {
+                TracksModel.perform(index, 2, before);
+                return DragAction.copy;
+            }
+            return DragAction.none;
+        }
+    }
     function menu-for(row: QueueRow, x: length, y: length) {
         if row.id != "" { root.picked = row; keys.focus(); menu.open-at(x,y); }
     }
@@ -118,41 +136,22 @@ export component QueuePanel inherits Rectangle {
                     for i in list.slot-count: slot := Rectangle {
                         property <int> index: list.first + i;
                         property <QueueRow> item: QueueModel.next[index];
-                        property <bool> marker: root.show-drop && root.drop-index == index && root.dragged != item.id;
+                        property <bool> marker: root.show-drop && root.drop-index == index && !drag.dragging;
                         y: index * Theme.row-2; width: list.content-width; height: Theme.row-2;
-                        LibraryRow {
-                            x: 2px; width: max(1px, parent.width - 4px); height: Theme.row-2 - 4px;
-                            kind: two-line; tab-stop: false;
-                            title: slot.item.title; artist: slot.item.artist; time: slot.item.time;
-                            dragging: root.dragged == slot.item.id; drop-target: slot.marker;
-                            preview: keys.has-focus && root.active == slot.index ? focus : rest;
-                            property <length> start-x;
-                            property <length> start-y;
-                            property <bool> was-drag;
-                            activated => { if !self.was-drag { root.active = slot.index; keys.focus(); } }
-                            double-activated => { if !self.was-drag { QueueModel.command("play",slot.item.id,""); } }
-                            context-requested(x,y) => {
-                                root.active = slot.index;
-                                root.menu-for(slot.item, self.absolute-position.x - menu.absolute-position.x + x, self.absolute-position.y - menu.absolute-position.y + y);
-                            }
-                            pointer-input(e,x,y) => {
-                                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                                    self.start-x = x; self.start-y = y; self.was-drag = false;
-                                }
-                                if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
-                                    if root.dragged == slot.item.id {
-                                        if e.kind == PointerEventKind.up && root.show-drop && root.dragged != QueueDrop.before {
-                                            QueueModel.command("move", root.dragged, QueueDrop.before);
-                                        }
-                                        root.dragged = "";
-                                    }
-                                }
-                            }
-                            pointer-moved(x,y,pressed) => {
-                                if pressed && (self.was-drag || abs(x - self.start-x) + abs(y - self.start-y) > 7px) {
-                                    self.was-drag = true; root.dragged = slot.item.id;
-                                    QueueDrop.x = self.absolute-position.x + x; QueueDrop.y = self.absolute-position.y + y;
-                                    root.target();
+                        drag := DragArea {
+                            data: QueueDrop.queue-item(slot.item.id);
+                            allow-move: true;
+                            LibraryRow {
+                                x: 2px; width: max(1px, parent.width - 4px); height: Theme.row-2 - 4px;
+                                kind: two-line; tab-stop: false;
+                                title: slot.item.title; artist: slot.item.artist; time: slot.item.time;
+                                dragging: drag.dragging; drop-target: slot.marker;
+                                preview: keys.has-focus && root.active == slot.index ? focus : rest;
+                                activated => { root.active = slot.index; keys.focus(); }
+                                double-activated => { QueueModel.command("play",slot.item.id,""); }
+                                context-requested(x,y) => {
+                                    root.active = slot.index;
+                                    root.menu-for(slot.item, self.absolute-position.x - menu.absolute-position.x + x, self.absolute-position.y - menu.absolute-position.y + y);
                                 }
                             }
                         }
@@ -163,7 +162,7 @@ export component QueuePanel inherits Rectangle {
     }
     if show-drop && drop-index == QueueModel.next.length: Rectangle {
         x: Theme.space-3; width: parent.width - 2 * Theme.space-3; height: 2px;
-        y: max(Theme.control, min(root.height - 10px, list.absolute-position.y - root.panel-top + QueueModel.next.length * Theme.row-2 - list.scroll-y));
+        y: max(Theme.control, min(root.height - 10px, list.absolute-position.y - root.absolute-position.y + QueueModel.next.length * Theme.row-2 - list.scroll-y));
         background: Theme.roles.primary;
     }
     menu := ContextMenu {

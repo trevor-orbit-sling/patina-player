@@ -73,9 +73,9 @@ export component ActionSurface inherits Rectangle {
         enabled: root.available && !root.working;
         clicked => { root.pointer-focus = true; if root.tab-stop { keys.focus(); } root.activated(); }
         double-clicked => { root.double-activated(); }
-        moved => { root.pointer-moved(self.mouse-x, self.mouse-y, self.pressed); }
         pointer-event(e) => {
             root.pointer-input(e, self.mouse-x, self.mouse-y);
+            if e.kind == PointerEventKind.move { root.pointer-moved(self.mouse-x, self.mouse-y, self.pressed); }
             if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
                 keys.focus(); root.context-requested(self.mouse-x, self.mouse-y);
             }

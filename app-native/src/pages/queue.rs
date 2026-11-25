@@ -1,12 +1,25 @@
 use super::albums::actions::{counted, duration};
 use crate::{Context, View, model};
 use pp_app::{App, player::QueueItem};
-use pp_ui::{Connection, MainWindow, QueueModel, QueueRow, Shell, TracksModel};
-use slint::ComponentHandle;
+use pp_ui::{Connection, MainWindow, QueueDrop, QueueModel, QueueRow, Shell, TracksModel};
+use slint::{ComponentHandle, DataTransfer, SharedString};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
+
+enum Drag {
+    Track { index: i32, request: i32 },
+    QueueItem(SharedString),
+}
+
+fn transfer(drag: Drag) -> DataTransfer {
+    let mut data = DataTransfer::default();
+    // In-memory data is available inside this window. External drags cannot
+    // manufacture these values or queue items in a running account.
+    data.set_user_data(std::rc::Rc::new(drag));
+    data
+}
 
 fn row(item: QueueItem) -> QueueRow {
     let track = item.track;
@@ -76,6 +89,29 @@ async fn refresh(app: App, view: View, account: String, serial: Arc<AtomicU64>, 
 }
 
 pub fn install(ui: &MainWindow, ctx: &Context) {
+    let drop = ui.global::<QueueDrop>();
+    drop.on_track(|index, request| transfer(Drag::Track { index, request }));
+    drop.on_queue_item(|id| transfer(Drag::QueueItem(id)));
+    drop.on_item_id(|data| {
+        match data
+            .user_data()
+            .and_then(|v| v.downcast::<Drag>().ok())
+            .as_deref()
+        {
+            Some(Drag::QueueItem(id)) => id.clone(),
+            _ => SharedString::default(),
+        }
+    });
+    drop.on_track_index(|data, revision| {
+        match data
+            .user_data()
+            .and_then(|v| v.downcast::<Drag>().ok())
+            .as_deref()
+        {
+            Some(Drag::Track { index, request }) if *request == revision => *index,
+            _ => -1,
+        }
+    });
     let m = ui.global::<QueueModel>();
     let serial = Arc::new(AtomicU64::new(0));
     {

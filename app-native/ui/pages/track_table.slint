@@ -45,7 +45,6 @@ export component TrackTable inherits Rectangle {
     changed can-reveal => { if can-reveal { root.move-to(root.reveal-index, false, false); } }
     changed reveal-index => { if can-reveal { root.move-to(root.reveal-index, false, false); } }
     private property <int> active;
-    private property <int> grabbed: -1;
     private property <int> menu-index;
     private property <TableTrack> picked;
     private property <string> column-key;
@@ -79,6 +78,7 @@ export component TrackTable inherits Rectangle {
         if TracksModel.selected-count > 1: HorizontalLayout {
             spacing: Theme.space-2;
             Caption { text: "\{TracksModel.selected-count} selected"; }
+            Rectangle { horizontal-stretch: 1; }
             Button { label: "Play now"; icon: Icons.play; activated => { TracksModel.perform(root.active, 0, ""); } }
             Button { label: "Play next"; icon: Icons.list-start; activated => { TracksModel.perform(root.active, 1, ""); } }
             Button { label: "Add to queue"; icon: Icons.list-end; activated => { TracksModel.perform(root.active, 2, ""); } }
@@ -143,54 +143,36 @@ export component TrackTable inherits Rectangle {
                 content-width: TracksModel.table-width * 1px;
                 row-height: Theme.row; count: TracksModel.total < 0 ? (TracksModel.error == "" ? 12 : 0) : TracksModel.total;
                 window-changed(first, count) => { if root.available > 0px { TracksModel.window(first, max(16,count)); } }
-                for i in viewport.slot-count: Rectangle {
+                for i in viewport.slot-count: slot := Rectangle {
                     property <int> index: viewport.first + i;
                     property <TableTrack> record: TracksModel.rows[index - TracksModel.offset];
                     x: 0px; y: index * Theme.row; width: max(root.available, TracksModel.table-width * 1px); height: Theme.row;
                     if record.id == "": Skeleton { x: 4px; width: parent.width * 0.8; height: 20px; }
-                    if record.id != "": row := TrackLine {
-                        track: parent.record; columns: TracksModel.columns; tab-stop: false;
-                        preview: keys.has-focus && root.active == parent.index ? focus : rest;
-                        selected: TracksModel.selected(parent.index, TracksModel.selection-revision);
-                        current: self.track.id == TracksModel.current-track;
-                        dragging: root.grabbed == parent.index;
-                        property <length> origin-x;
-                        property <length> origin-y;
-                        property <bool> suppressed;
-                        property <bool> control;
-                        property <bool> shift;
-                        activated => {
-                            if !self.suppressed {
-                                TracksModel.choose(parent.index, self.control, self.shift);
-                                root.active = parent.index; keys.focus();
+                    if record.id != "": drag := DragArea {
+                        enabled: Shell.queue-open;
+                        data: QueueDrop.track(slot.index, TracksModel.request-id);
+                        allow-copy: true;
+                        drag-image: slot.record.art;
+                        TrackLine {
+                            track: slot.record; columns: TracksModel.columns; tab-stop: false;
+                            preview: keys.has-focus && root.active == slot.index ? focus : rest;
+                            selected: TracksModel.selected(slot.index, TracksModel.selection-revision);
+                            current: self.track.id == TracksModel.current-track;
+                            dragging: drag.dragging;
+                            property <bool> control;
+                            property <bool> shift;
+                            activated => {
+                                TracksModel.choose(slot.index, self.control, self.shift);
+                                root.active = slot.index; keys.focus();
                             }
-                        }
-                        double-activated => { if !self.suppressed { TracksModel.perform(parent.index, 0, ""); } }
-                        context-requested(x,y) => {
-                            root.row-menu(parent.index, parent.record, self.absolute-position.x - item-menu.absolute-position.x + x, self.absolute-position.y - item-menu.absolute-position.y + y);
-                        }
-                        pointer-input(e,x,y) => {
-                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                                self.origin-x = x; self.origin-y = y; self.suppressed = false;
-                                self.control = e.modifiers.control; self.shift = e.modifiers.shift;
+                            double-activated => { TracksModel.perform(slot.index, 0, ""); }
+                            context-requested(x,y) => {
+                                root.row-menu(slot.index, slot.record, self.absolute-position.x - item-menu.absolute-position.x + x, self.absolute-position.y - item-menu.absolute-position.y + y);
                             }
-                            if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
-                                if root.grabbed == parent.index {
-                                    if e.kind == PointerEventKind.up && Shell.queue-open && QueueDrop.over {
-                                        TracksModel.perform(parent.index, 2, QueueDrop.before);
-                                    }
-                                    root.grabbed = -1; QueueDrop.dragging-tracks = false;
+                            pointer-input(e,x,y) => {
+                                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                    self.control = e.modifiers.control; self.shift = e.modifiers.shift;
                                 }
-                            }
-                        }
-                        pointer-moved(x,y,pressed) => {
-                            if pressed && Shell.queue-open && (self.suppressed || abs(x - self.origin-x) + abs(y - self.origin-y) > 7px) {
-                                if !self.suppressed {
-                                    if !self.selected { TracksModel.choose(parent.index, false, false); }
-                                    self.suppressed = true; root.grabbed = parent.index; QueueDrop.dragging-tracks = true;
-                                }
-                                QueueDrop.x = self.absolute-position.x + x;
-                                QueueDrop.y = self.absolute-position.y + y;
                             }
                         }
                     }
