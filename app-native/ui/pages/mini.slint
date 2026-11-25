@@ -11,7 +11,7 @@ export component MiniPage inherits Rectangle {
         VerticalLayout { spacing: Theme.space-1;
             HorizontalLayout {
                 Label { text: Playback.title; font-weight: 650; horizontal-stretch: 1; Tooltip { WrappedTooltip { message: Playback.title; } } }
-                Button { kind: icon; icon: Icons.maximize-2; label: "Return to main window"; activated => { Shell.history(-1); WindowChrome.mini(false); } }
+                Button { kind: icon; icon: Icons.maximize-2; label: "Return to main window"; activated => { Shell.history(-1); } }
             }
             Caption { text: Playback.artist; }
             Slider { label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration); value: Playback.position; maximum: Playback.duration; step: 5; waveform: Playback.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0; commit-on-release: true; changed(v) => { Playback.seek(v,Playback.queue-id); } }
@@ -24,5 +24,5 @@ export component MiniPage inherits Rectangle {
             }
         }
     }
-    if Playback.queue-id == "": Button { x: parent.width - self.width; kind: icon; icon: Icons.maximize-2; label: "Return to main window"; activated => { Shell.history(-1); WindowChrome.mini(false); } }
+    if Playback.queue-id == "": Button { x: parent.width - self.width; kind: icon; icon: Icons.maximize-2; label: "Return to main window"; activated => { Shell.history(-1); } }
 }

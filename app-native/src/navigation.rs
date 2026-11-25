@@ -9,6 +9,17 @@ struct History {
 }
 impl History {
     fn visit(&mut self, page: String, id: String) {
+        // Mini is a temporary window mode. Jump or Ctrl+N can leave it
+        // directly, so it must not become the destination of Back.
+        if page != "Mini"
+            && self
+                .entries
+                .get(self.index)
+                .is_some_and(|entry| entry.0 == "Mini")
+        {
+            self.index = self.index.saturating_sub(1);
+            self.entries.truncate(self.index + 1);
+        }
         if self
             .entries
             .get(self.index)
@@ -69,5 +80,16 @@ mod tests {
         history.visit("Album".into(), "4".into());
         assert_eq!(history.entries.len(), 2);
         assert_eq!(history.entries[history.index].1, "4");
+    }
+
+    #[test]
+    fn navigating_out_of_mini_does_not_put_it_behind_now_playing() {
+        let mut history = History::default();
+        for page in ["Home", "Now Playing", "Mini", "Now Playing"] {
+            history.visit(page.into(), String::new());
+        }
+        assert_eq!(history.index, 1);
+        assert_eq!(history.entries.len(), 2);
+        assert_eq!(history.entries[0].0, "Home");
     }
 }
