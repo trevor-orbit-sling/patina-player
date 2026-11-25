@@ -222,7 +222,7 @@ struct Request {
     generation: i32,
 }
 
-fn active(app: &App, account: &str) -> bool {
+pub fn active(app: &App, account: &str) -> bool {
     app.server()
         .list()
         .into_iter()

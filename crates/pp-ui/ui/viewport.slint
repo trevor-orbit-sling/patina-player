@@ -7,21 +7,21 @@ export component VirtualViewport inherits Rectangle {
     in property <int> count;
     in property <int> columns: 1;
     in property <length> row-height: Theme.row-2;
-    in property <length> content-width: width - 14px;
+    in property <length> content-width: self.width - 14px;
     in property <length> leading;
     out property <length> scroll-y: -view.viewport-y;
     out property <length> scroll-x: -view.viewport-x;
     out property <int> first: max(0, floor((scroll-y - leading) / max(1px, row-height)) - 1) * columns;
-    out property <int> visible: max(0, min(count - first, (ceil(height / max(1px, row-height)) + 3) * columns));
+    out property <int> slot-count: max(0, min(count - first, (ceil(self.height / max(1px, row-height)) + 3) * columns));
     private property <length> extent: max(0px, view.viewport-height - view.height);
     callback window-changed(int, int);
-    changed first => { root.window-changed(first, visible); }
-    changed visible => { root.window-changed(first, visible); }
+    changed first => { root.window-changed(first, slot-count); }
+    changed slot-count => { root.window-changed(first, slot-count); }
     public function scroll-to(y: length) { view.viewport-y = -clamp(y, 0px, extent); }
     public function reveal(index: int) {
         let top = leading + floor(index / max(1, columns)) * row-height;
         if top < scroll-y { scroll-to(top); }
-        if top + row-height > scroll-y + height { scroll-to(top + row-height - height); }
+        if top + row-height > scroll-y + root.height { scroll-to(top + row-height - root.height); }
     }
     view := Flickable {
         width: max(0px, root.width - 14px); height: root.height;

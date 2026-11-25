@@ -67,3 +67,8 @@ pub fn duration(seconds: i64) -> String {
     let seconds = seconds.max(0);
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
+
+pub fn split_album(id: &str) -> (&str, Option<&str>) {
+    id.split_once('\n')
+        .map_or((id, None), |(album, track)| (album, Some(track)))
+}

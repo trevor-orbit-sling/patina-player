@@ -1,0 +1,224 @@
+import { Theme, Icons, Label, Caption, Button, Banner, EmptyState, ContextMenu, Skeleton } from "../../../crates/pp-ui/ui/patina.slint";
+import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
+import { TableHeading, TableTrack, TableColumn, TrackLine } from "../../../crates/pp-ui/ui/table.slint";
+import { QueueDrop } from "queue_drop.slint";
+import { Shell, Playback } from "../state.slint";
+
+export global TracksModel {
+    in-out property <[TableTrack]> rows;
+    in-out property <[TableColumn]> columns;
+    in-out property <float> table-width;
+    in-out property <int> offset;
+    in-out property <int> total: -1;
+    in-out property <string> count;
+    in-out property <string> error;
+    in-out property <string> sort;
+    in-out property <bool> descending;
+    in-out property <bool> favourite;
+    in-out property <bool> lossless;
+    in-out property <string> current-track;
+    in-out property <int> request-id;
+    in-out property <int> selection-revision;
+    in-out property <int> selected-count;
+    callback mount(string, string);
+    callback setup(int, string, string);
+    callback filter(string, bool, bool);
+    callback window(int, int);
+    callback layout(float);
+    callback resize(string, float, bool);
+    callback move-column(string, int);
+    callback order(string, int);
+    callback retry();
+    callback choose(int, bool, bool);
+    callback clear-selection();
+    pure callback selected(int, int) -> bool;
+    callback perform(int, int, string);
+}
+
+export component TrackTable inherits Rectangle {
+    in property <string> label;
+    in property <int> reveal-index: -1;
+    in property <string> empty-title: "No tracks to show";
+    in property <string> empty-message: "Tracks from your library appear here.";
+    private property <bool> can-reveal: root.reveal-index >= 0 && TracksModel.total > root.reveal-index;
+    changed can-reveal => { if can-reveal { root.move-to(root.reveal-index, false, false); } }
+    changed reveal-index => { if can-reveal { root.move-to(root.reveal-index, false, false); } }
+    private property <int> active;
+    private property <int> grabbed: -1;
+    private property <int> menu-index;
+    private property <TableTrack> picked;
+    private property <string> column-key;
+    private property <bool> column-sortable;
+    private property <int> request: TracksModel.request-id;
+    private property <length> available: root.width - 14px;
+    changed available => { TracksModel.layout(max(0, root.available / 1px)); }
+    changed request => { if TracksModel.total < 0 { viewport.scroll-to(0px); root.active = 0; } }
+    init => {
+        TracksModel.layout(max(0, root.available / 1px));
+        TracksModel.window(0, 24);
+    }
+    function move-to(index: int, extend: bool, toggle: bool) {
+        if TracksModel.total > 0 {
+            root.active = clamp(index, 0, TracksModel.total - 1);
+            viewport.reveal(root.active);
+            if extend || !toggle { TracksModel.choose(root.active, false, extend); }
+        }
+    }
+    function row-menu(index: int, row: TableTrack, x: length, y: length) {
+        root.active = index; root.menu-index = index; root.picked = row;
+        if !TracksModel.selected(index, TracksModel.selection-revision) { TracksModel.choose(index, false, false); }
+        keys.focus(); item-menu.open-at(x,y);
+    }
+    VerticalLayout {
+        spacing: Theme.space-1;
+        if TracksModel.error != "": Banner {
+            error: true; message: TracksModel.error; action: "Try again"; action-invoked => { TracksModel.retry(); }
+        }
+        if TracksModel.selected-count > 1: HorizontalLayout {
+            spacing: Theme.space-2;
+            Caption { text: "\{TracksModel.selected-count} selected"; }
+            Button { label: "Play now"; icon: Icons.play; activated => { TracksModel.perform(root.active, 0, ""); } }
+            Button { label: "Play next"; icon: Icons.list-start; activated => { TracksModel.perform(root.active, 1, ""); } }
+            Button { label: "Add to queue"; icon: Icons.list-end; activated => { TracksModel.perform(root.active, 2, ""); } }
+            Button { kind: icon; label: "Clear selection"; icon: Icons.x; activated => { TracksModel.clear-selection(); keys.focus(); } }
+        }
+        keys := FocusScope {
+            vertical-stretch: 1;
+            enabled: TracksModel.total > 0;
+            accessible-role: table; accessible-label: root.label;
+            key-pressed(e) => {
+                if e.text == Key.DownArrow { root.move-to(root.active + 1, e.modifiers.shift, e.modifiers.control); }
+                else if e.text == Key.UpArrow { root.move-to(root.active - 1, e.modifiers.shift, e.modifiers.control); }
+                else if e.text == Key.Home { root.move-to(0, e.modifiers.shift, e.modifiers.control); }
+                else if e.text == Key.End { root.move-to(TracksModel.total - 1, e.modifiers.shift, e.modifiers.control); }
+                else if e.text == Key.PageDown { root.move-to(root.active + max(1, floor(viewport.height / Theme.row)), e.modifiers.shift, e.modifiers.control); }
+                else if e.text == Key.PageUp { root.move-to(root.active - max(1, floor(viewport.height / Theme.row)), e.modifiers.shift, e.modifiers.control); }
+                else if e.text == Key.Return { TracksModel.perform(root.active, e.modifiers.control ? 1 : e.modifiers.alt ? 2 : 0, ""); }
+                else if e.text == Key.Space && e.modifiers.control { TracksModel.choose(root.active, true, false); }
+                else if e.text == Key.Space { Playback.command("Play"); }
+                else if e.text == Key.Escape && TracksModel.selected-count > 0 { TracksModel.clear-selection(); }
+                else if e.modifiers.shift && e.text == Key.F10 {
+                    let record = TracksModel.rows[root.active - TracksModel.offset];
+                    if record.id != "" { root.row-menu(root.active, record, 0px, Theme.control); }
+                }
+                else if e.modifiers.control && e.text.to-lowercase() == "a" {
+                    TracksModel.choose(0, false, false);
+                    TracksModel.choose(TracksModel.total - 1, false, true);
+                }
+                else { return reject; }
+                return accept;
+            }
+            Rectangle {
+                clip: true; height: Theme.control; y: 0px; width: root.available;
+                background: Theme.roles.surface-container-low;
+                for column in TracksModel.columns: heading := TableHeading {
+                    column: column; order: TracksModel.sort; descending: TracksModel.descending;
+                    x: column.start * 1px - viewport.scroll-x; width: column.width * 1px;
+                    activated => { if column.sortable { viewport.scroll-to(0px); TracksModel.order(column.key, -1); } }
+                    resize(w,save) => { TracksModel.resize(column.key, w, save); }
+                    move-column(step) => { TracksModel.move-column(column.key, step); }
+                    context-requested(x,y) => {
+                        root.column-key = column.key; root.column-sortable = column.sortable;
+                        column-menu.open-at(self.absolute-position.x - column-menu.absolute-position.x + x, self.absolute-position.y - column-menu.absolute-position.y + y);
+                    }
+                }
+            }
+            viewport := VirtualViewport {
+                y: Theme.control + Theme.space-1; height: parent.height - self.y;
+                content-width: TracksModel.table-width * 1px;
+                row-height: Theme.row; count: TracksModel.total < 0 ? (TracksModel.error == "" ? 12 : 0) : TracksModel.total;
+                window-changed(first, count) => { if root.available > 0px { TracksModel.window(first, max(16,count)); } }
+                for i in viewport.slot-count: Rectangle {
+                    property <int> index: viewport.first + i;
+                    property <TableTrack> record: TracksModel.rows[index - TracksModel.offset];
+                    x: 0px; y: index * Theme.row; width: max(root.available, TracksModel.table-width * 1px); height: Theme.row;
+                    if record.id == "": Skeleton { x: 4px; width: parent.width * 0.8; height: 20px; }
+                    if record.id != "": row := TrackLine {
+                        track: parent.record; columns: TracksModel.columns; tab-stop: false;
+                        preview: keys.has-focus && root.active == parent.index ? focus : rest;
+                        selected: TracksModel.selected(parent.index, TracksModel.selection-revision);
+                        current: self.track.id == TracksModel.current-track;
+                        dragging: root.grabbed == parent.index;
+                        property <length> origin-x;
+                        property <length> origin-y;
+                        property <bool> suppressed;
+                        property <bool> control;
+                        property <bool> shift;
+                        activated => {
+                            if !self.suppressed {
+                                TracksModel.choose(parent.index, self.control, self.shift);
+                                root.active = parent.index; keys.focus();
+                            }
+                        }
+                        double-activated => { if !self.suppressed { TracksModel.perform(parent.index, 0, ""); } }
+                        context-requested(x,y) => {
+                            root.row-menu(parent.index, parent.record, self.absolute-position.x - item-menu.absolute-position.x + x, self.absolute-position.y - item-menu.absolute-position.y + y);
+                        }
+                        pointer-input(e,x,y) => {
+                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                self.origin-x = x; self.origin-y = y; self.suppressed = false;
+                                self.control = e.modifiers.control; self.shift = e.modifiers.shift;
+                            }
+                            if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                                if root.grabbed == parent.index {
+                                    if e.kind == PointerEventKind.up && Shell.queue-open && QueueDrop.over {
+                                        TracksModel.perform(parent.index, 2, QueueDrop.before);
+                                    }
+                                    root.grabbed = -1; QueueDrop.dragging-tracks = false;
+                                }
+                            }
+                        }
+                        pointer-moved(x,y,pressed) => {
+                            if pressed && Shell.queue-open && (self.suppressed || abs(x - self.origin-x) + abs(y - self.origin-y) > 7px) {
+                                if !self.suppressed {
+                                    if !self.selected { TracksModel.choose(parent.index, false, false); }
+                                    self.suppressed = true; root.grabbed = parent.index; QueueDrop.dragging-tracks = true;
+                                }
+                                QueueDrop.x = self.absolute-position.x + x;
+                                QueueDrop.y = self.absolute-position.y + y;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if TracksModel.total == 0 && TracksModel.error == "": EmptyState {
+            vertical-stretch: 1; title: root.empty-title; icon: Icons.music;
+            message: root.empty-message;
+        }
+    }
+    item-menu := ContextMenu {
+        label: root.picked.title;
+        actions: [
+            { title: "Play now", icon: Icons.play, hint: "Enter", disabled: false, divider-before: false },
+            { title: "Play next", icon: Icons.list-start, hint: "", disabled: false, divider-before: false },
+            { title: "Add to queue", icon: Icons.list-end, hint: "", disabled: false, divider-before: false },
+            { title: "Go to album", icon: Icons.disc-3, hint: "", disabled: root.picked.album-id == "" || TracksModel.selected-count > 1, divider-before: true },
+            { title: "Go to artist", icon: Icons.mic-vocal, hint: "", disabled: root.picked.artist-id == "" || TracksModel.selected-count > 1, divider-before: false }
+        ];
+        invoked(i) => {
+            if i == 3 { Shell.navigate("Album", root.picked.album-id); }
+            else if i == 4 { Shell.navigate("Artist", root.picked.artist-id); }
+            else { TracksModel.perform(root.menu-index, i, ""); }
+        }
+    }
+    column-menu := ContextMenu {
+        label: "Column actions";
+        actions: [
+            { title: "Sort ascending", icon: Icons.arrow-up, hint: "", disabled: !root.column-sortable, divider-before: false },
+            { title: "Sort descending", icon: Icons.arrow-down, hint: "", disabled: !root.column-sortable, divider-before: false },
+            { title: "Make narrower", icon: Icons.chevron-left, hint: "Shift ←", disabled: false, divider-before: true },
+            { title: "Make wider", icon: Icons.chevron-right, hint: "Shift →", disabled: false, divider-before: false },
+            { title: "Reset width", icon: Icons.rotate-ccw, hint: "", disabled: false, divider-before: false },
+            { title: "Move left", icon: Icons.chevron-left, hint: "Alt ←", disabled: false, divider-before: true },
+            { title: "Move right", icon: Icons.chevron-right, hint: "Alt →", disabled: false, divider-before: false }
+        ];
+        invoked(i) => {
+            if i < 2 { TracksModel.order(root.column-key, i); }
+            else if i == 2 { TracksModel.resize(root.column-key, -12, true); }
+            else if i == 3 { TracksModel.resize(root.column-key, -13, true); }
+            else if i == 4 { TracksModel.resize(root.column-key, 0, true); }
+            else { TracksModel.move-column(root.column-key, i == 5 ? -1 : 1); }
+        }
+    }
+}

@@ -56,7 +56,7 @@ export component CatalogPage inherits Rectangle {
     }
     function request() {
         if grid.width > 14px && grid.height > 0px {
-            Catalog.window(grid.first, max(grid.visible, grid.columns * 4), ceil((Catalog.grid ? grid.cell-width : 40px) / 1px));
+            Catalog.window(grid.first, max(grid.slot-count, grid.columns * 4), ceil((Catalog.grid ? grid.cell-width : 40px) / 1px));
         }
     }
     function open(item: CatalogItem) {
@@ -167,7 +167,7 @@ export component CatalogPage inherits Rectangle {
                     columns: Catalog.grid ? max(1, floor((usable + gap) / ((Catalog.tile + 112) * 1px + gap))) : 1;
                     row-height: Catalog.grid ? cell-width + 56px : Theme.row-2;
                     window-changed => { root.request(); }
-                    for i in grid.visible: Rectangle {
+                    for i in grid.slot-count: Rectangle {
                         property <int> index: grid.first + i;
                         property <CatalogItem> record: Catalog.rows[index - Catalog.offset];
                         property <bool> missing: record.id == "";

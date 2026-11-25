@@ -1,0 +1,105 @@
+import { Theme } from "theme.slint";
+import { ActionSurface, Label, Caption, Glyph, PreviewState } from "base.slint";
+import { Cover } from "library.slint";
+import { Icons } from "icons.slint";
+
+export struct TableColumn { key: string, label: string, start: float, width: float, sortable: bool }
+export struct TableTrack {
+    id: string, title: string, artist: string, artist-id: string, album: string, album-id: string,
+    year: string, plays: string, quality: string, favourite: bool, time: string, number: string, art: image
+}
+
+export component TableHeading inherits ActionSurface {
+    in property <TableColumn> column;
+    in property <string> order;
+    in property <bool> descending;
+    callback resize(float, bool);
+    callback move-column(int);
+    height: Theme.control;
+    label: column.label;
+    accessible-role: button;
+    border-radius: Theme.radius-xs;
+    background: root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
+    HorizontalLayout {
+        spacing: Theme.space-1; padding-left: Theme.space-2; padding-right: Theme.space-2;
+        Caption { text: root.label; font-weight: 650; }
+        if root.order == root.column.key: Glyph {
+            y: (parent.height - self.height) / 2; width: 12px;
+            source: root.descending ? Icons.arrow-down : Icons.arrow-up; ink: Theme.roles.primary;
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    key-input(e) => {
+        if e.text != Key.LeftArrow && e.text != Key.RightArrow { return reject; }
+        let step = e.text == Key.LeftArrow ? -1 : 1;
+        if e.modifiers.shift { root.resize(root.column.width + step * 12, true); return accept; }
+        if e.modifiers.alt { root.move-column(step); return accept; }
+        return reject;
+    }
+    grip := TouchArea {
+        x: root.width - self.width; width: 9px; height: root.height;
+        mouse-cursor: col-resize;
+        property <length> down-x;
+        property <float> start-width;
+        property <float> live-width;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                self.down-x = self.absolute-position.x + self.mouse-x;
+                self.start-width = root.column.width;
+                self.live-width = self.start-width;
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && abs(self.live-width - self.start-width) >= 1 {
+                root.resize(self.live-width, true);
+            }
+        }
+        moved => {
+            if self.pressed {
+                self.live-width = max(32, self.start-width + (self.absolute-position.x + self.mouse-x - self.down-x) / 1px);
+                root.resize(self.live-width, false);
+            }
+        }
+        if self.has-hover || self.pressed: Rectangle {
+            width: 2px; height: parent.height - 8px;
+            background: parent.pressed ? Theme.roles.primary : Theme.roles.outline;
+        }
+    }
+}
+
+export component TrackLine inherits ActionSurface {
+    in property <TableTrack> track;
+    in property <[TableColumn]> columns;
+    in property <bool> current;
+    in property <bool> dragging;
+    height: Theme.row;
+    label: track.title + " · " + track.artist + " · " + track.album + " · " + track.time;
+    accessible-role: list-item; accessible-item-selectable: true; accessible-item-selected: root.selected;
+    border-radius: Theme.radius-s;
+    background: dragging ? Theme.roles.surface-container-highest : root.on ? Theme.roles.secondary-container : root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
+    for column in columns: Rectangle {
+        clip: true; x: column.start * 1px; width: column.width * 1px;
+        if column.key == "index" && root.current: Glyph { source: Icons.play; ink: Theme.roles.primary; }
+        if column.key == "index" && !root.current: Caption { text: root.track.number; horizontal-alignment: center; }
+        if column.key == "title": HorizontalLayout {
+            padding-left: Theme.space-2; padding-right: Theme.space-2; spacing: Theme.space-2;
+            Cover { y: (parent.height - self.height) / 2; width: 24px; height: self.width; border-radius: Theme.radius-xs; art: root.track.art; }
+            Label {
+                horizontal-stretch: 1; text: root.track.title; font-weight: 600;
+                color: root.current ? Theme.roles.primary : root.on ? Theme.roles.on-secondary-container : Theme.roles.on-surface;
+            }
+        }
+        if column.key == "favourite" && root.track.favourite: Glyph { source: Icons.heart-filled; ink: Theme.roles.primary; width: 12px; }
+        if column.key != "title" && column.key != "index" && column.key != "favourite": Caption {
+            x: Theme.space-2; width: max(0px, parent.width - 2 * Theme.space-2);
+            text: column.key == "artist" ? root.track.artist : column.key == "album" ? root.track.album :
+                column.key == "year" ? root.track.year : column.key == "playCount" ? root.track.plays :
+                column.key == "quality" ? root.track.quality : root.track.time;
+            color: root.on ? Theme.roles.on-secondary-container : Theme.roles.on-surface-variant;
+            horizontal-alignment: column.key == "durationSecs" || column.key == "year" || column.key == "playCount" ? right : left;
+        }
+    }
+    Tooltip { Rectangle {
+        width: min(460px, tip.preferred-width + 16px); height: tip.preferred-height + 10px;
+        border-radius: Theme.radius-xs; background: Theme.roles.inverse-surface;
+        tip := Caption { x: 8px; y: 5px; width: parent.width - 16px; text: root.label; color: Theme.roles.inverse-on-surface; wrap: word-wrap; }
+    } }
+}
