@@ -118,11 +118,9 @@ try:
             )
             snap("context-menu")
             route("albums")
-            click(".pp-filterfield input")
-            js(
-                "const e=document.querySelector('.pp-filterfield input');e.value='no album named zzpolish';e.dispatchEvent(new Event('input',{bubbles:true}));"
-            )
-            time.sleep(0.45)
+            js("document.querySelector('.pp-filterfield input').focus()")
+            cdp("Input.insertText", text="no album named zzpolish")
+            wait("document.querySelector('.pp-main .pp-empty__title')?.textContent === 'No albums match'")
             snap("no-results")
             route("settings?section=general")
             js(
