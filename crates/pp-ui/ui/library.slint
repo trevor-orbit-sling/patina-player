@@ -14,10 +14,11 @@ export component SectionHeader inherits HorizontalLayout {
 }
 export component Cover inherits Rectangle {
     in property <image> art;
+    in property <image> fallback: Icons.disc-album;
     clip: true;
     border-radius: Theme.radius-m; background: Theme.roles.surface-container-highest;
     if root.art.width > 0: Image { source: root.art; image-fit: cover; }
-    if root.art.width == 0: Glyph { source: Icons.disc-album; width: parent.width * 0.34; }
+    if root.art.width == 0: Glyph { source: root.fallback; width: parent.width * 0.34; }
 }
 export component Skeleton inherits Rectangle {
     background: Theme.roles.surface-container-highest;
@@ -28,6 +29,10 @@ export component AlbumTile inherits ActionSurface {
     in property <string> artist;
     in property <image> art;
     in property <bool> favourite;
+    in property <bool> opens-on-activate;
+    in property <bool> rounded-art;
+    in property <image> fallback: Icons.disc-album;
+    in property <bool> playback-action: true;
     callback play();
     label: title + " · " + artist;
     width: Theme.tile; height: self.width + 46px;
@@ -37,8 +42,8 @@ export component AlbumTile inherits ActionSurface {
         border-radius: Theme.radius-xs; background: Theme.roles.inverse-surface;
         hint := Caption { x: 8px; y: 5px; width: parent.width - 16px; text: root.label; color: Theme.roles.inverse-on-surface; wrap: word-wrap; }
     } }
-    double-activated => { root.play(); }
-    key-input(e) => { if e.text == Key.Return { root.play(); return accept; } return reject; }
+    double-activated => { if !root.opens-on-activate && root.playback-action { root.play(); } }
+    key-input(e) => { if e.text == Key.Return && !root.opens-on-activate && root.playback-action { root.play(); return accept; } return reject; }
     if root.working: VerticalLayout {
         spacing: Theme.space-1;
         Skeleton { height: self.width; border-radius: Theme.radius-m; }
@@ -48,7 +53,10 @@ export component AlbumTile inherits ActionSurface {
     }
     if !root.working: Rectangle {
         opacity: root.available ? 1 : 0.4;
-        art := Cover { y: 0px; height: self.width; art: root.art; }
+        art := Cover {
+            y: 0px; height: self.width; art: root.art; fallback: root.fallback;
+            border-radius: root.rounded-art ? self.width / 2 : Theme.radius-m;
+        }
         if root.on: Rectangle {
             x: -3px; y: -3px; width: art.width + 6px; height: self.width;
             border-radius: Theme.radius-m + 3px; border-width: 2px; border-color: Theme.roles.primary;
@@ -58,7 +66,7 @@ export component AlbumTile inherits ActionSurface {
             border-radius: self.height / 2; background: Theme.roles.surface;
             Glyph { source: Icons.heart-filled; width: 12px; ink: Theme.roles.primary; }
         }
-        if root.hot || root.focused || root.down: Button {
+        if root.playback-action && (root.hot || root.focused || root.down): Button {
             x: Theme.space-2; y: art.height - self.height - Theme.space-2;
             width: Theme.control; height: self.width; kind: ButtonKind.play; icon: Icons.play; label: "Play " + root.title;
             activated => { root.play(); }
@@ -79,6 +87,8 @@ export component LibraryRow inherits ActionSurface {
     in property <image> art;
     in property <image> icon;
     in property <bool> current;
+    in property <image> art-fallback: Icons.disc-album;
+    in property <bool> rounded-art;
     in property <bool> dragging;
     in property <bool> drop-target;
     private property <bool> lifted: dragging || root.preview == PreviewState.dragging;
@@ -98,7 +108,7 @@ export component LibraryRow inherits ActionSurface {
         padding-left: Theme.space-2; padding-right: Theme.space-2; spacing: Theme.space-3;
         if root.kind == RowKind.track: Rectangle { width: 24px; if root.current: Glyph { source: Icons.play; ink: Theme.roles.primary; } if !root.current: Caption { text: root.number; } }
         if root.kind != RowKind.list: Cover {
-            y: (parent.height - self.height) / 2; art: root.art; width: root.kind == RowKind.track ? 24px : 36px; height: self.width; border-radius: Theme.radius-xs;
+            y: (parent.height - self.height) / 2; art: root.art; width: root.kind == RowKind.track ? 24px : 36px; height: self.width; fallback: root.art-fallback; border-radius: root.rounded-art ? self.width / 2 : Theme.radius-xs;
         }
         if root.kind == RowKind.list && root.icon.width > 0: Glyph { y: (parent.height - self.height) / 2; source: root.icon; ink: root.ink; }
         VerticalLayout {
