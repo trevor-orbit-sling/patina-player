@@ -56,6 +56,15 @@ export component LyricsView inherits Rectangle {
                 if e.text == Key.Return { root.follow = true; Playback.seek(min(Playback.duration, max(0, (LyricsModel.lines[root.cursor].start - LyricsModel.offset - LyricsModel.adjustment) / 1000)), Playback.queue-id); return accept; }
                 return reject;
             }
+            wheel := TouchArea {
+            scroll-event(e) => {
+                if e.delta-y != 0px && words.viewport-height > words.height {
+                    words.viewport-y = min(0px, max(words.height - words.viewport-height, words.viewport-y + e.delta-y));
+                    if LyricsModel.synced { root.pause-follow(); }
+                    return accept;
+                }
+                return reject;
+            }
             words := Flickable {
             vertical-stretch: 1; viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);
             flicked => { if LyricsModel.synced { root.pause-follow(); } }
@@ -86,11 +95,12 @@ export component LyricsView inherits Rectangle {
                 }
             }
             }
+            }
             if keys.has-focus: FocusRing { gap: 0px; }
         }
         if LyricsModel.state == "ready" && LyricsModel.synced: HorizontalLayout { height: Theme.control; spacing: Theme.space-2;
             Button { kind: icon; icon: Icons.minus; label: "Delay lyrics by half a second"; activated => { LyricsModel.adjust(Playback.queue-id, -500); } }
-            Caption { text: "\{LyricsModel.adjustment / 1000} s"; }
+            Caption { text: "\{LyricsModel.adjustment / 1000.0} s"; }
             Button { kind: icon; icon: Icons.plus; label: "Advance lyrics by half a second"; activated => { LyricsModel.adjust(Playback.queue-id, 500); } }
             Rectangle { horizontal-stretch: 1; }
             if !root.follow: Button { label: "Back to current line"; activated => { root.follow = true; } }
