@@ -5462,6 +5462,7 @@ dependencies = [
  "serde_json",
  "slint",
  "tempfile",
+ "time",
  "tokio",
  "tracing",
 ]

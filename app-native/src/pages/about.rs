@@ -94,6 +94,15 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 ),
                 _ => "Not synced yet".into(),
             };
+            let timestamp = last["at"]
+                .as_i64()
+                .and_then(|t| time::OffsetDateTime::from_unix_timestamp(t).ok())
+                .and_then(|t| t.format(&time::format_description::well_known::Rfc3339).ok())
+                .or_else(|| active.and_then(|s| s.last_synced_at.clone()));
+            let sync = match timestamp {
+                Some(stamp) => format!("{sync} · {stamp}"),
+                None => sync,
+            };
             let st = &snap["audio"]["streamFormat"];
             let stream = if st.is_null() {
                 "Nothing is playing".into()
@@ -113,7 +122,10 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 .join(" · ")
             };
             let mut facts = vec![
-                ("Patina Player", word(&snap["appVersion"])),
+                ("Patina Player", match snap["gitCommit"].as_str() {
+                    Some(commit) => format!("{} · {commit}", word(&snap["appVersion"])),
+                    None => word(&snap["appVersion"]),
+                }),
                 ("Slint", word(&snap["slint"])),
                 ("Server", server),
             ];
