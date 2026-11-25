@@ -13,7 +13,11 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::{oneshot, watch};
@@ -229,6 +233,7 @@ enum Request {
 pub(crate) struct Control {
     tx: mpsc::Sender<Request>,
     view: watch::Receiver<Snapshot>,
+    generation: Arc<AtomicU64>,
 }
 
 impl Control {
@@ -298,7 +303,11 @@ impl Control {
                     player.poll_waveform(&events);
                 }
             })?;
-        Ok(Self { tx, view: snapshot })
+        Ok(Self {
+            tx,
+            view: snapshot,
+            generation: Arc::new(AtomicU64::new(0)),
+        })
     }
 
     pub fn view(&self) -> watch::Receiver<Snapshot> {
@@ -318,6 +327,12 @@ impl Control {
     }
 
     pub(crate) async fn request(&self, intent: Intent) -> Result<(), Failure> {
+        if matches!(
+            intent,
+            Intent::Replace(..) | Intent::Restore(..) | Intent::Clear
+        ) {
+            self.generation.fetch_add(1, Ordering::SeqCst);
+        }
         let (reply, receiver) = oneshot::channel();
         self.tx
             .send(Request::Command(intent, Some(reply)))
@@ -1330,6 +1345,56 @@ async fn replace(app: &App, track_ids: Vec<String>, index: usize) -> Result<(), 
         .await
 }
 
+fn refill_end(remaining: usize, next: usize, total: usize) -> Option<usize> {
+    (remaining <= 20 && next < total).then_some((next + PLAY_LIST_LIMIT as usize).min(total))
+}
+
+/// Refill from the session's preselected, unique IDs, keeping each decision stable.
+async fn refill_shuffle(app: App, ids: Vec<String>, mut next: usize, generation: u64) {
+    let control = &app.core.control;
+    let mut view = control.view();
+    loop {
+        let snapshot = view.borrow_and_update().clone();
+        if control.generation.load(Ordering::SeqCst) != generation || snapshot.queue_len == 0 {
+            return;
+        }
+        let remaining = snapshot
+            .queue_len
+            .saturating_sub((snapshot.state.index.max(0) as usize) + 1);
+        if let Some(end) = refill_end(remaining, next, ids.len()) {
+            let _ops = app.core.accounts.operations.lock().await;
+            if control.generation.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            let entries = match prepare_rows(&app, ids[next..end].to_vec()).await {
+                Ok(rows) => rows.into_iter().flatten().collect(),
+                Err(error) => {
+                    tracing::warn!("could not refill shuffle: {error}");
+                    return;
+                }
+            };
+            if control.generation.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            if control
+                .request(Intent::Append(entries, None))
+                .await
+                .is_err()
+            {
+                return;
+            }
+            next = end;
+            if next == ids.len() {
+                return;
+            }
+            continue;
+        }
+        if view.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct Device {
     pub id: Option<String>,
@@ -1619,15 +1684,20 @@ impl crate::PlayerApi<'_> {
         let settings = app.core.prefs.get().shuffle;
         let rows = library::shuffle_candidates(app.clone(), settings.avoid_recent_days).await?;
         let ids = crate::shuffle::select(rows, &settings, &mut fastrand::Rng::new());
-        let entries = prepare(
-            app,
-            ids.into_iter().take(PLAY_LIST_LIMIT as usize).collect(),
-        )
-        .await?;
+        let initial = ids.len().min(PLAY_LIST_LIMIT as usize);
+        let entries = prepare(app, ids[..initial].to_vec()).await?;
         app.core
             .control
             .request(Intent::Replace(entries, 0, true))
-            .await
+            .await?;
+        if settings.endless && initial < ids.len() {
+            let generation = app.core.control.generation.load(Ordering::SeqCst);
+            let app = app.clone();
+            tokio::spawn(async move {
+                refill_shuffle(app, ids, initial, generation).await;
+            });
+        }
+        Ok(())
     }
 
     pub async fn waveform(&self, queue_id: String) -> Result<Option<Waveform>, Failure> {
@@ -1667,5 +1737,17 @@ mod profile_tests {
         );
         let reopened = crate::settings::Settings::load(dir.path());
         assert_eq!(read_profiles(&reopened).get(""), Some(&profile));
+    }
+}
+
+#[cfg(test)]
+mod refill_tests {
+    use super::refill_end;
+    #[test]
+    fn refill_starts_with_twenty_left_and_never_reuses_session_ids() {
+        assert_eq!(refill_end(21, 500, 1201), None);
+        assert_eq!(refill_end(20, 500, 1201), Some(1000));
+        assert_eq!(refill_end(19, 1000, 1201), Some(1201));
+        assert_eq!(refill_end(0, 1201, 1201), None);
     }
 }
