@@ -81,7 +81,7 @@ export component CatalogPage inherits Rectangle {
         HorizontalLayout {
             spacing: Theme.space-1;
             Label {
-                text: root.title; font-size: Theme.text-2xl; font-weight: 650;
+                text: root.title; font-size: Theme.text-xl; font-weight: 650;
                 max-width: root.fixed-genre == "" ? 235px : max(92px, parent.width - 520px);
             }
             Caption { text: Catalog.count; }

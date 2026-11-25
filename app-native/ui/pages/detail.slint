@@ -1,4 +1,4 @@
-import { Theme, Icons, ButtonKind, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, ButtonKind, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
 import { CatalogItem } from "catalog.slint";
 import { TrackTable, TracksModel } from "track_table.slint";
 import { Shell } from "../state.slint";
@@ -123,16 +123,22 @@ export component LibraryDetail inherits Rectangle {
             VerticalLayout {
                 alignment: center; spacing: Theme.space-2; horizontal-stretch: 1;
                 Caption { text: root.kind; }
-                Label { text: Details.header.title; font-size: Theme.text-2xl; font-weight: 650; }
+                Label { text: Details.header.title; font-size: Theme.text-xl; font-weight: 650; Tooltip { WrappedTooltip { message: Details.header.title; } } }
                 HorizontalLayout {
-                    spacing: Theme.space-1;
+                    spacing: Theme.space-2; alignment: start;
                     if Details.header.artist-id != "": Button {
-                        kind: text; label: Details.header.artist; preferred-width: 130px;
+                        kind: text; inline-label: true; label: Details.header.artist;
+                        max-width: parent.width * 0.38;
+                        Tooltip { WrappedTooltip { message: Details.header.artist; } }
                         activated => { Shell.navigate("Artist", Details.header.artist-id); }
                     }
-                    Caption { text: Details.header.subtitle; horizontal-stretch: 1; min-width: 0px; }
+                    if Details.header.artist-id != "" && Details.header.subtitle != "": Caption { text: "·"; }
+                    Caption { text: Details.header.subtitle; min-width: 0px; }
+                    if Details.header.genre-id != "": Caption { text: "·"; }
                     if Details.header.genre-id != "": Button {
-                        kind: text; label: Details.header.genre; preferred-width: 120px; max-width: 120px;
+                        kind: text; inline-label: true; label: Details.header.genre; label-size: Theme.text-s; label-weight: 400;
+                        max-width: parent.width * 0.22;
+                        Tooltip { WrappedTooltip { message: Details.header.genre; } }
                         activated => { Shell.navigate("Genre", Details.header.genre-id); }
                     }
                 }
@@ -143,7 +149,7 @@ export component LibraryDetail inherits Rectangle {
                         enabled: TracksModel.total > 0; activated => { Details.action(root.kind, root.id, 0); }
                     }
                     if root.kind == "Album": Button {
-                        kind: ButtonKind.icon; icon: Icons.shuffle; label: "Shuffle"; enabled: TracksModel.total > 0;
+                        icon: Icons.shuffle; label: "Shuffle"; enabled: TracksModel.total > 0;
                         activated => { Details.action(root.kind, root.id, 3); }
                     }
                     Button {
