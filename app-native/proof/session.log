@@ -1,0 +1,60 @@
+acceptance
+HTTP response: [('check box', 'Allow plain HTTP'), ('label', 'Allow plain HTTP'), ('label', 'HTTP sends credentials over an unencrypted connection. Enable plain HTTP for this server to continue.')]
+Unreachable host classified
+Wrong password classified
+Verified the displayed SHA-256 fingerprint and tested the pinned TLS connection
+Probe: ['navidrome 0.64.2 (10114574) · 7 extensions']
+Onboarding reached Home
+2026-11-25T01:50:37.155288Z  INFO patina_player_native::events: Library sync text=Synced · 8003 albums · 100006 tracks fetched
+Home navigation [('Albums · 8003', 'list item'), ('Albums', 'label'), ('Tracks · 100006', 'list item'), ('Tracks', 'label'), ('Playlists · 0', 'list item'), ('Playlists', 'label')]
+Ctrl+K opened Jump
+[headless] after: nothing is mounted under /tmp/pp-headless-5Fixnw
+
+keyboard
+Visible sidebar totals: 8,003 albums; 100,006 tracks.
+Ctrl+K opened Jump search
+Escape, Settings tabs, Back/Forward, queue toggle and second-instance --show passed.
+[headless] after: nothing is mounted under /tmp/pp-headless-MKvpof
+
+desktop
+Private portal layout returned ['close', 'minimize', 'maximize']
+Tiling environment has no window buttons
+[headless] after: nothing is mounted under /tmp/pp-headless-RjeR7d
+
+pointer-final
+Header drag requested xdg_toplevel.move
+Maximised (1920, 1200)
+west (1280, 800) → (1258, 800)
+east (1258, 800) → (1236, 800)
+north (1236, 800) → (1236, 778)
+south (1236, 778) → (1236, 756)
+nw (1236, 756) → (1218, 738)
+ne (1218, 738) → (1200, 720)
+sw (1200, 720) → (1182, 702)
+se (1182, 702) → (1164, 684)
+Right-click requested xdg_toplevel.show_window_menu
+Saved normal window dimensions (1164, 684)
+[headless] after: nothing is mounted under /tmp/pp-headless-imFhZG
+
+appearance
+Omarchy palette changed in place from #88553d to #24786b
+Persisted appearance {'mode': 'dark', 'source': 'custom', 'seed': '#6a8c96', 'palette': 'expressive', 'spec': '2025', 'contrast': 'very-high', 'nowPlaying': 'dominant', 'font': 'inter', 'ignoreSurfaces': True, 'instant': True} and transport progress=bar
+[headless] after: nothing is mounted under /tmp/pp-headless-EcBF9m
+
+screens-final
+Playing Night Lines, 2026-11-25T01:48:39.841604Z  INFO patina_player_native::pages::appearance: Applied native palette revision=1 mode="black" seed="#6997ac" from_cover=true
+MPRIS: Playing | ['Glass Choir'] | Night Lines — Study
+light-1280x800.png
+dark-1280x800.png
+black-1280x800.png
+Playing Night Lines, 2026-11-25T01:48:48.346444Z  INFO patina_player_native::pages::appearance: Applied native palette revision=1 mode="black" seed="#6997ac" from_cover=true
+MPRIS: Playing | ['Glass Choir'] | Night Lines — Study
+light-1744x921.png
+dark-1744x921.png
+black-1744x921.png
+Second playing cover switched seed "#6997ac" → "#c07f48"
+[headless] after: nothing is mounted under /tmp/pp-headless-Pw6FQz
+
+server
+Renamed the local alias, tested the saved credential, saved the edit and cancelled removal.
+[headless] after: nothing is mounted under /tmp/pp-headless-T0xeC3
