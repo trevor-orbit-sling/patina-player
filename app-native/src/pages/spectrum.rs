@@ -1,12 +1,14 @@
 use crate::{Context, model};
 use pp_ui::{MainWindow, SpectrumModel};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 pub fn install(ui: &MainWindow, ctx: &Context) {
+    // Keep the model identity stable so changing a band only invalidates its row.
+    ui.global::<SpectrumModel>().set_bands(model(vec![0.; 64]));
     let generation = Arc::new(AtomicU64::new(0));
     let subscription = Arc::new(Mutex::new(None));
     let worker = ctx.clone();
@@ -20,7 +22,12 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 app.spectrum().unsubscribe(id);
             }
             if !active {
-                view.update(|ui| ui.global::<SpectrumModel>().set_bands(Default::default()));
+                view.update(|ui| {
+                    let bands = ui.global::<SpectrumModel>().get_bands();
+                    for i in 0..bands.row_count() {
+                        if bands.row_data(i) != Some(0.) { bands.set_row_data(i, 0.); }
+                    }
+                });
                 return Ok(());
             }
             let pending = Arc::new(AtomicBool::new(false));
@@ -35,13 +42,11 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 let generation = generation.clone();
                 view.update(move |ui| {
                     if generation.load(Ordering::SeqCst) == version {
-                        ui.global::<SpectrumModel>().set_bands(model(
-                            frame
-                                .bands
-                                .into_iter()
-                                .map(|x| f32::from(x) / 255.)
-                                .collect(),
-                        ));
+                        let bands = ui.global::<SpectrumModel>().get_bands();
+                        for (i, value) in frame.bands.into_iter().enumerate().take(bands.row_count()) {
+                            let value = f32::from(value) / 255.;
+                            if bands.row_data(i) != Some(value) { bands.set_row_data(i, value); }
+                        }
                     }
                     pending.store(false, Ordering::Release);
                 });
