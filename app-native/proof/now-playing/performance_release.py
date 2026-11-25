@@ -65,6 +65,7 @@ def sample(pid):
 
 try:
     load(); seed(); s.prepare(); s.env["PATINA_NATIVE_SPECTRUM_HZ"] = rate
+    s.env["PATINA_NATIVE_SPECTRUM_TRACE"] = "1"
     app = s.start([binary], "performance-release")
     s.find("Open Now Playing", timeout=45)
     log = s.profile / "performance-release.log"
@@ -83,7 +84,9 @@ try:
         off.append(sample(app.pid))
         if i < 2:
             s.press("Turn spectrum on"); s.find("Turn spectrum off")
-    result = {"rate": int(rate), "spectrumOn": on, "spectrumOff": off,
+    activity = [line for line in log.read_text().splitlines() if "Spectrum input sample" in line]
+    assert activity, "No spectrum activity diagnostic was observed"
+    result = {"rate": int(rate), "spectrumOn": on, "spectrumOff": off, "spectrumActivity": activity,
               "binarySha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
               "note": "Private Mutter and PipeWire null sink, local dev Navidrome; release binary, three 3-second samples per state, seeked before each sample."}
     (HERE / f"performance-release-{rate}.json").write_text(json.dumps(result, indent=2) + "\n")
