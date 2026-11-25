@@ -62,3 +62,7 @@ fontconfig = "*"
 freetype = "*"
 libX11 = "*"
 glib2 = "*"
+
+[[example]]
+name = "settings-states"
+path = "proof/settings/states.rs"
