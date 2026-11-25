@@ -1,0 +1,60 @@
+import { Theme, Motion } from "theme.slint";
+import { Button } from "buttons.slint";
+import { Label, PreviewState } from "base.slint";
+
+export struct SegmentOption { label: string, enabled: bool, reason: string }
+// Three-option segmented control with per-option availability and reasons.
+export component ThreeOptionSegmented inherits Rectangle {
+    in property <[SegmentOption]> options;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <PreviewState> preview;
+    in-out property <int> current;
+    callback changed(int);
+    height: Theme.control;
+    background: Theme.roles.surface-container-highest; border-radius: Theme.radius-s;
+    accessible-role: radio-group; accessible-label: label;
+    private property <bool> pointer;
+    private property <length> segment-width: (self.width - 2px) / max(1, self.options.length);
+    forward-focus: keys;
+    if options.length > 0: Rectangle {
+        x: 2px + root.current * root.segment-width; y: 2px;
+        width: root.segment-width - 2px; height: root.height - 4px;
+        background: Theme.roles.surface; border-radius: max(0px, Theme.radius-s - 2px);
+        border-width: 1px; border-color: Theme.roles.outline-variant;
+        animate x { duration: root.pointer ? Theme.dur-pop : 0ms; easing: Motion.ease-out; }
+    }
+    keys := FocusScope {
+        enabled: root.enabled && root.options.length > 0 && root.preview != PreviewState.disabled;
+        focus-changed-event => { if !self.has-focus { root.pointer = false; } }
+        key-pressed(e) => {
+            if e.text != Key.LeftArrow && e.text != Key.RightArrow { return reject; }
+            root.pointer = false;
+            if root.options.length == 3 {
+                let step = e.text == Key.RightArrow ? 1 : 2;
+                let first = Math.mod(root.current + step, 3);
+                let second = Math.mod(root.current + 2 * step, 3);
+                if root.options[first].enabled { root.current = first; root.changed(first); }
+                else if root.options[second].enabled { root.current = second; root.changed(second); }
+            }
+            return accept;
+        }
+    }
+    HorizontalLayout { padding: 2px; spacing: 2px;
+        for option[i] in root.options: Button {
+            kind: segment; label: option.label; selected: root.current == i; shared-thumb: true; tab-stop: false;
+            horizontal-stretch: 1; preferred-width: 0px; height: parent.height - 4px;
+            enabled: root.enabled && option.enabled && root.preview != PreviewState.disabled;
+            accessible-role: radio-button;
+            accessible-label: option.label + (option.reason == "" ? "" : " · " + option.reason);
+            preview: i == root.current && keys.has-focus && !root.pointer ? PreviewState.focus : root.preview;
+            activated => { root.pointer = true; keys.focus(); root.current = i; root.changed(i); }
+            if option.reason != "": Tooltip { Rectangle {
+                width: min(460px, hint.preferred-width + 16px); height: max(28px, hint.preferred-height + 16px);
+                background: Theme.roles.inverse-surface; border-radius: Theme.radius-xs;
+                hint := Label { x: 8px; y: 8px; width: parent.width - 16px; height: self.preferred-height;
+                    text: option.reason; color: Theme.roles.inverse-on-surface; wrap: word-wrap; overflow: clip; }
+            } }
+        }
+    }
+}
