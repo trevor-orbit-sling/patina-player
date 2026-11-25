@@ -55,3 +55,5 @@ The walk uses one local account and exercises the controls available on that fix
 `just native-interactions --phase now-playing-exit` enters through the transport cover and Ctrl+N. It toggles lyrics, opens both kinds of popover and seeks before leaving via Collapse, Escape and Back. After each exit, it checks the first sidebar click, an album tile, a compact transport seek and Settings. It also exercises Jump navigation while a quality popover is open and collapse with the queue open at 900×600.
 
 At 900×600 the old route carried the open queue into Albums, and its outside-dismiss surface consumed the first tile click. The regression expects that click to open the album. Navigation now closes the overlay queue, clears the player’s transient state and dismisses outstanding window popups before changing routes. A docked queue keeps its reserved space.
+
+The same first tile click in the isolated 900×600 session [before the fix](interaction-audit/now-playing-exit-before.webp) and [after the fix](interaction-audit/now-playing-exit-after.webp).
