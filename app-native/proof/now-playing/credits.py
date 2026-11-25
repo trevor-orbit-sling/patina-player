@@ -22,6 +22,9 @@ try:
     s.key(0xFFE1, True); s.key(0xFFE1, False)
     assert s.find("About 山下 達郎", "button").get_component_iface().grab_focus()
     time.sleep(0.3)
+    s.capture(raw)
+    with Image.open(raw) as image:
+        image.crop((0, 0, 1280, 800)).save(HERE / "credits-focus.png")
     s.key(0xFF09, True); s.key(0xFF09, False)  # next artist
     time.sleep(0.3)
     s.key(0xFF0D, True); s.key(0xFF0D, False)

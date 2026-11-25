@@ -6,14 +6,14 @@ An unchecked line identifies an incomplete or incompletely verified requirement.
 
 - [x] Open from transport cover and Ctrl+N; close with Escape; queue overlay.
 - [x] Centred cover/info group, uncropped cover, responsive layout, context and next up.
-- [ ] Track/album/artist information popovers, actions and focus: single artist is supported;
-  multi-artist credit selection is missing and not every error/action state was walked.
+- [ ] Track/album/artist information popovers, actions and focus: ordered multi-artist selection
+  is implemented and keyboard selection is proven; not every error/action state was walked.
 - [ ] Waveform / Bar preference, transport and volume: implemented; complete keyboard and
   accessible value-interface verification remains.
 - [x] Stream quality in Now Playing and transport, availability probes, conversion formats,
   bitrate estimates, apply now/next, loading/error/busy behavior.
 - [ ] Split and immersive lyrics: layout, preblur, contrast bound, follow pause/resume,
-  seeking, offset, states and L are implemented; large worst-case state captures remain.
+  seeking, offset, states and L are implemented; not every lyric action was keyboard-walked.
 - [ ] Optional 64-band spectrum, capped at 60 Hz and stopped when hidden/paused or reduced
   motion: implemented; full-window femtovg redraw and high CPU remain.
 - [ ] Mini-player view and return implemented; full window-manager behavior is not verified.

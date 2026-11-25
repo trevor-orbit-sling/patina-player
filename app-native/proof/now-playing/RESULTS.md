@@ -7,13 +7,13 @@ profile's mirror/cache. It does not alter the server.
 
 - `just quick pp-app`: 24 tests passed, one ignored, including the cover-blur test.
 - `just quick patina-player-native`: clippy and four tests passed after the shared preference fix.
-- `sine-1280.log` and `sine-1744.log`: screen, quality, artist and album info, split and
+- `merged-1280.log` and `merged-1744.log`: screen, quality, artist and album info, split and
   immersive captures in light, dark and black at the requested sizes. The driver also walks
   the quality trigger and Escape focus return, L toggle, queue and mini player. The dark large
   screenshot has equal 134 px outer margins for the cover/info group.
-- `matrix-1280.log` and `matrix/`: fixture captures of loading, empty, error, unsynced and
-  400-line synced lyrics in each theme at 1280×800. The 1744×921 fixture capture failed:
-  its window reported 1280 px wide; large captures of the actual app succeeded.
+- `matrix-1280.log`, `matrix-1744.log` and `matrix/`: fixture captures of loading, empty,
+  error, unsynced and 400-line synced lyrics in each theme at both sizes. For the large
+  fixture the private monitor is 1744×921 and the fixture window is maximized.
 - `fixture.log` and `worst-case-lyrics.png`: 400 lines, CJK, emoji and a long title; pointer
   and keyboard seeking, and follow pause/resume after five seconds idle. This is an in-process
   fixture, not a server response.
@@ -24,18 +24,30 @@ profile's mirror/cache. It does not alter the server.
 - `performance.json`: spectrum on used 122.50% of one core at loads 6.98–7.27; off used
   58.67% at loads 7.07–7.17. PSS was 166,101 KiB on and 163,750 KiB off, sampled over
   12 seconds each. This is a debug build in private headless Mutter, from commit 9cf1935,
-  before the preference-only follow-up. It exceeds the N.3 spectrum CPU and memory targets.
+  before the preference, merge and stable-model follow-ups. It exceeds the N.3 spectrum
+  CPU and memory targets; no current-build measurement was taken because load was above 8.
 - `contrast.py`: worst case over black and white covers with the token surface veil and five
   default TonalSpot schemes. Minimums: light 4.85:1, dark 4.86:1, black 6.11:1 for the
   current and quiet lyric text roles. This is a calculated bound, not sampled screenshot pixels.
 
 The current femtovg renderer clears and redraws the full surface, so region-only redraw is not
 met. The accessibility tree exposes the position slider and it works with keyboard input, but
-AT-SPI did not expose its value interface in the proof environment. Multi-artist credit selection,
-large worst-case state captures, and complete keyboard coverage are still outstanding. See
+AT-SPI did not expose its value interface in the proof environment. Complete keyboard coverage is still outstanding. See
 `PARITY.md` for the checklist.
 
 Final check: the single `just check` passed its Rust and dependency-policy stages but stopped
 at `pnpm check` because `app/node_modules` was absent. After `pnpm install --frozen-lockfile`,
 `cd app && pnpm check && pnpm build` passed separately (Svelte: 0 errors, 0 warnings; static
 build completed). The original `just check` invocation exited nonzero and was not rerun.
+
+The multi-artist picker is now implemented; `credits.log` and `credits-focus.png` show the
+keyboard selection and visible focus. See `RENDERING.md` for the software and separate-surface
+investigation; region-only redraw is still not shipped.
+
+After the merge of main, `just quick patina-player-native` passed clippy and all five
+native tests. The software-renderer experiment was not shipped; the requested decision
+was to keep femtovg. Spectrum model updates now retain their model identity.
+
+The post-merge quality and reduced-motion proofs passed again. `matrix-1744.log` captured
+all 15 large fixture combinations; the previous fixture-size failure was corrected by
+maximizing it on a private 1744×921 monitor.

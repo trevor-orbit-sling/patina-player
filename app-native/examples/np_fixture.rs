@@ -112,6 +112,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .unwrap_or((1280., 800.));
     ui.window().set_size(slint::LogicalSize::new(width, height));
+    if env::var_os("PP_FIXTURE_MAXIMIZED").is_some() {
+        ui.window().set_maximized(true);
+    }
     ui.run()?;
     Ok(())
 }

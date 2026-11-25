@@ -173,10 +173,13 @@ try:
             s.press("Show lyrics")
             s.find("Lyrics")
             screenshot("lyrics-split-" + mode.lower(), w, h)
-            s.press("Immersive")
+            assert s.find("Lyrics layout").get_component_iface().grab_focus()
+            time.sleep(0.2)
+            s.key(0xFF53, True); s.key(0xFF53, False)  # Right: Immersive
             time.sleep(0.5)
+            assert s.find("Immersive", "radio button").get_state_set().contains(Atspi.StateType.CHECKED)
             screenshot("lyrics-immersive-" + mode.lower(), w, h)
-            s.press("Split")
+            s.key(0xFF51, True); s.key(0xFF51, False)  # Left: Split
             s.press("Hide lyrics")
             if mode == "Dark":
                 s.key(ord("l"), True); s.key(ord("l"), False)

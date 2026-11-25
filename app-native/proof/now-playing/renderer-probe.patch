@@ -1,0 +1,131 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 60bb6e5..14cc339 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3053,6 +3053,7 @@ version = "1.17.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "68e76f2b13846ca54bba6b8eb3b5454b26879ad987396d0a2d8abedc31a6c469"
+ dependencies = [
++ "bytemuck",
+  "calloop 0.14.5",
+  "cfg_aliases",
+  "drm",
+@@ -3061,7 +3062,9 @@ dependencies = [
+  "i-slint-common",
+  "i-slint-core",
+  "i-slint-renderer-femtovg",
++ "i-slint-renderer-software",
+  "input",
++ "memmap2",
+  "nix 0.31.4",
+  "raw-window-handle",
+  "xkbcommon",
+@@ -3076,6 +3079,7 @@ dependencies = [
+  "cfg-if",
+  "cfg_aliases",
+  "i-slint-backend-linuxkms",
++ "i-slint-backend-testing",
+  "i-slint-backend-winit",
+  "i-slint-common",
+  "i-slint-core",
+@@ -3083,6 +3087,19 @@ dependencies = [
+  "i-slint-renderer-femtovg",
+ ]
+ 
++[[package]]
++name = "i-slint-backend-testing"
++version = "1.17.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "521e901e3d47ab829c0ef500c63155776208707cd93259e6a7803ed627fa2786"
++dependencies = [
++ "cfg_aliases",
++ "i-slint-common",
++ "i-slint-core",
++ "i-slint-renderer-software",
++ "vtable",
++]
++
+ [[package]]
+ name = "i-slint-backend-winit"
+ version = "1.17.1"
+@@ -3092,6 +3109,7 @@ dependencies = [
+  "accesskit",
+  "accesskit_winit",
+  "block2 0.6.2",
++ "bytemuck",
+  "cfg-if",
+  "cfg_aliases",
+  "copypasta",
+@@ -3104,6 +3122,8 @@ dependencies = [
+  "i-slint-core-macros",
+  "i-slint-renderer-femtovg",
+  "i-slint-renderer-skia",
++ "i-slint-renderer-software",
++ "imgref",
+  "lyon_path",
+  "muda 0.19.3",
+  "objc2 0.6.5",
+@@ -3113,6 +3133,7 @@ dependencies = [
+  "objc2-ui-kit 0.3.2",
+  "pin-weak",
+  "raw-window-handle",
++ "rgb",
+  "scoped-tls-hkt",
+  "scopeguard",
+  "softbuffer",
+diff --git a/app-native/Cargo.toml b/app-native/Cargo.toml
+index baf43fc..8d03dc2 100644
+--- a/app-native/Cargo.toml
++++ b/app-native/Cargo.toml
+@@ -15,7 +15,7 @@ pp-theme = { version = "0.1.0", path = "../crates/pp-theme" }
+ tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros"] }
+ serde_json = "1"
+ tracing = "0.1"
+-slint = { version = "=1.17.1", default-features = false, features = ["std", "backend-winit-wayland", "backend-winit-x11", "renderer-femtovg", "accessibility", "compat-1-2", "unstable-winit-030"] }
++slint = { version = "=1.17.1", default-features = false, features = ["std", "backend-winit-wayland", "backend-winit-x11", "renderer-femtovg", "renderer-software", "software-renderer-path", "accessibility", "compat-1-2", "unstable-winit-030"] }
+ 
+ 
+ [lints]
+diff --git a/app-native/examples/np_fixture.rs b/app-native/examples/np_fixture.rs
+index 316abb6..12a577d 100644
+--- a/app-native/examples/np_fixture.rs
++++ b/app-native/examples/np_fixture.rs
+@@ -5,13 +5,13 @@ use pp_ui::{
+     Entry, InfoModel, LyricLine, LyricsModel, MainWindow, NowPlayingModel, Playback, Shell,
+     SimilarArtist, SpectrumModel, Theme,
+ };
+-use slint::{ComponentHandle, ModelRc, VecModel};
++use slint::{ComponentHandle, Model, ModelRc, VecModel};
+ use std::{env, path::Path, rc::Rc};
+ 
+ fn main() -> Result<(), Box<dyn std::error::Error>> {
+     slint::BackendSelector::new()
+         .backend_name("winit".into())
+-        .renderer_name("femtovg".into())
++        .renderer_name(env::var("PP_PROOF_RENDERER").unwrap_or_else(|_| "femtovg".into()))
+         .select()?;
+     let ui = MainWindow::new()?;
+     let mode = match env::var("PP_FIXTURE_MODE").as_deref() {
+@@ -103,7 +103,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+             })
+             .collect::<Vec<_>>(),
+     ))));
+-    ui.global::<SpectrumModel>().set_on(false);
++    let timer = slint::Timer::default();
++    if env::var_os("PP_PROOF_SPECTRUM").is_some() {
++        let spectrum = ui.global::<SpectrumModel>();
++        spectrum.set_on(true);
++        let bands = Rc::new(VecModel::from(vec![0.0f32; 64]));
++        spectrum.set_bands(ModelRc::from(bands.clone()));
++        let counter = std::cell::Cell::new(0u32);
++        timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
++            counter.set(counter.get().wrapping_add(1));
++            let v = if counter.get() % 2 == 0 { 0.25 } else { 0.75 };
++            for i in 0..64 { bands.set_row_data(i, v); }
++        });
++    } else {
++        ui.global::<SpectrumModel>().set_on(false);
++    }
+     let (width, height) = env::var("PP_FIXTURE_SIZE")
+         .ok()
+         .and_then(|v| {
