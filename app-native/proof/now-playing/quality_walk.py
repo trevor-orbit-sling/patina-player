@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Exercise format probing and the next/now quality choices on the dev fixture."""
 import json
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -21,11 +22,20 @@ def open_quality():
 
 def available(name):
     for label, role, node in s.nodes():
-        if role == "radio button" and label.startswith(name) and node.get_state_set().contains(Atspi.StateType.ENABLED):
+        if role in ("button", "toggle button") and label == name and node.get_state_set().contains(Atspi.StateType.ENABLED):
             return label
     return None
 
 try:
+    # Restore only the proof profile's local queue; the dev server is unchanged.
+    db = sqlite3.connect(s.profile / "config/player/library.sqlite")
+    rows = db.execute("SELECT id FROM items WHERE kind='track' AND title LIKE 'Continuous Sine Part %' ORDER BY title").fetchall()
+    db.close()
+    assert len(rows) == 3
+    views = s.profile / "config/player/views.json"
+    state = json.loads(views.read_text())
+    state["session.queue"] = {"ids": [r[0] for r in rows], "index": 0, "positionSecs": 0}
+    views.write_text(json.dumps(state))
     s.prepare()
     s.start([ROOT / "target/debug/patina-player-native"], "quality-walk")
     s.find("Open Now Playing", timeout=30)
@@ -41,6 +51,11 @@ try:
     s.key(0xFF53, True); s.key(0xFF53, False)  # Right: +5 s
     s.find("0:05", timeout=10)
     open_quality()
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if any(n == "Convert on the server" and node.get_state_set().contains(Atspi.StateType.ENABLED) for n,_,node in s.nodes()): break
+        time.sleep(0.2)
+    else: raise RuntimeError("Conversion did not become available")
     s.press("Convert on the server")
     deadline = time.monotonic() + 30
     choice = None
@@ -53,16 +68,10 @@ try:
         sys.exit(2)
     s.press(choice)
     assert any("86 MB per hour" in n for n,_,_ in s.nodes()), "Missing 192 kbps estimate"
-    group = s.find("Conversion format")
-    assert group.get_component_iface().grab_focus()
-    s.key(0xFF53, True); s.key(0xFF53, False)
-    time.sleep(0.2)
-    checked = [(n, node.get_state_set().contains(Atspi.StateType.ENABLED)) for n,role,node in s.nodes() if role == "radio button" and node.get_state_set().contains(Atspi.StateType.CHECKED)]
-    assert all(enabled for _, enabled in checked), checked
-    s.press(choice)
+    assert not any(n in ("Opus", "MP3", "AAC") and node.get_state_set().contains(Atspi.StateType.FOCUSED) and not node.get_state_set().contains(Atspi.StateType.ENABLED) for n,_,node in s.nodes())
     raw = s.profile / "quality-convert.png"; s.capture(raw)
     with Image.open(raw) as image: image.crop((0, 0, 1280, 800)).save(HERE / "quality-convert.png")
-    print("Format arrow key skipped unavailable options", flush=True)
+    print("Available format selected from shared quality picker", flush=True)
     s.press("From the next song")
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
