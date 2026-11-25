@@ -14,6 +14,7 @@ export component Field inherits Rectangle {
     in property <string> placeholder;
     in property <image> icon;
     in property <bool> search;
+    in property <bool> password;
     in property <bool> invalid;
     in property <bool> enabled: true;
     in property <PreviewState> preview;
@@ -38,6 +39,7 @@ export component Field inherits Rectangle {
             if root.value == "": Caption { x: 0px; width: parent.width; horizontal-alignment: left; text: root.placeholder; font-size: Theme.text-m; color: root.available ? Theme.roles.on-surface-variant : Theme.ink-disabled; }
             input := TextInput {
                 accessible-label: root.label; accessible-enabled: root.available;
+                input-type: root.password ? InputType.password : InputType.text;
                 enabled: root.available; single-line: true; vertical-alignment: center;
                 font-family: Theme.font-ui; font-size: Theme.text-m;
                 color: root.available ? Theme.roles.on-surface : Theme.ink-disabled;

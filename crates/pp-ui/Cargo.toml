@@ -17,6 +17,7 @@ slint-build = "=1.17.1"
 
 [features]
 gallery = []
+shell = []
 
 [lints.rust]
 unsafe_code = "deny"

@@ -1,0 +1,154 @@
+use crate::{View, model, pages, transport, window};
+use pp_app::{App, Event, Failure, server::SyncStatus};
+use pp_ui::{Entry, Playback, Shell};
+use slint::{ComponentHandle, winit_030::WinitWindowAccessor};
+use tokio::sync::broadcast::{Receiver, error::RecvError};
+
+pub async fn library(app: &App, view: &View) -> Result<(), Failure> {
+    let counts = app.library().counts().await?;
+    let lists = app
+        .library()
+        .playlists(Some(pp_app::library::Browse {
+            limit: Some(5000),
+            ..Default::default()
+        }))
+        .await?;
+    view.update(move |ui| {
+        let s = ui.global::<Shell>();
+        s.set_counts(model(
+            [
+                counts.albums,
+                counts.artists,
+                counts.album_artists,
+                counts.genres,
+                counts.tracks,
+                counts.playlists,
+            ]
+            .into_iter()
+            .map(|n| n.to_string().into())
+            .collect(),
+        ));
+        s.set_playlists(model(
+            lists
+                .items
+                .into_iter()
+                .map(|p| Entry {
+                    id: p.id.into(),
+                    title: p.name.into(),
+                    detail: p.track_count.to_string().into(),
+                })
+                .collect(),
+        ));
+    });
+    pages::home::refresh(app, view).await
+}
+fn sync_status(view: &View, status: SyncStatus) {
+    let (kind, text) = match status {
+        SyncStatus::Idle => ("idle", "Waiting for sync".into()),
+        SyncStatus::Running { progress } => (
+            "running",
+            format!(
+                "Syncing · {} albums · {} tracks",
+                progress.albums_seen, progress.tracks_fetched
+            ),
+        ),
+        SyncStatus::Complete { progress, .. } => (
+            "complete",
+            format!(
+                "Synced · {} albums · {} tracks fetched",
+                progress.albums_seen, progress.tracks_fetched
+            ),
+        ),
+        SyncStatus::Error { error } => ("error", error.message),
+    };
+    if kind == "complete" || kind == "error" {
+        tracing::info!(%text,"Library sync");
+    }
+    view.update(move |ui| {
+        let shell = ui.global::<Shell>();
+        shell.set_sync_state(kind.into());
+        shell.set_status(text.into());
+    });
+}
+pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut theme_rev: u64) {
+    let mut current = None;
+    let mut player_rev = 0;
+    let mut seek_rev = 0;
+    loop {
+        let state = app.player().state();
+        player_rev = player_rev.max(state.revision);
+        seek_rev = seek_rev.max(state.seek_revision);
+        transport::state(&app, &view, &state, &mut current);
+        if let Err(error) = transport::queue(&app, &view).await {
+            view.error(error);
+        }
+        sync_status(&view, app.library().sync_status());
+        if let Err(error) = library(&app, &view).await {
+            view.error(error);
+        }
+        loop {
+            match receiver.recv().await {
+                Ok(Event::ShowWindow) => view.update(|ui| {
+                    let _ = ui.show();
+                    ui.window().set_minimized(false);
+                    ui.window().with_winit_window(|w| w.focus_window());
+                }),
+                Ok(Event::ButtonLayout(layout)) => {
+                    view.update(move |ui| window::buttons(&ui, &layout))
+                }
+                Ok(Event::ThemeChanged(payload)) if payload.rev >= theme_rev => {
+                    theme_rev = payload.rev;
+                    let prefs = app.prefs().get();
+                    view.update(move |ui| pages::appearance::paint(&ui, &payload, &prefs));
+                }
+                Ok(Event::LibrarySync(s)) => {
+                    let complete = matches!(s, SyncStatus::Complete { .. });
+                    sync_status(&view, s);
+                    if complete {
+                        pages::onboarding::accounts(&app, &view);
+                        if let Err(error) = library(&app, &view).await {
+                            view.error(error);
+                        }
+                    }
+                }
+                Ok(Event::PlayerState(s)) if s.revision >= player_rev => {
+                    player_rev = s.revision;
+                    seek_rev = s.seek_revision;
+                    transport::state(&app, &view, &s, &mut current);
+                }
+                Ok(Event::PlayerPosition(pos))
+                    if pos.queue_id == current && pos.seek_revision >= seek_rev =>
+                {
+                    view.update(move |ui| {
+                        ui.global::<Playback>()
+                            .set_position(pos.position_secs as f32)
+                    });
+                }
+                Ok(Event::PlayerQueue(_)) => {
+                    if let Err(error) = transport::queue(&app, &view).await {
+                        view.error(error);
+                    }
+                }
+                Ok(Event::PlayerWaveform(w)) if Some(&w.queue_id) == current.as_ref() => {
+                    view.update(move |ui| {
+                        ui.global::<Playback>()
+                            .set_peaks(model(w.waveform.map(|w| w.peaks).unwrap_or_default()))
+                    });
+                }
+                Ok(Event::PlayerError(error)) => view.error(error),
+                Err(RecvError::Lagged(_)) => {
+                    if let Ok(p) = app.theme().get(None).await {
+                        theme_rev = p.rev;
+                        let prefs = app.prefs().get();
+                        view.update(move |ui| pages::appearance::paint(&ui, &p, &prefs));
+                    }
+                    let layout = app.desktop().button_layout();
+                    view.update(move |ui| window::buttons(&ui, &layout));
+                    break;
+                }
+                Err(RecvError::Closed) => return,
+                _ => {}
+            }
+        }
+    }
+}

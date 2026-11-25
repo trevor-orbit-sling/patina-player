@@ -1,0 +1,82 @@
+import { Theme, Icons, Label, Caption, Button, Field, Checkbox, SectionHeader, Glyph, Segmented } from "../../../crates/pp-ui/ui/patina.slint";
+import { Shell, Entry } from "../state.slint";
+import { AppearancePanel } from "appearance.slint";
+
+export global Connection {
+    in-out property <string> address;
+    in-out property <string> username;
+    in-out property <string> password;
+    in-out property <bool> http;
+    in-out property <string> fingerprint;
+    in-out property <bool> trust;
+    in-out property <bool> tested;
+    in-out property <bool> busy;
+    in-out property <string> feedback;
+    in-out property <string> error-code;
+    in-out property <bool> editing;
+    in-out property <[Entry]> servers;
+    callback submit(bool);
+    callback choose(string);
+    callback rename(string);
+    public function invalidate() { tested = false; trust = false; fingerprint = ""; feedback = ""; error-code = ""; }
+    public function reset() { invalidate(); address = ""; username = ""; password = ""; http = false; }
+}
+export component ConnectForm inherits VerticalLayout {
+    spacing: Theme.space-2; alignment: start;
+    Label { text: "Server address"; }
+    Field { label: "Server address"; placeholder: "https://music.example.net"; enabled: !Connection.busy; value <=> Connection.address; invalid: Connection.error-code == "unreachable" || Connection.error-code == "plain-http"; edited(_) => { Connection.invalidate(); } }
+    Label { text: "Username"; }
+    Field { label: "Username"; enabled: !Connection.busy; value <=> Connection.username; edited(_) => { Connection.invalidate(); } }
+    Label { text: "Password or API key"; }
+    Field { label: "Password or API key"; password: true; enabled: !Connection.busy; value <=> Connection.password; invalid: Connection.error-code == "auth"; edited(_) => { Connection.invalidate(); } accepted(_) => { if !Connection.busy { Connection.submit(false); } } }
+    HorizontalLayout { spacing: 8px;
+        Checkbox { label: "Allow plain HTTP"; selected: Connection.http; enabled: !Connection.busy; activated => { Connection.invalidate(); Connection.http = !Connection.http; } }
+        Label { horizontal-stretch: 1; text: "Allow plain HTTP"; }
+    }
+    if Connection.http: Caption { text: "HTTP sends music and account requests without encryption."; wrap: word-wrap; }
+    if Connection.fingerprint != "": VerticalLayout {
+        Caption { text: "Certificate fingerprint"; }
+        Label { text: Connection.fingerprint; wrap: char-wrap; }
+        HorizontalLayout { spacing: 8px;
+            Checkbox { label: "Trust this fingerprint"; enabled: !Connection.busy; selected: Connection.trust; activated => { Connection.trust = !Connection.trust; Connection.tested = false; } }
+            Label { horizontal-stretch: 1; text: "I verified this fingerprint and trust this certificate"; }
+        }
+    }
+    if Connection.feedback != "": Caption { text: Connection.feedback; color: Connection.error-code == "" ? Theme.roles.primary : Theme.roles.error; wrap: word-wrap; }
+    HorizontalLayout { alignment: end; spacing: 8px;
+        Button { label: "Test connection"; busy: Connection.busy; enabled: Connection.address != "" && Connection.username != "" && Connection.password != ""; activated => { Connection.submit(false); } }
+        Button { kind: primary; label: "Connect"; enabled: Connection.tested && !Connection.busy; activated => { Connection.submit(true); } }
+    }
+}
+export component Onboarding inherits Rectangle {
+    vertical-stretch: 1;
+    card := Rectangle {
+        width: 560px; height: min(parent.height - 32px, body.preferred-height + 52px);
+        border-radius: Theme.radius-l; background: Theme.roles.surface-container-low;
+        scroll := Flickable {
+            x: 24px; y: 24px; width: parent.width - 48px; height: parent.height - 48px;
+            viewport-width: self.width; viewport-height: max(self.height, body.preferred-height);
+            body := VerticalLayout {
+                width: scroll.width; height: self.preferred-height; alignment: start; spacing: Theme.space-4;
+                HorizontalLayout { spacing: 10px;
+                    for name[i] in ["Welcome","Connect","Sync","Appearance"]: Caption {
+                        text: (i < Shell.step ? "✓ " : "") + name; color: i == Shell.step ? Theme.roles.primary : Theme.roles.on-surface-variant;
+                        font-weight: i == Shell.step ? 700 : 400;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Label { text: Shell.step == 0 ? "Welcome to Patina Player" : Shell.step == 1 ? "Connect your music server" : Shell.step == 2 ? "Sync your library" : "Make Patina yours"; font-size: Theme.text-2xl; font-weight: 650; }
+                if Shell.step == 0: Caption { text: "Connect your Subsonic server to browse and play your music."; wrap: word-wrap; }
+                if Shell.step == 1: ConnectForm {}
+                if Shell.step == 2: Label { text: Shell.status; wrap: word-wrap; }
+                if Shell.step == 2 && Shell.sync-state == "error": Button { label: "Retry sync"; activated => { Shell.sync(); } }
+                if Shell.step == 3: AppearancePanel { compact: true; }
+                if Shell.step != 1: HorizontalLayout { alignment: end;
+                    Button { kind: primary; label: Shell.step == 0 ? "Get started" : Shell.step == 2 ? (Shell.sync-state == "running" ? "Continue while syncing" : "Continue") : "Open Home";
+                        activated => { if Shell.step == 3 { Shell.finish(); } else { Shell.step += 1; } }
+                    }
+                }
+            }
+        }
+    }
+}

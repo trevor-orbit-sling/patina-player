@@ -1,0 +1,73 @@
+use pp_ui::{MainWindow, Shell};
+use slint::ComponentHandle;
+use std::{cell::RefCell, rc::Rc};
+
+#[derive(Default)]
+struct History {
+    entries: Vec<(String, String)>,
+    index: usize,
+}
+impl History {
+    fn visit(&mut self, page: String, id: String) {
+        if self
+            .entries
+            .get(self.index)
+            .is_some_and(|entry| entry.0 == page && entry.1 == id)
+        {
+            return;
+        }
+        self.entries.truncate(self.index + 1);
+        self.entries.push((page, id));
+        self.index = self.entries.len() - 1;
+    }
+    fn apply(&self, ui: &MainWindow) {
+        let shell = ui.global::<Shell>();
+        let (page, id) = &self.entries[self.index];
+        shell.set_page_id(id.as_str().into());
+        shell.set_page(page.as_str().into());
+        shell.set_can_back(self.index > 0);
+        shell.set_can_forward(self.index + 1 < self.entries.len());
+    }
+}
+pub fn install(ui: &MainWindow) {
+    let state = Rc::new(RefCell::new(History::default()));
+    state.borrow_mut().visit("Home".into(), String::new());
+    let history = state.clone();
+    let weak = ui.as_weak();
+    ui.global::<Shell>().on_navigate(move |page, id| {
+        let mut h = history.borrow_mut();
+        h.visit(page.to_string(), id.to_string());
+        if let Some(ui) = weak.upgrade() {
+            h.apply(&ui);
+        }
+    });
+    let weak = ui.as_weak();
+    ui.global::<Shell>().on_history(move |delta| {
+        let mut h = state.borrow_mut();
+        h.index = h
+            .index
+            .saturating_add_signed(delta as isize)
+            .min(h.entries.len() - 1);
+        if let Some(ui) = weak.upgrade() {
+            h.apply(&ui);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn branching_after_back_clears_forward_and_preserves_detail_id() {
+        let mut history = History::default();
+        for id in ["1", "2", "3"] {
+            history.visit("Album".into(), id.into());
+        }
+        history.index = 0;
+        history.visit("Album".into(), "1".into());
+        assert_eq!(history.entries.len(), 3);
+        history.visit("Album".into(), "4".into());
+        assert_eq!(history.entries.len(), 2);
+        assert_eq!(history.entries[history.index].1, "4");
+    }
+}

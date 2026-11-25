@@ -1,3 +1,29 @@
+#![forbid(unsafe_code)]
+use std::{env, fs, path::PathBuf};
+
 fn main() {
-    slint_build::compile("ui/main.slint").expect("compile Slint UI");
+    println!("cargo:rerun-if-changed=src/pages");
+    let mut paths: Vec<_> = fs::read_dir("src/pages")
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .collect();
+    paths.sort();
+    let mut modules = String::new();
+    let mut installs = String::new();
+    for path in paths {
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        modules.push_str(&format!(
+            "#[path = {:?}] pub mod {name};\n",
+            path.canonicalize().unwrap()
+        ));
+        installs.push_str(&format!("{name}::install(ui, ctx);\n"));
+    }
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("pages.rs"),
+        format!(
+            "{modules}pub fn install(ui: &pp_ui::MainWindow, ctx: &crate::Context) {{ {installs} }}"
+        ),
+    )
+    .unwrap();
 }
