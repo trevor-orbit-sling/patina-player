@@ -197,7 +197,7 @@ pub(crate) enum Intent {
     Volume(f32),
     Mute(bool),
     Shuffle(bool),
-    ApplyShuffle(Vec<String>, u64),
+    ApplyShuffle(Vec<String>, u64, Option<String>),
     Repeat(Repeat),
     Replace(Vec<Prepared>, usize, bool),
     StartShuffle(Vec<Prepared>, u64),
@@ -724,8 +724,10 @@ impl Playback {
                 }
             }
             Shuffle(shuffle) => self.shuffle(shuffle),
-            ApplyShuffle(order, revision) => {
-                if revision != self.view.queue_revision {
+            ApplyShuffle(order, revision, current) => {
+                if revision != self.view.queue_revision
+                    || self.view.current.as_ref().map(|row| &row.queue_id) != current.as_ref()
+                {
                     return Err(Failure::new(
                         "queue",
                         "The queue changed. Try shuffle again.",
@@ -1668,7 +1670,11 @@ impl crate::PlayerApi<'_> {
         }
         app.core
             .control
-            .request(Intent::ApplyShuffle(order, state.queue_revision))
+            .request(Intent::ApplyShuffle(
+                order,
+                state.queue_revision,
+                state.current.as_ref().map(|row| row.queue_id.clone()),
+            ))
             .await
     }
     action!(set_muted(muted: bool) => Intent::Mute(muted));
