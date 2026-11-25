@@ -504,6 +504,34 @@ states, worst-case data, light/dark/black screenshots.
 N.6 **Switch-over**: native app becomes the default build; Tauri app removed after Trevor
 uses the native one for a week without regressions.
 
+### N.7 Shuffle, configurable (Trevor, 2026-11-25)
+
+Goal: shuffle that feels random without clumps, with the behaviour chosen in Settings > Playback > Shuffle.
+
+Settings (each with a one-line explanation in the UI):
+- **Spread artists** (on): "Space each artist's songs evenly through the queue instead of bunching them." Spotify-style balanced shuffle: per-artist even spacing with random offset and jitter, replacing largest-group-first.
+- **Spread albums** (on): "Avoid two songs from the same album close together."
+- **Skip duplicates** (on): "Treat the same song by the same artist (e.g. album and best-of versions) as one."
+- **Endless Shuffle all** (on): "Keep adding songs so Shuffle all never runs out."
+- **Avoid recently played** (on, 3 days): "Don't bring back songs you heard recently." with a days choice (off, 1, 3, 7, 30).
+- **Favour** (Off / Starred / Highly rated / Rarely played): "Give these songs a better chance of coming up."
+- **Exclude genres** (chips, empty by default): "Leave these out of Shuffle all, e.g. Audiobook or Podcast."
+- **Album shuffle** (off): "Shuffle whole albums and play each one in order (keeps gapless albums intact)."
+
+Done: settings persist and take effect on the next shuffle; a property test over 10,000 shuffles of a skewed library shows no back-to-back same artist when avoidable, near-even spacing per artist (max gap / ideal gap within bounds), albums spread, every track used once, duplicates collapsed, recency and exclusions honoured; Shuffle all refills before the end. Proof: test output + screenshots of the Settings section.
+
+### Future: AI DJ (idea, Trevor 2026-11-25; not scheduled)
+
+Similarity sources, cheapest first:
+1. Server: Subsonic getSimilarSongs2 / getArtistInfo2 similar artists and getTopSongs (Navidrome uses Last.fm when enabled). No new infrastructure.
+2. Open metadata: ListenBrainz similar artists/recordings (free, MusicBrainz IDs already in tags), genres, years, MusicBrainz tags.
+3. Our own listening history: plays, skips, stars, time of day (already recorded).
+4. Local audio analysis in Rust from the cached audio (we already decode and FFT): tempo/BPM, key, loudness, energy, brightness, stored per track; nearest-neighbour in SQLite. Later, optional ML audio embeddings (CLAP-style model via a pure-Rust runtime) for "sounds like".
+
+DJ behaviour: build a set with an energy arc (warm-up, peak, cool-down), order by BPM/key compatibility, smart crossfades using the existing crossfade engine.
+
+Voice DJ (opt-in, bring your own keys, stored in the keyring): an LLM writes a short intro/segue from track facts (artist bio, year, what was just played); ElevenLabs (or another TTS) speaks it; the audio engine ducks the music under the voice. Privacy note in the UI: titles and artist names are sent to those providers. Offline fallback: no voice, just the DJ sequencing.
+
 ---
 
 ## Phase 2: v0.2 Make it yours
