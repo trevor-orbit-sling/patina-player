@@ -1,6 +1,6 @@
 import { Theme, Icons, Button, Caption, Label, Slider, EmptyState, WrappedTooltip, ActionSurface } from "../../../crates/pp-ui/ui/patina.slint";
 import { QueuePanel } from "../chrome.slint";
-import { InfoControl } from "info.slint";
+import { InfoControl, SimilarArtist } from "info.slint";
 import { SpectrumModel, SpectrumView } from "spectrum.slint";
 import { LyricsModel, LyricsView } from "lyrics.slint";
 import { QualityControl } from "quality.slint";
@@ -12,6 +12,7 @@ export global NowPlayingModel {
     in-out property <string> album;
     in-out property <string> album-id;
     in-out property <string> artist-id;
+    in-out property <[SimilarArtist]> artists;
     in-out property <bool> favourite;
     in-out property <bool> waveform: true;
     callback load(string);
@@ -74,7 +75,7 @@ export component NowPlayingPage inherits Rectangle {
                     width: body.side-width; height: body.side-height; spacing: LyricsModel.open ? 2px : Theme.space-2;
                     Label { text: Playback.title; font-size: Theme.text-2xl; font-weight: 650; Tooltip { WrappedTooltip { message: Playback.title; } } }
                     InfoControl { kind: "album"; name: NowPlayingModel.album; id: NowPlayingModel.album-id; }
-                    InfoControl { kind: "artist"; name: Playback.artist; id: NowPlayingModel.artist-id; }
+                    InfoControl { kind: "artist"; name: Playback.artist; id: NowPlayingModel.artist-id; artists: NowPlayingModel.artists; }
                     QualityControl {}
                     Rectangle { vertical-stretch: 1; }
                     Slider { label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration);

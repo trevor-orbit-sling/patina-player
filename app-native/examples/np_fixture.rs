@@ -2,8 +2,8 @@
 //! Isolated display fixture for worst-case lyric and metadata layout.
 use pp_theme::{Contrast, Mode, Spec, Variant};
 use pp_ui::{
-    Entry, LyricLine, LyricsModel, MainWindow, NowPlayingModel, Playback, Shell, SpectrumModel,
-    Theme,
+    Entry, InfoModel, LyricLine, LyricsModel, MainWindow, NowPlayingModel, Playback, Shell,
+    SimilarArtist, SpectrumModel, Theme,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{env, path::Path, rc::Rc};
@@ -48,6 +48,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let page = ui.global::<NowPlayingModel>();
     page.set_album_id("fixture-album".into());
     page.set_artist_id("fixture-artist".into());
+    page.set_artists(ModelRc::new(VecModel::from(vec![
+        SimilarArtist {
+            id: "a".into(),
+            name: "山下 達郎".into(),
+        },
+        SimilarArtist {
+            id: "b".into(),
+            name: "Björk 🎼".into(),
+        },
+    ])));
+    ui.global::<InfoModel>()
+        .on_load(|kind, id| println!("FIXTURE_INFO {kind} {id}"));
     page.set_album("Été à 東京 — a record with a very long name".into());
     let image =
         slint::Image::load_from_path(Path::new("app/src/lib/api/mock/covers/vespertine.png"))?;

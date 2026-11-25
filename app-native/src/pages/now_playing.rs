@@ -1,6 +1,6 @@
-use crate::{Context, raster};
+use crate::{Context, model, raster};
 use pp_app::prefs::ProgressStyle;
-use pp_ui::{MainWindow, NowPlayingModel, Playback};
+use pp_ui::{MainWindow, NowPlayingModel, Playback, SimilarArtist};
 use slint::ComponentHandle;
 
 /// Patch the shared Tauri/native view document without discarding unrelated choices.
@@ -58,6 +58,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             let artist_id = item
                 .as_ref()
                 .map_or_else(String::new, |item| item.track.artist_id.clone());
+            let track_id = item.as_ref().map(|item| item.track.id.clone());
             let favourite = item.as_ref().is_some_and(|item| item.track.favourite);
             let cover = item.and_then(|item| item.track.cover_id);
             let account = app
@@ -75,11 +76,31 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                     page.set_favourite(favourite);
                     page.set_album_id(album_id.into());
                     page.set_artist_id(artist_id.into());
+                    page.set_artists(Default::default());
                     page.set_waveform(waveform);
                     page.set_cover(Default::default());
                     page.set_blur(Default::default());
                 }
             });
+            if let Some(track_id) = track_id {
+                let credits_app = app.clone();
+                let credits_view = view.clone();
+                let identity = id.clone();
+                let source = account.clone();
+                tokio::spawn(async move {
+                    if let Ok(credits) = credits_app.library().track_artists(track_id).await {
+                        credits_view.update(move |ui| {
+                            if ui.global::<Playback>().get_queue_id() == identity
+                                && ui.global::<pp_ui::Connection>().get_active_id() == source
+                            {
+                                ui.global::<NowPlayingModel>().set_artists(model(credits.into_iter()
+                                    .map(|artist| SimilarArtist { id: artist.id.into(), name: artist.name.into() })
+                                    .collect()));
+                            }
+                        });
+                    }
+                });
+            }
             tokio::spawn(async move {
                 if let Some(cover) = cover {
                     if let Ok(pixels) = app.covers().blurred_rgba(&cover).await {

@@ -20,11 +20,34 @@ export component InfoControl inherits Rectangle {
     in property <string> kind;
     in property <string> id;
     in property <string> name;
+    in property <[SimilarArtist]> artists;
     property <bool> expanded;
     width: button.preferred-width; height: Theme.control;
     button := Button { kind: text; label: root.name; accessible-label: "About " + root.name; enabled: root.id != "";
         Tooltip { WrappedTooltip { message: root.name; } }
-        activated => { root.expanded = false; InfoModel.kind = root.kind; InfoModel.id = root.id; InfoModel.name = root.name; InfoModel.facts = ""; InfoModel.text = ""; InfoModel.state = "loading"; InfoModel.load(root.kind, root.id); popup.show(); }
+        activated => { if root.kind == "artist" && root.artists.length > 1 { credits.show(); } else if root.kind == "artist" && root.artists.length == 1 { root.open-info("artist", root.artists[0].id, root.artists[0].name); } else { root.open-info(root.kind, root.id, root.name); } }
+    }
+    function open-info(kind: string, id: string, name: string) {
+        root.expanded = false; InfoModel.kind = kind; InfoModel.id = id; InfoModel.name = name; InfoModel.facts = ""; InfoModel.text = ""; InfoModel.state = "loading"; InfoModel.load(kind, id); popup.show();
+    }
+    function choose-credit(id: string, name: string) {
+        credits.close(); root.open-info("artist", id, name);
+    }
+    credits := PopupWindow {
+        width: 320px; height: min(Shell.window-height * 0.6, 72px + root.artists.length * Theme.control);
+        x: 0px; y: root.height + Theme.space-1; close-policy: close-on-click-outside; forward-focus: credit-keys;
+        credit-keys := FocusScope {
+            capture-key-pressed(e) => { if e.text == Key.Escape { credits.close(); button.focus(); return accept; } return reject; }
+            Popover {
+                Flickable {
+                    viewport-width: self.width; viewport-height: max(self.height, credit-list.preferred-height);
+                    credit-list := VerticalLayout { width: parent.width; padding: Theme.space-3; spacing: Theme.space-1;
+                        Label { text: "Artists"; }
+                        for artist[i] in root.artists: Button { kind: text; label: artist.name; accessible-label: "About " + artist.name; init => { if i == 0 { self.focus(); } } activated => { root.choose-credit(artist.id, artist.name); } }
+                    }
+                }
+            }
+        }
     }
     popup := PopupWindow {
         width: 400px;

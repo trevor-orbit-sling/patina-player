@@ -1,0 +1,47 @@
+[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] before: nothing is mounted under /tmp/pp-headless-o931dI
+
+(process:3456656): atspi-WARNING **: 13:10:25.581: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:25.581: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:25.581: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:25.581: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:25.581: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:25.581: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:27.016: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:27.016: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:27.016: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:27.016: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:27.016: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:27.016: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:27.016: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:3456656): atspi-WARNING **: 13:10:27.016: AT-SPI: Unknown signature so for RemoveAccessible
+Keyboard selected the second credited artist and opened its information
+[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
+[headless] after: nothing is mounted under /tmp/pp-headless-o931dI
+[headless] runtime dir left in place: /tmp/pp-headless-o931dI
