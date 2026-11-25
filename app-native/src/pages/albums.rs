@@ -463,7 +463,12 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 let genre_name = if genre.is_empty() {
                     None
                 } else {
-                    app.library().genre(genre.clone()).await?.map(|g| g.name)
+                    app.library()
+                        .genre(genre.clone())
+                        .await
+                        .ok()
+                        .flatten()
+                        .map(|g| g.name)
                 };
                 view.update(move |ui| {
                     let catalog = ui.global::<Catalog>();
