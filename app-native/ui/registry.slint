@@ -14,7 +14,9 @@ export { Fonts } from "../../crates/pp-ui/ui/patina.slint";
 
 import { ShellWindow } from "main.slint";
 export { Shell, Playback, Entry, WindowChrome } from "state.slint";
-export component MainWindow inherits ShellWindow { PageHost {} }
+import { Developer, DeveloperOverlay } from "pages/developer.slint";
+export { Developer } from "pages/developer.slint";
+export component MainWindow inherits ShellWindow { PageHost { } if Developer.open: DeveloperOverlay { x: parent.width - self.width - Theme.space-3; y: Theme.space-3; } }
 export { General } from "pages/general.slint";
 export { PlayingPreferences } from "pages/playing_preferences.slint";
 export { Sound, FilterBand, StreamDefaults } from "pages/playback_settings.slint";

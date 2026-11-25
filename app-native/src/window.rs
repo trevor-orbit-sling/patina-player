@@ -73,14 +73,33 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
     // Keep the last normal geometry when closing a maximised window. Wayland owns position.
     let ctx_events = ctx.clone();
     let weak = ui.as_weak();
-    let mut control = false;
+    let mut modifiers = slint::winit_030::winit::keyboard::ModifiersState::empty();
     ui.window().on_winit_window_event(move |window, event| {
         use slint::winit_030::{EventResult, winit::event::WindowEvent};
         match event {
-            WindowEvent::ModifiersChanged(modifiers) => control = modifiers.state().control_key(),
-            WindowEvent::Focused(false) => control = false,
+            WindowEvent::ModifiersChanged(value) => modifiers = value.state(),
+            WindowEvent::Focused(false) => modifiers = Default::default(),
             WindowEvent::KeyboardInput { event, .. }
-                if control
+                if modifiers.control_key()
+                    && modifiers.shift_key()
+                    && !modifiers.alt_key()
+                    && event.state.is_pressed()
+                    && !event.repeat
+                    && event
+                        .logical_key
+                        .to_text()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("d")) =>
+            {
+                if let Some(ui) = weak.upgrade() {
+                    let dev = ui.global::<pp_ui::Developer>();
+                    if dev.get_enabled() || dev.get_development() {
+                        dev.invoke_toggle();
+                        return EventResult::PreventDefault;
+                    }
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if modifiers.control_key()
                     && event.state.is_pressed()
                     && event
                         .logical_key
