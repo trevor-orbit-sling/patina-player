@@ -1,0 +1,54 @@
+export struct Entry { id: string, title: string, detail: string }
+export global Shell {
+    in-out property <length> window-width: 1280px;
+    in-out property <bool> ready;
+    in-out property <int> step: -1;
+    in-out property <string> page: "Home";
+    in-out property <string> page-id;
+    in-out property <bool> can-back;
+    in-out property <bool> can-forward;
+    in-out property <string> server;
+    in-out property <string> last-sync;
+    in-out property <int> library-revision;
+    in-out property <string> account;
+    in-out property <string> status;
+    in-out property <string> sync-state;
+    in-out property <[string]> counts;
+    in-out property <[Entry]> playlists;
+    in-out property <string> notice;
+    in-out property <bool> queue-open;
+    callback navigate(string, string);
+    callback history(int);
+    callback sync();
+    callback finish();
+}
+export global Playback {
+    in-out property <string> queue-id;
+    in-out property <string> title;
+    in-out property <string> artist;
+    in-out property <image> cover;
+    in-out property <float> duration;
+    in-out property <float> position;
+    in-out property <float> volume: 1;
+    in-out property <bool> muted;
+    in-out property <bool> playing;
+    in-out property <bool> shuffle;
+    in-out property <string> repeat-mode;
+    in-out property <bool> waveform: true;
+    in-out property <[float]> peaks;
+    in-out property <[Entry]> queue;
+    callback command(string);
+    callback seek(float,string);
+    callback set-volume(float);
+    callback play-item(string);
+}
+
+export global WindowChrome {
+    in-out property <[string]> left-buttons;
+    in-out property <[string]> right-buttons;
+    in-out property <bool> jump-open;
+    callback window-action(string);
+    callback drag(float,float);
+    callback window-menu(float,float);
+    callback close-app();
+}

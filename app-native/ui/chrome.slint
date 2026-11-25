@@ -1,0 +1,120 @@
+import { Theme, Icons, Button, Caption, Label, Glyph, LibraryRow, ActionSurface, Cover, Slider, PopoverAnchor, Field, Tooltip as Tip, Keycap, EmptyState, SectionHeader } from "../../crates/pp-ui/ui/patina.slint";
+import { Connection } from "pages/onboarding.slint";
+import { Shell, Playback } from "state.slint";
+
+export component WindowButton inherits Button {
+    in property <string> action;
+    kind: icon; label: action;
+    icon: action == "close" ? Icons.x : action == "maximize" ? Icons.square : Icons.minus;
+}
+export component Sidebar inherits Rectangle {
+    width: Theme.sidebar; background: Theme.roles.surface-container-low;
+    VerticalLayout {
+        padding: Theme.space-3; spacing: Theme.space-1;
+        Rectangle {
+            height: 42px;
+            server := ActionSurface {
+                border-radius: Theme.radius-s; label: Shell.server + " · " + Shell.status;
+                background: self.hot ? Theme.state-hover : Theme.clear;
+                activated => { server-popup.open(); }
+                Tooltip { Tip { message: Shell.account + " · " + Shell.status + (Shell.last-sync == "" ? "" : " · Last synced " + Shell.last-sync); } }
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px; spacing: 8px;
+                    Rectangle {
+                        y: (parent.height - self.height)/2; width: 8px; height: 8px;
+                        border-radius: Shell.sync-state == "error" ? 1px : 4px;
+                        background: Shell.sync-state == "error" ? Theme.roles.error : Shell.sync-state == "running" ? Theme.clear : Theme.roles.primary;
+                        border-width: 1.5px; border-color: Shell.sync-state == "error" ? Theme.roles.error : Theme.roles.primary;
+                    }
+                    Label { horizontal-stretch: 1; text: Shell.server; font-weight: 650; }
+                    Glyph { y: (parent.height - self.height)/2; source: Icons.chevron-down; }
+                }
+            }
+            server-popup := PopoverAnchor {
+                height: parent.height; popup-height: 156px + min(4, Connection.servers.length) * Theme.row;
+                VerticalLayout {
+                    padding: Theme.space-3; spacing: 4px;
+                    Label { text: Shell.server; font-weight: 650; }
+                    Caption { text: Shell.account; }
+                    HorizontalLayout { spacing: 4px;
+                        alias := Field { label: "Server name"; value: Shell.server; horizontal-stretch: 1; accepted(v) => { Connection.rename(Connection.active-id,v); } }
+                        Button { label: "Rename"; activated => { Connection.rename(Connection.active-id,alias.value); } }
+                    }
+                    saved := Flickable {
+                        height: min(4,Connection.servers.length) * Theme.row; viewport-width: self.width; viewport-height: Connection.servers.length * Theme.row;
+                        for item[i] in Connection.servers: LibraryRow { y: i * Theme.row; width: saved.width; title: item.title; current: item.id == Connection.active-id;
+                            activated => { server-popup.close(); Connection.choose(item.id); }
+                        }
+                    }
+                    Button { kind: text; label: "Server settings"; activated => { server-popup.close(); Shell.navigate("Settings","Server"); } }
+                }
+            }
+        }
+        LibraryRow { title: "Home"; icon: Icons.house; selected: Shell.page == "Home"; activated => { Shell.navigate("Home",""); } }
+        Caption { height: 32px; x: 8px; text: "Library"; }
+        for name[i] in ["Albums","Artists","Album artists","Genres","Tracks"]: LibraryRow {
+            title: name; selected: Shell.page == name; time: Shell.counts[i];
+            icon: i == 0 ? Icons.disc-3 : i == 1 ? Icons.mic-vocal : i == 2 ? Icons.users : i == 3 ? Icons.tags : Icons.music;
+            activated => { Shell.navigate(name,""); }
+        }
+        LibraryRow { title: "Playlists"; icon: Icons.list-music; selected: Shell.page == "Playlists"; time: Shell.counts[5]; activated => { Shell.navigate("Playlists",""); } }
+        list := Flickable {
+            vertical-stretch: 1; viewport-width: self.width; viewport-height: max(self.height, Shell.playlists.length * Theme.row);
+            VerticalLayout { width: list.width; alignment: start;
+                for item in Shell.playlists: LibraryRow { title: item.title; selected: Shell.page == "Playlist" && Shell.page-id == item.id; activated => { Shell.navigate("Playlist",item.id); } }
+            }
+        }
+        if Shell.sync-state == "running" || Shell.sync-state == "error": Caption { height: Theme.row; text: Shell.status; }
+        LibraryRow { title: "Settings"; icon: Icons.settings; selected: Shell.page == "Settings"; activated => { Shell.navigate("Settings","Appearance"); } }
+    }
+}
+export component QueuePanel inherits Rectangle {
+    width: Theme.queue; background: Theme.roles.surface-container-low;
+    VerticalLayout {
+        padding: Theme.space-3; spacing: 4px;
+        SectionHeader { title: "Queue"; detail: "\{Playback.queue.length}";
+            Button { kind: icon; icon: Icons.x; label: "Close queue"; activated => { Shell.queue-open = false; } }
+        }
+        if Playback.queue.length == 0: EmptyState { title: "The queue is empty"; message: "Play an album to start listening."; icon: Icons.list-music; }
+        if Playback.queue.length > 0: list := Flickable {
+            viewport-width: self.width; viewport-height: max(self.height, Playback.queue.length * Theme.row-2);
+            for item[i] in Playback.queue: LibraryRow {
+                y: i * Theme.row-2; width: list.width; kind: two-line; title: item.title; artist: item.detail;
+                current: item.id == Playback.queue-id; activated => { Playback.play-item(item.id); }
+            }
+        }
+    }
+}
+export component Transport inherits Rectangle {
+    min-width: 0px; preferred-width: 900px;
+    height: Theme.transport; background: Theme.roles.surface-container;
+    pure function clock(s: float) -> string {
+        return "\{floor(max(0,s)/60)}:" + (mod(floor(max(0,s)),60) < 10 ? "0" : "") + "\{mod(floor(max(0,s)),60)}";
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-4; padding-right: Theme.space-4; spacing: Theme.space-2;
+        Cover { y: (parent.height - self.height)/2; width: 48px; height: self.width; art: Playback.cover; }
+        VerticalLayout { alignment: center; width: Shell.window-width < 1100px ? 116px : 160px;
+            Label { text: Playback.title == "" ? "Nothing playing" : Playback.title; font-weight: 600; }
+            if Playback.artist != "": Caption { text: Playback.artist; }
+        }
+        for action[i] in ["Shuffle","Previous","Play","Next","Repeat"]: Button {
+            visible: Shell.window-width >= 1100px || (i > 0 && i < 4);
+            y: (parent.height - self.height)/2; kind: i == 2 ? play : icon;
+            icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Icons.repeat;
+            label: i == 2 && Playback.playing ? "Pause" : action; enabled: Playback.queue-id != "";
+            selected: (i == 0 && Playback.shuffle) || (i == 4 && Playback.repeat-mode != "off");
+            activated => { Playback.command(action); }
+        }
+        Caption { text: root.clock(Playback.position); }
+        Slider { y: (parent.height - self.height)/2; horizontal-stretch: 1; label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration);
+            value: Playback.position; maximum: Playback.duration; step: 5; page-step: 30;
+            waveform: Playback.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0;
+            changed(v) => { Playback.seek(v,Playback.queue-id); }
+        }
+        Caption { text: root.clock(Playback.duration); }
+        Button { y: (parent.height - self.height)/2; kind: icon; icon: Playback.muted ? Icons.volume-x : Icons.volume-2; label: Playback.muted ? "Unmute" : "Mute"; activated => { Playback.command("Mute"); } }
+        if Shell.window-width >= 1100px: Slider { y: (parent.height - self.height)/2; width: 78px; maximum: 1; step: 0.05; label: "Volume"; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
+        Button { y: (parent.height - self.height)/2; kind: chip; label: "…"; accessible-label: "Stream quality unavailable"; enabled: false; }
+    }
+}

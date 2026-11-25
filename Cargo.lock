@@ -5453,8 +5453,13 @@ dependencies = [
 name = "patina-player-native"
 version = "0.1.0"
 dependencies = [
+ "pp-app",
+ "pp-theme",
+ "pp-ui",
+ "serde_json",
  "slint",
- "slint-build",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

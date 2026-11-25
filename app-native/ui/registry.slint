@@ -1,0 +1,17 @@
+import { Shell } from "state.slint";
+import { HomePage } from "pages/home.slint";
+import { SettingsPage } from "pages/settings.slint";
+import { Theme, Icons, EmptyState } from "../../crates/pp-ui/ui/patina.slint";
+export { HomeModel, RecordTile } from "pages/home.slint";
+export { Appearance, Setting, Choice } from "pages/appearance.slint";
+export { Connection } from "pages/onboarding.slint";
+component PageHost inherits Rectangle {
+    if Shell.page == "Home": HomePage {}
+    if Shell.page == "Settings": SettingsPage {}
+    if Shell.page != "Home" && Shell.page != "Settings": EmptyState { title: Shell.page; message: "This screen is in development."; icon: Icons.disc-album; }
+}
+export { Fonts } from "../../crates/pp-ui/ui/patina.slint";
+
+import { ShellWindow } from "main.slint";
+export { Shell, Playback, Entry, WindowChrome } from "state.slint";
+export component MainWindow inherits ShellWindow { PageHost {} }

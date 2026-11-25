@@ -1,0 +1,145 @@
+use crate::{Context, View, model};
+use pp_app::{App, server::Credentials};
+use pp_ui::{Connection, Entry, MainWindow, Shell};
+use slint::ComponentHandle;
+
+pub async fn accounts(app: &App, view: &View) {
+    let servers = app.server().list();
+    let active = servers.iter().find(|s| s.active);
+    let permissions = match active {
+        Some(s) => app.server().writes(s.id.clone()).await.ok(),
+        None => None,
+    };
+    view.update(move |ui| {
+        let shell = ui.global::<Shell>();
+        let connection = ui.global::<Connection>();
+        connection.set_active_id(
+            servers
+                .iter()
+                .find(|s| s.active)
+                .map(|s| s.id.as_str())
+                .unwrap_or("")
+                .into(),
+        );
+        connection.set_permissions(model(
+            permissions
+                .map(|w| vec![w.scrobble, w.favourites, w.playlists, w.play_queue])
+                .unwrap_or_default(),
+        ));
+        if let Some(s) = servers.iter().find(|s| s.active) {
+            shell.set_server(s.name.as_str().into());
+            shell.set_last_sync(s.last_synced_at.as_deref().unwrap_or("").into());
+            shell.set_account(format!("{} · {}", s.username, s.url).into());
+        }
+        let rows = servers
+            .into_iter()
+            .map(|s| Entry {
+                id: s.id.into(),
+                title: s.name.into(),
+                detail: format!(
+                    "{}{} · {}",
+                    if s.active { "In use · " } else { "" },
+                    s.username,
+                    s.url
+                )
+                .into(),
+            })
+            .collect();
+        ui.global::<Connection>().set_servers(model(rows));
+    });
+}
+pub fn install(ui: &MainWindow, ctx: &Context) {
+    let submit = ctx.clone();
+    let weak = ui.as_weak();
+    ui.global::<Connection>().on_submit(move |save| {
+        let Some(ui) = weak.upgrade() else { return };
+        let c = ui.global::<Connection>();
+        if c.get_busy() || (save && !c.get_tested()) {
+            return;
+        }
+        let input = Credentials {
+            id: (!c.get_edit_id().is_empty()).then(|| c.get_edit_id().to_string()),
+            name: if c.get_edit_id().is_empty() {
+                String::new()
+            } else {
+                ui.global::<Shell>().get_server().to_string()
+            },
+            url: c.get_address().to_string(),
+            username: c.get_username().to_string(),
+            password: c.get_password().to_string(),
+            allow_plain_http: c.get_http(),
+            trusted_fingerprint: c.get_trust().then(|| c.get_fingerprint().to_string()),
+            use_api_key: Some(c.get_api_key()),
+        };
+        let onboarding = ui.global::<Shell>().get_step() >= 0;
+        c.set_busy(true);
+        c.set_feedback("Checking the connection…".into());
+        submit.submit(move |app, view| async move {
+            let result = if save {
+                app.server().save(input).await.map(|s| s.probe)
+            } else {
+                app.server().test(input).await
+            };
+            let saved = save && result.is_ok();
+            view.update(move |ui| {
+                let c = ui.global::<Connection>();
+                c.set_busy(false);
+                match result {
+                    Ok(info) => {
+                        c.set_error_code("".into());
+                        c.set_tested(true);
+                        c.set_feedback(
+                            format!(
+                                "{} {} · {} extensions",
+                                info.server_type.as_deref().unwrap_or("Subsonic"),
+                                info.server_version.unwrap_or(info.api_version),
+                                info.extensions.len()
+                            )
+                            .into(),
+                        );
+                        if save {
+                            c.invoke_reset();
+                            c.set_editing(false);
+                            if onboarding {
+                                ui.global::<Shell>().set_step(2);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        c.set_tested(false);
+                        c.set_feedback(e.message.into());
+                        c.set_error_code(e.code.into());
+                        c.set_fingerprint(e.fingerprint.unwrap_or_default().into());
+                        c.set_trust(false);
+                    }
+                }
+            });
+            if saved {
+                accounts(&app, &view).await;
+                if onboarding {
+                    app.settings()
+                        .set("native.onboarding".into(), true.into())
+                        .await?;
+                }
+            }
+            Ok(())
+        });
+    });
+    let actions = ctx.clone();
+    ui.global::<Shell>()
+        .on_sync(move || actions.submit(|app, _| async move { app.library().sync().await }));
+    let actions = ctx.clone();
+    ui.global::<Shell>().on_finish(move || {
+        actions.submit(|app, view| async move {
+            app.settings()
+                .set("native.onboarding".into(), false.into())
+                .await?;
+            view.update(|ui| {
+                ui.global::<Shell>().set_step(-1);
+                ui.global::<Shell>()
+                    .invoke_navigate("Home".into(), "".into());
+            });
+            Ok(())
+        })
+    });
+}

@@ -105,6 +105,74 @@ pub fn material_roles(tokens: &Tokens) -> Result<MaterialRoles, Error> {
     })
 }
 
+/// Blend the complete role set. Enumerating the fields makes a new role a compile-time
+/// error here until its transition has also been defined.
+pub fn blend_roles(start: &MaterialRoles, end: &MaterialRoles, fraction: f32) -> MaterialRoles {
+    macro_rules! blend {
+        ($($field:ident),+ $(,)?) => {
+            MaterialRoles { $($field: end.$field.mix(&start.$field, fraction)),+ }
+        };
+    }
+    blend!(
+        background,
+        error,
+        error_container,
+        inverse_on_surface,
+        inverse_primary,
+        inverse_surface,
+        on_background,
+        on_error,
+        on_error_container,
+        on_primary,
+        on_primary_container,
+        on_primary_fixed,
+        on_primary_fixed_variant,
+        on_secondary,
+        on_secondary_container,
+        on_secondary_fixed,
+        on_secondary_fixed_variant,
+        on_surface,
+        on_surface_variant,
+        on_tertiary,
+        on_tertiary_container,
+        on_tertiary_fixed,
+        on_tertiary_fixed_variant,
+        outline,
+        outline_variant,
+        primary,
+        primary_container,
+        primary_fixed,
+        primary_fixed_dim,
+        scrim,
+        secondary,
+        secondary_container,
+        secondary_fixed,
+        secondary_fixed_dim,
+        shadow,
+        surface,
+        surface_bright,
+        surface_container,
+        surface_container_high,
+        surface_container_highest,
+        surface_container_low,
+        surface_container_lowest,
+        surface_dim,
+        surface_tint,
+        surface_variant,
+        tertiary,
+        tertiary_container,
+        tertiary_fixed,
+        tertiary_fixed_dim,
+        primary_dim,
+        secondary_dim,
+        tertiary_dim,
+        error_dim,
+        hover_primary,
+        hover_tonal,
+        ink_disabled
+    )
+}
+
 pub fn apply_theme(global: &Theme<'_>, tokens: &Tokens, mode: Mode) -> Result<(), Error> {
     global.set_roles(material_roles(tokens)?);
     global.set_mode(match mode {
