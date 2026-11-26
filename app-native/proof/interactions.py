@@ -32,6 +32,9 @@ GEOMETRY = re.compile(r"xdg_surface#\d+\.set_window_geometry\(0, 0, (\d+), (\d+)
 TRACK = "Continuous Sine Part "
 SERVER = "http://127.0.0.1:4533"
 ESC = 1
+ENTER = 28
+TAB = 15
+DOWN = 108
 LYRIC_LAYOUTS = ("Lyrics left", "Over colour", "Under cover")
 
 
@@ -590,7 +593,7 @@ def now_playing_exit(w):
     print("PASS Jump navigation clears a live Now Playing popup", flush=True)
 
 
-def shell_and_jump(w):
+def shell(w):
     # The blank titlebar must reach the Wayland compositor. Its controls must
     # keep the same pointer press inside Slint.
     w.point(245, 23)
@@ -621,31 +624,184 @@ def shell_and_jump(w):
         "PASS titlebar drag, window menu and double-click maximise/restore", flush=True
     )
 
-    w.click("Jump")
-    w.node("Jump search", ("entry",))
-    w.fill("Jump search", "The Sine Suite")
-    w.node("Top hit")
-    w.click(
-        lambda n: n.startswith("The Sine Suite · "),
-        ("list item",),
-        region=lambda r: r.x >= 320 and 156 < r.y < 520,
+
+def jump(w, config, check_playback=False):
+    def sidebar(name):
+        w.click(
+            lambda label: label == name or label.startswith(name + " · "),
+            ("list item",),
+            region=lambda rect: rect.x < 232,
+        )
+
+    def theme(mode):
+        sidebar("Settings")
+        w.click("Appearance", ("page tab", "tab"))
+        w.node("Theme mode")
+        w.click(mode)
+        w.checked(mode, True)
+        sidebar("Home")
+        w.node("Recently added")
+
+    def search(query):
+        w.point(240, 55)
+        w.session.ctrl_k()
+        w.node("Jump search", ("entry",))
+        w.session.type(query)
+
+    def scope(label):
+        w.checked(label, True, ("radio button",))
+
+    def chips_fit():
+        genres = w.rect(
+            w.node(lambda label: label.startswith("Genres "), ("radio button",))
+        )
+        close = w.rect(w.node("Close Jump", ("button",)))
+        assert genres.x + genres.width <= close.x + close.width, (
+            "Jump chips overflowed the popup"
+        )
+
+    def selected(prefix):
+        def find():
+            for label, role, node in w.session.nodes():
+                if (
+                    role == "list item"
+                    and label.startswith(prefix)
+                    and " · Album · " in label
+                    and node.get_state_set().contains(Atspi.StateType.SELECTED)
+                ):
+                    return label.split(" · ", 1)[0]
+            return None
+
+        return until(find, f"No selected Jump album beginning with {prefix!r}")
+
+    w.click("maximize")
+    until(lambda: w.dimensions() == (1744, 921), "Jump proof window did not maximise")
+    prefs = config / "theme.json"
+    original_mode = (
+        json.loads(prefs.read_text()).get("mode", "system-light-dark")
+        if prefs.exists()
+        else "system-light-dark"
     )
+    theme("Light")
+    search("The Sine Suite")
+    scope("Top hit")
+    assert selected("The Sine Suite") == "The Sine Suite"
+    chips_fit()
+    w.screenshot("jump-light-1744x921")
+    w.key(ENTER)
+    w.absent("Jump search", ("entry",))
     w.node("Play album", BUTTON_ROLES)
     w.click("Back")
     w.node("Recently added")
     w.click("Forward")
     w.node("Play album", BUTTON_ROLES)
+
+    theme("Dark")
+    search("Synthetic Album")
+    w.node("Albums 50+", ("radio button",))
+    w.session.chord(0xFFE1, 0xFF09)  # Shift+Tab wraps from Top hit to Genres.
+    scope("Genres 0")
+    w.node("No matching genres")
+    w.key(ENTER)
+    w.node("Jump search", ("entry",))
+    w.click("Playlists 0", ("radio button",))
+    scope("Playlists 0")
+    w.node("No matching playlists")
+    w.key(TAB)
+    scope("Genres 0")
+    w.key(TAB)
+    scope("Top hit")
+    w.key(TAB)
+    scope("Albums 50+")
+    w.key(TAB)
+    scope("Artists 0")
+    w.key(TAB)
+    scope("Tracks 50+")
+    for label in ("Artists 0", "Albums 50+"):
+        w.session.chord(0xFFE1, 0xFF09)
+        scope(label)
+    first = selected("Synthetic Album")
+    w.session.chord(0xFFE3, 0xFF57)  # Ctrl+End moves to the fiftieth album.
+    last = selected("Synthetic Album")
+    assert last != first
+    last_row = w.node(
+        lambda label: label.startswith(last + " · Album · "), ("list item",)
+    )
+    assert 150 < w.rect(last_row).y < 550, (
+        "The keyboard selection did not scroll into view"
+    )
+    w.session.chord(0xFFE3, 0xFF50)  # Ctrl+Home
+    assert selected("Synthetic Album") == first
+    w.key(DOWN)
+    second = selected("Synthetic Album")
+    assert second != first, "Down did not move to the second album"
+    w.session.type(" 0")
+    assert selected("Synthetic Album") == second, "Refreshing lost the selected album"
+    chips_fit()
+    w.point(240, 55)
+    w.screenshot("jump-dark-1744x921")
+    w.key(ENTER)
+    w.absent("Jump search", ("entry",))
+    w.node("Play album", BUTTON_ROLES)
+    w.node(second, ("label",))
+    print(
+        "PASS Jump Enter opens the selected top hit and Tab, Down, Enter opens the next album",
+        flush=True,
+    )
+    print(
+        "PASS Jump scope wrapping, chip click, empty scopes and selection after query refresh",
+        flush=True,
+    )
+
     w.click("Jump")
     w.click("Close Jump")
     w.absent("Jump search")
     w.click("Jump")
     w.click_at(100, 125)
     w.absent("Jump search")
-    w.session.ctrl_k()
+    w.click("Jump")
     w.node("Jump search", ("entry",))
     w.key(ESC)
     w.absent("Jump search")
-    print("PASS Jump search, result, all dismissals and back/forward", flush=True)
+    w.key(ENTER)
+    w.node("Jump search", ("entry",))
+    w.key(ESC)
+    w.absent("Jump search")
+    print(
+        "PASS Jump Escape restores focus, outside and Close dismiss, and back/forward work",
+        flush=True,
+    )
+    theme(
+        {
+            "system-light-dark": "System",
+            "light": "Light",
+            "dark": "Dark",
+            "black": "Black",
+            "system-light-black": "System / black",
+        }[original_mode]
+    )
+    w.click("maximize", region=lambda rect: rect.x > 1280)
+    until(lambda: w.dimensions() == (1280, 800), "Jump proof window did not restore")
+
+    if check_playback:
+
+        def track_action(number, modifier):
+            search(TRACK + number)
+            w.click("Tracks 1", ("radio button",))
+            scope("Tracks 1")
+            w.session.chord(modifier, 0xFF0D)
+            w.absent("Jump search")
+
+        w.click("Toggle queue")
+        w.node(lambda label: label.startswith("2 tracks up next"))
+        track_action("3", 0xFFE3)  # Ctrl+Enter
+        w.node(lambda label: label.startswith("3 tracks up next"))
+        track_action("2", 0xFFE9)  # Alt+Enter
+        w.node(lambda label: label.startswith("4 tracks up next"))
+        track_action("2", 0xFFE1)  # Shift+Enter
+        w.playing(TRACK + "2")
+        w.click("Close queue")
+        print("PASS Jump Ctrl+Enter, Alt+Enter and Shift+Enter in Tracks", flush=True)
 
 
 def seed_playlist(w):
@@ -1285,7 +1441,15 @@ def main():
     )
     parser.add_argument(
         "--phase",
-        choices=("all", "narrow", "library", "settings", "lyrics", "now-playing-exit"),
+        choices=(
+            "all",
+            "narrow",
+            "library",
+            "jump",
+            "settings",
+            "lyrics",
+            "now-playing-exit",
+        ),
         default="all",
     )
     args = parser.parse_args()
@@ -1315,6 +1479,9 @@ def main():
             onboard(walk)
         if args.phase == "settings":
             settings(walk)
+        elif args.phase == "jump":
+            prepare_queue(walk, config)
+            jump(walk, config, check_playback=True)
         elif args.phase != "narrow":
             prepare_queue(walk, config, check_migration=not args.baseline)
             if args.phase == "all":
@@ -1324,7 +1491,8 @@ def main():
             if args.phase in ("all", "now-playing-exit") and not args.baseline:
                 now_playing_exit(walk)
             if args.phase != "now-playing-exit" and not args.baseline:
-                shell_and_jump(walk)
+                shell(walk)
+                jump(walk, config)
                 browse(walk)
                 queue_and_transport(walk)
                 settings(walk)

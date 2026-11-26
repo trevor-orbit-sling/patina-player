@@ -4,8 +4,8 @@ use pp_app::{
     library::{Hit, Kind, Search},
     theme::ThemeMode,
 };
-use pp_ui::{Connection, JumpModel, JumpRow, MainWindow, Playback, Shell};
-use slint::{ComponentHandle, Model};
+use pp_ui::{Connection, JumpModel, JumpRow, JumpScope, MainWindow, Playback, Shell, WindowChrome};
+use slint::{ComponentHandle, Model, ModelRc};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -16,6 +16,7 @@ use super::albums::{
     actions::{self, counted},
 };
 
+#[derive(Clone)]
 struct ResultRow {
     kind: &'static str,
     id: String,
@@ -25,14 +26,15 @@ struct ResultRow {
     cover: Option<String>,
 }
 impl ResultRow {
-    fn view(self, group: &str) -> JumpRow {
+    fn view(&self, group: &str) -> JumpRow {
         JumpRow {
-            id: self.id.into(),
+            id: self.id.as_str().into(),
             kind: self.kind.into(),
-            title: self.title.into(),
-            detail: self.detail.into(),
+            title: self.title.as_str().into(),
+            detail: self.detail.as_str().into(),
             group: group.into(),
-            target: self.target.into(),
+            target: self.target.as_str().into(),
+            cover: self.cover.as_deref().unwrap_or_default().into(),
             art: Default::default(),
         }
     }
@@ -195,167 +197,220 @@ fn action_matches(query: &str) -> Vec<ResultRow> {
     actions.into_iter().map(|(row, _)| row).collect()
 }
 
-fn groups(search: Search, query: &str) -> Vec<(&'static str, Vec<ResultRow>)> {
+const SCOPE_LIMIT: usize = 50;
+
+const SCOPES: [(&str, &str, usize); 5] = [
+    ("Albums", "Album", 3),
+    ("Artists", "Artist", 3),
+    ("Tracks", "Track", 5),
+    ("Playlists", "Playlist", 3),
+    ("Genres", "Genre", 3),
+];
+
+fn group<'a>(
+    label: &'a str,
+    rows: impl IntoIterator<Item = &'a ResultRow>,
+) -> impl Iterator<Item = JumpRow> {
+    rows.into_iter()
+        .enumerate()
+        .map(move |(i, row)| row.view(if i == 0 { label } else { "" }))
+}
+
+fn scopes(search: Search, query: &str) -> Vec<JumpScope> {
     let mut actions = action_matches(query);
-    if query.trim().is_empty() {
-        let recent: Vec<_> = search.recent.into_iter().take(6).map(Into::into).collect();
+    let mut grouped = Vec::new();
+    let collections: [Vec<ResultRow>; SCOPES.len()] = if query.is_empty() {
+        let recent: Vec<_> = search.recent.into_iter().map(ResultRow::from).collect();
+        grouped.extend(group("Recent", recent.iter().take(6)));
         if !recent.is_empty() {
             actions.truncate(4);
         }
-        return vec![("Recent", recent), ("Actions", actions)];
-    }
-    let collections = [
-        (
-            "Artists",
+        SCOPES.map(|(_, kind, _)| {
+            recent
+                .iter()
+                .filter(|row| row.kind == kind)
+                .cloned()
+                .collect()
+        })
+    } else {
+        let collections: [Vec<ResultRow>; SCOPES.len()] = [
+            search
+                .albums
+                .into_iter()
+                .map(|hit| Hit::Album(hit).into())
+                .collect(),
             search
                 .artists
                 .into_iter()
-                .map(Hit::Artist)
-                .collect::<Vec<_>>(),
-            3,
-        ),
-        (
-            "Albums",
-            search.albums.into_iter().map(Hit::Album).collect(),
-            3,
-        ),
-        (
-            "Tracks",
-            search.tracks.into_iter().map(Hit::Track).collect(),
-            5,
-        ),
-        (
-            "Playlists",
-            search.playlists.into_iter().map(Hit::Playlist).collect(),
-            3,
-        ),
-        (
-            "Genres",
-            search.genres.into_iter().map(Hit::Genre).collect(),
-            3,
-        ),
-    ];
-    let strong_action = actions
-        .first()
-        .is_some_and(|a| action_score(&a.title, query) == 6);
-    let top: Option<ResultRow> = if strong_action {
-        Some(actions.remove(0))
-    } else {
-        search.top.map(Into::into)
+                .map(|hit| Hit::Artist(hit).into())
+                .collect(),
+            search
+                .tracks
+                .into_iter()
+                .map(|hit| Hit::Track(hit).into())
+                .collect(),
+            search
+                .playlists
+                .into_iter()
+                .map(|hit| Hit::Playlist(hit).into())
+                .collect(),
+            search
+                .genres
+                .into_iter()
+                .map(|hit| Hit::Genre(hit).into())
+                .collect(),
+        ];
+        let top = if actions
+            .first()
+            .is_some_and(|a| action_score(&a.title, query) == 6)
+        {
+            Some(actions.remove(0))
+        } else {
+            search.top.map(ResultRow::from)
+        };
+        grouped.extend(group("Top hit", &top));
+        // Keep the existing preview order in the combined scope.
+        for i in [1, 0, 2, 3, 4] {
+            let (label, _, limit) = SCOPES[i];
+            let rows = collections[i].iter().filter(|row| {
+                !top.as_ref()
+                    .is_some_and(|top| top.kind == row.kind && top.id == row.id)
+            });
+            grouped.extend(group(label, rows.take(limit)));
+        }
+        collections
     };
-    let mut found = Vec::new();
-    for (label, hits, limit) in collections {
-        let mut rows = Vec::new();
-        for hit in hits {
-            let row = ResultRow::from(hit);
-            if !top
-                .as_ref()
-                .is_some_and(|top| top.kind == row.kind && top.id == row.id)
-            {
-                rows.push(row);
-            }
-        }
-        rows.truncate(limit);
-        found.push((label, rows));
-    }
-    found.push(("Actions", actions));
-    if let Some(top) = top {
-        found.insert(0, ("Top hit", vec![top]));
-    }
-    found
+    grouped.extend(group("Actions", &actions));
+    let all = JumpScope {
+        label: "Top hit".into(),
+        empty_title: "No matching results".into(),
+        rows: model(grouped),
+    };
+    std::iter::once(all)
+        .chain(
+            SCOPES
+                .into_iter()
+                .zip(collections)
+                .map(|((name, _, _), rows)| {
+                    let count = rows.len();
+                    let label = if count > SCOPE_LIMIT {
+                        format!("{name} {SCOPE_LIMIT}+")
+                    } else {
+                        format!("{name} {count}")
+                    };
+                    let qualifier = if query.is_empty() {
+                        "recent"
+                    } else {
+                        "matching"
+                    };
+                    JumpScope {
+                        label: label.into(),
+                        empty_title: format!("No {qualifier} {}", name.to_lowercase()).into(),
+                        rows: model(
+                            rows.iter()
+                                .take(SCOPE_LIMIT)
+                                .map(|row| row.view(""))
+                                .collect(),
+                        ),
+                    }
+                }),
+        )
+        .collect()
 }
 
-fn show(
-    ui: &MainWindow,
-    groups: Vec<(&str, Vec<ResultRow>)>,
-) -> Vec<(usize, String, String, String)> {
-    let m = ui.global::<JumpModel>();
-    let selected = usize::try_from(m.get_active())
+fn selection(rows: &ModelRc<JumpRow>, previous: Option<JumpRow>) -> i32 {
+    if rows.row_count() == 0 {
+        return -1;
+    }
+    previous
+        .and_then(|old| {
+            rows.iter().position(|row| {
+                old.kind == row.kind
+                    && old.id == row.id
+                    && (row.kind != "Action" || old.target == row.target)
+            })
+        })
+        .unwrap_or_default() as i32
+}
+
+fn show(m: &JumpModel, search: Search, query: &str) {
+    let previous = usize::try_from(m.get_active())
         .ok()
-        .and_then(|i| m.get_rows().row_data(i));
-    let mut covers = Vec::new();
-    let mut rows = Vec::new();
-    let mut active = 0;
-    for (group, group_rows) in groups {
-        for (i, row) in group_rows.into_iter().enumerate() {
-            if let Some(cover) = row.cover.clone() {
-                covers.push((rows.len(), row.id.clone(), row.kind.to_owned(), cover));
-            }
-            if selected.as_ref().is_some_and(|old| {
-                old.kind == row.kind && old.id == row.id && old.target == row.target
-            }) {
-                active = rows.len() as i32;
-            }
-            rows.push(row.view(if i == 0 { group } else { "" }));
-        }
-    }
-    m.set_rows(model(rows));
-    m.set_active(active);
-    covers
+        .and_then(|index| m.get_rows().row_data(index));
+    m.set_scopes(model(scopes(search, query)));
+    m.set_active(selection(&m.get_rows(), previous));
 }
 
-struct SearchRequest {
+struct Request {
     serial: Arc<AtomicU64>,
     id: u64,
     account: String,
-    text: String,
 }
 
-impl SearchRequest {
+impl Request {
+    fn start(ui: &MainWindow, serial: &Arc<AtomicU64>) -> Self {
+        Self {
+            id: serial.fetch_add(1, Ordering::Relaxed) + 1,
+            serial: serial.clone(),
+            account: ui.global::<Connection>().get_active_id().to_string(),
+        }
+    }
+
     fn current(&self, ui: &MainWindow) -> bool {
         self.serial.load(Ordering::Relaxed) == self.id
-            && ui.global::<pp_ui::WindowChrome>().get_jump_open()
+            && ui.global::<WindowChrome>().get_jump_open()
             && ui.global::<Connection>().get_active_id() == self.account
     }
 
-    async fn run(self: Arc<Self>, app: App, view: View) {
-        let search = app.library().search(self.text.clone(), Some(5)).await;
-        let rows = match search {
-            Ok(found) => groups(found, &self.text),
-            Err(error) => {
+    async fn search(self, app: App, view: View, text: String, reset: bool) {
+        if self.serial.load(Ordering::Relaxed) != self.id {
+            return;
+        }
+        let search = app
+            .library()
+            .search(text.clone(), Some(SCOPE_LIMIT as u32 + 1))
+            .await;
+        view.update(move |ui| {
+            if !self.current(&ui) {
+                return;
+            }
+            let m = ui.global::<JumpModel>();
+            m.set_waiting(false);
+            match search {
+                Ok(found) => {
+                    if reset {
+                        m.set_active(-1);
+                    }
+                    show(&m, found, &text);
+                    m.invoke_load_art();
+                }
+                Err(error) => {
+                    m.set_active(-1);
+                    m.set_error(error.message.into());
+                }
+            }
+        });
+    }
+
+    async fn load_art(self: Arc<Self>, app: App, view: View, covers: Vec<(usize, String)>) {
+        for (index, cover) in covers {
+            if self.serial.load(Ordering::Relaxed) != self.id
+                || !albums::active(&app, &self.account)
+            {
+                break;
+            }
+            if let Ok(pixels) = app.covers().rgba(&cover, 48).await {
+                let request = self.clone();
                 view.update(move |ui| {
-                    if self.current(&ui) {
-                        let m = ui.global::<JumpModel>();
-                        m.set_waiting(false);
-                        m.set_error(error.message.into());
+                    if !request.current(&ui) {
+                        return;
+                    }
+                    let rows = ui.global::<JumpModel>().get_rows();
+                    if let Some(mut row) = rows.row_data(index) {
+                        row.art = raster(pixels);
+                        rows.set_row_data(index, row);
                     }
                 });
-                return;
-            }
-        };
-        let (send, receive) = tokio::sync::oneshot::channel();
-        let current = self.clone();
-        view.update(move |ui| {
-            if !current.current(&ui) {
-                return;
-            }
-            let covers = show(&ui, rows);
-            ui.global::<JumpModel>().set_waiting(false);
-            let _ = send.send(covers);
-        });
-        if let Ok(covers) = receive.await {
-            for (index, id, kind, cover) in covers {
-                if self.serial.load(Ordering::Relaxed) != self.id
-                    || !albums::active(&app, &self.account)
-                {
-                    break;
-                }
-                if let Ok(pixels) = app.covers().rgba(&cover, 48).await {
-                    let request = self.clone();
-                    view.update(move |ui| {
-                        if !request.current(&ui) {
-                            return;
-                        }
-                        let rows = ui.global::<JumpModel>().get_rows();
-                        if let Some(mut row) = rows.row_data(index)
-                            && row.id == id
-                            && row.kind == kind
-                        {
-                            row.art = raster(pixels);
-                            rows.set_row_data(index, row);
-                        }
-                    });
-                }
             }
         }
     }
@@ -389,61 +444,81 @@ fn run_action(ui: &MainWindow, ctx: &Context, row: JumpRow) {
 pub fn install(ui: &MainWindow, ctx: &Context) {
     let m = ui.global::<JumpModel>();
     let serial = Arc::new(AtomicU64::new(0));
+    let art_serial = Arc::new(AtomicU64::new(0));
     {
         let weak = ui.as_weak();
         let ctx = ctx.clone();
-        m.on_search(move |text| {
+        let serial = serial.clone();
+        let art_serial = art_serial.clone();
+        m.on_search(move |text, reset| {
             let Some(ui) = weak.upgrade() else { return };
             let m = ui.global::<JumpModel>();
+            art_serial.fetch_add(1, Ordering::Relaxed);
             m.set_error("".into());
-            m.set_waiting(!text.trim().is_empty());
-            if text.trim().is_empty() {
-                show(&ui, groups(Search::default(), ""));
+            m.set_waiting(true);
+            if reset {
+                m.set_scope(0);
+                m.set_active(-1);
+                show(&m, Search::default(), "");
             }
-            let request = Arc::new(SearchRequest {
-                id: serial.fetch_add(1, Ordering::Relaxed) + 1,
-                serial: serial.clone(),
-                account: ui.global::<Connection>().get_active_id().to_string(),
-                text: text.trim().to_string(),
-            });
+            let request = Request::start(&ui, &serial);
+            let text = text.trim().to_string();
             ctx.submit(move |app, view| async move {
-                tokio::spawn(request.run(app, view));
+                tokio::spawn(request.search(app, view, text, reset));
                 Ok(())
             });
         });
     }
     {
         let weak = ui.as_weak();
-        m.on_step(move |step, group| {
+        m.on_select_scope(move |scope| {
             let Some(ui) = weak.upgrade() else { return };
             let m = ui.global::<JumpModel>();
-            let rows = m.get_rows();
-            if rows.row_count() == 0 {
+            if m.get_scope() == scope {
                 return;
             }
-            let index = m.get_active().max(0);
-            let next = if group {
-                let starts: Vec<_> = rows
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, row)| (!row.group.is_empty()).then_some(i as i32))
-                    .collect();
-                let current = starts.partition_point(|&i| i <= index).saturating_sub(1) as i32;
-                starts[(current + step).rem_euclid(starts.len() as i32) as usize]
-            } else {
-                (index + step).clamp(0, rows.row_count() as i32 - 1)
-            };
-            m.set_active(next);
+            m.set_scope(scope);
+            m.set_active(selection(&m.get_rows(), None));
+            if !m.get_waiting() && m.get_error().is_empty() {
+                m.invoke_load_art();
+            }
         });
     }
+    {
+        let weak = ui.as_weak();
+        let ctx = ctx.clone();
+        let art_serial = art_serial.clone();
+        m.on_load_art(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let request = Arc::new(Request::start(&ui, &art_serial));
+            let covers: Vec<_> = ui
+                .global::<JumpModel>()
+                .get_rows()
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| !row.cover.is_empty() && row.art.size().width == 0)
+                .map(|(index, row)| (index, row.cover.to_string()))
+                .collect();
+            if !covers.is_empty() {
+                ctx.submit(move |app, view| async move {
+                    tokio::spawn(request.load_art(app, view, covers));
+                    Ok(())
+                });
+            }
+        });
+    }
+    m.on_dismiss(move || {
+        serial.fetch_add(1, Ordering::Relaxed);
+        art_serial.fetch_add(1, Ordering::Relaxed);
+    });
     let weak = ui.as_weak();
     let ctx = ctx.clone();
     m.on_run(move |index, command| {
         let Some(ui) = weak.upgrade() else { return };
-        let Some(row) = ui
-            .global::<JumpModel>()
-            .get_rows()
-            .row_data(index.max(0) as usize)
+        let m = ui.global::<JumpModel>();
+        let Some(row) = usize::try_from(index)
+            .ok()
+            .and_then(|index| m.get_rows().row_data(index))
         else {
             return;
         };
@@ -481,4 +556,64 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             Ok(())
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{path::PathBuf, time::Instant};
+
+    #[test]
+    #[ignore = "requires a synced 100k-track native interaction proof profile"]
+    fn scoped_search_latency() {
+        assert_eq!(std::env::var("PP_HEADLESS").as_deref(), Ok("1"));
+        let profile = PathBuf::from(std::env::var_os("PP_JUMP_PROOF_CONFIG").unwrap());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let app = App::open(
+                &profile,
+                &profile.join("cache"),
+                runtime.handle().clone(),
+                Default::default(),
+            )
+            .unwrap();
+            assert!(app.library().counts().await.unwrap().tracks >= 100_000);
+            let mut samples = Vec::new();
+            for _ in 0..5 {
+                for query in [
+                    "s",
+                    "synthetic",
+                    "synthetic album",
+                    "artist",
+                    "track",
+                    "cafe au lait",
+                    "東京の夜",
+                    "the sine suite",
+                    "bjrok",
+                    "no results",
+                ] {
+                    let start = Instant::now();
+                    let found = app
+                        .library()
+                        .search(query.into(), Some(SCOPE_LIMIT as u32 + 1))
+                        .await
+                        .unwrap();
+                    let models = scopes(found, query);
+                    samples.push(start.elapsed().as_secs_f64() * 1000.0);
+                    assert_eq!(models.len(), 6);
+                }
+            }
+            samples.sort_by(f64::total_cmp);
+            let p95 = samples[(samples.len() * 95).div_ceil(100) - 1];
+            println!(
+                "{} Jump searches (query and scope models), p95 {p95:.2} ms, max {:.2} ms",
+                samples.len(),
+                samples.last().unwrap()
+            );
+            assert!(p95 < 30.0);
+        });
+    }
 }

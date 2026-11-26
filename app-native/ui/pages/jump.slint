@@ -1,16 +1,23 @@
-import { Theme, Icons, Label, Caption, Field, Keycap, Button, Glyph, Banner, Popover, LibraryRow, EmptyState } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, Caption, Field, Keycap, Button, Banner, Popover, LibraryRow, EmptyState } from "../../../crates/pp-ui/ui/patina.slint";
 import { WindowChrome } from "../state.slint";
 
 export struct JumpRow {
-    id: string, kind: string, title: string, detail: string, group: string, target: string, art: image
+    id: string, kind: string, title: string, detail: string, group: string, target: string, cover: string, art: image
+}
+export struct JumpScope {
+    label: string, empty-title: string, rows: [JumpRow]
 }
 export global JumpModel {
-    in-out property <[JumpRow]> rows;
-    in-out property <int> active;
+    in-out property <[JumpScope]> scopes;
+    in-out property <int> scope;
+    out property <[JumpRow]> rows: scopes.length > 0 ? scopes[scope].rows : [];
+    in-out property <int> active: -1;
     in-out property <bool> waiting;
     in-out property <string> error;
-    callback search(string);
-    callback step(int, bool);
+    callback search(string, bool);
+    callback select-scope(int);
+    callback load-art();
+    callback dismiss();
     callback run(int, int);
 }
 
@@ -18,7 +25,9 @@ export component Jump inherits Rectangle {
     private property <bool> open: WindowChrome.jump-open;
     private property <bool> popup-open: popup.is-open;
     changed open => { if open { popup.show(); } else { popup.close(); } }
-    changed popup-open => { if !popup-open { WindowChrome.jump-open = false; } }
+    changed popup-open => {
+        if !popup-open { JumpModel.dismiss(); WindowChrome.jump-open = false; }
+    }
     popup := PopupWindow {
         width: min(640px, root.width - 36px); height: body.preferred-height;
         x: (root.width - self.width) / 2; y: Theme.headerbar + 24px;
@@ -30,21 +39,32 @@ export component Jump inherits Rectangle {
             capture-key-pressed(e) => {
                 if e.text == Key.Escape { popup.close(); return accept; }
                 if e.text == Key.Return {
-                    if JumpModel.rows.length > 0 {
+                    if JumpModel.active >= 0 && !JumpModel.waiting && JumpModel.error == "" {
+                        let index = JumpModel.active;
                         popup.close();
-                        JumpModel.run(JumpModel.active, e.modifiers.shift ? 1 : e.modifiers.control ? 2 : e.modifiers.alt ? 3 : 0);
+                        JumpModel.run(index, e.modifiers.shift ? 1 : e.modifiers.control ? 2 : e.modifiers.alt ? 3 : 0);
                     }
                     return accept;
                 }
-                if e.text == Key.Tab || e.text == Key.Backtab { JumpModel.step(e.modifiers.shift || e.text == Key.Backtab ? -1 : 1, true); return accept; }
-                if e.text == Key.UpArrow || e.text == Key.DownArrow { JumpModel.step(e.text == Key.UpArrow ? -1 : 1, e.modifiers.alt); return accept; }
-                if e.text == Key.PageUp || e.text == Key.PageDown { JumpModel.step(e.text == Key.PageUp ? -6 : 6, false); return accept; }
-                if e.modifiers.control && (e.text == Key.Home || e.text == Key.End) { JumpModel.step(e.text == Key.Home ? -100 : 100, false); return accept; }
+                if e.text == Key.Tab || e.text == Key.Backtab {
+                    let direction = e.modifiers.shift || e.text == Key.Backtab ? -1 : 1;
+                    JumpModel.select-scope(Math.mod(JumpModel.scope + direction + JumpModel.scopes.length, JumpModel.scopes.length));
+                    query.focus-input();
+                    return accept;
+                }
+                if e.text == Key.UpArrow || e.text == Key.DownArrow { body.step(e.text == Key.UpArrow ? -1 : 1); return accept; }
+                if e.text == Key.PageUp || e.text == Key.PageDown { body.step(e.text == Key.PageUp ? -6 : 6); return accept; }
+                if e.modifiers.control && (e.text == Key.Home || e.text == Key.End) { body.step(e.text == Key.Home ? -100 : 100); return accept; }
                 return reject;
             }
             Popover {
                 border-radius: Theme.radius-l;
                 body := VerticalLayout {
+                    function step(delta: int) {
+                        if JumpModel.rows.length > 0 {
+                            JumpModel.active = clamp(JumpModel.active + delta, 0, JumpModel.rows.length - 1);
+                        }
+                    }
                     padding: Theme.space-3; spacing: Theme.space-2;
                     HorizontalLayout {
                         spacing: Theme.space-2; height: 52px;
@@ -52,22 +72,35 @@ export component Jump inherits Rectangle {
                             y: (parent.height - self.height) / 2; height: 40px;
                             horizontal-stretch: 1; label: "Jump search"; icon: Icons.search;
                             placeholder: "Jump to an artist, album, track or action";
-                            init => { JumpModel.active = 0; JumpModel.search(""); self.focus-input(); }
-                            edited(v) => { JumpModel.search(v); }
+                            init => { JumpModel.search("", true); self.focus-input(); }
+                            edited(v) => { JumpModel.search(v, false); }
                         }
                         Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.x; label: "Close Jump"; activated => { popup.close(); } }
                     }
+                    HorizontalLayout {
+                        spacing: Theme.space-2;
+                        accessible-role: radio-group; accessible-label: "Search scope";
+                        for scope[i] in JumpModel.scopes: Button {
+                            kind: chip; label: scope.label; label-size: Theme.text-s;
+                            selected: JumpModel.scope == i; tab-stop: false;
+                            accessible-role: radio-button;
+                            activated => { JumpModel.select-scope(i); query.focus-input(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
                     if JumpModel.error != "": Banner {
-                        error: true; message: JumpModel.error; action: "Try again"; action-invoked => { JumpModel.search(query.value); query.focus-input(); }
+                        error: true; message: JumpModel.error; action: "Try again"; action-invoked => { JumpModel.search(query.value, false); query.focus-input(); }
                     }
-                    if JumpModel.rows.length == 0 && JumpModel.error == "": EmptyState {
+                    if JumpModel.scopes.length > 0 && JumpModel.rows.length == 0 && JumpModel.error == "": EmptyState {
                         height: 96px; icon: Icons.search;
-                        title: JumpModel.waiting ? "Searching your library…" : "No matching results";
-                        message: JumpModel.waiting ? "" : "Try a title, artist or action.";
+                        title: JumpModel.waiting ? "Searching your library…" : JumpModel.scopes[JumpModel.scope].empty-title;
+                        message: JumpModel.waiting ? "" : "Try another search.";
                     }
-                    if JumpModel.rows.length > 0: view := Flickable {
-                        height: min(382px, max(0px, root.height - 180px), results.preferred-height);
+                    if JumpModel.rows.length > 0 && JumpModel.error == "": view := Flickable {
+                        height: min(382px, max(0px, root.height - 214px), results.preferred-height);
                         viewport-width: self.width; viewport-height: results.preferred-height;
+                        property <int> scope: JumpModel.scope;
+                        changed scope => { self.viewport-y = 0px; }
                         results := VerticalLayout {
                             y: 0px; width: view.width; height: self.preferred-height; spacing: Theme.space-1;
                             accessible-role: list; accessible-label: "Jump results";
@@ -90,7 +123,9 @@ export component Jump inherits Rectangle {
                                         }
                                     }
                                     pointer-moved(x,y,pressed) => { if !pressed { JumpModel.active = i; } }
-                                    activated => { popup.close(); JumpModel.run(i, 0); }
+                                    activated => {
+                                        if !JumpModel.waiting { popup.close(); JumpModel.run(i, 0); }
+                                    }
                                 }
                             }
                         }
@@ -102,7 +137,7 @@ export component Jump inherits Rectangle {
                         Keycap { keys: "Ctrl Enter"; } Caption { text: "Play next"; }
                         Keycap { keys: "Alt Enter"; } Caption { text: "Queue"; }
                         Rectangle { horizontal-stretch: 1; }
-                        Keycap { keys: "Tab"; } Caption { text: "Next group"; }
+                        Keycap { keys: "Tab"; } Caption { text: "Next scope"; }
                     }
                 }
             }
