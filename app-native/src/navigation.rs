@@ -159,18 +159,21 @@ pub fn install(ui: &MainWindow) {
         // cancellation, or the lyrics and queue changes in History::apply.
         let snapshot = weak.upgrade().and_then(|ui| {
             let shell = ui.global::<Shell>();
-            let h = state.borrow();
+            let h = state.try_borrow().ok()?;
             let target = h
                 .index
                 .saturating_add_signed(delta as isize)
                 .min(h.entries.len() - 1);
             let playback = ui.global::<Playback>();
+            let pose = shell.get_player_pose();
             if delta < 0
                 && target != h.index
                 && shell.get_page() == "Now Playing"
                 && h.entries[target].0 != "Now Playing"
                 && !ui.global::<PointerInput>().get_keyboard()
                 && !playback.get_queue_id().is_empty()
+                && pose.width > 0.0
+                && pose.height > 0.0
             {
                 let account = ui.global::<Connection>().get_active_id();
                 let id = playback.get_queue_id();
@@ -191,7 +194,7 @@ pub fn install(ui: &MainWindow) {
                     id,
                     account,
                     art,
-                    shell.get_player_pose(),
+                    pose,
                     h.index,
                     h.entries[h.index].clone(),
                     target,
