@@ -76,7 +76,9 @@ export component CatalogPage inherits Rectangle {
     }
     init => { reload(); }
     changed active-account => { reload(); }
-    changed revision => { reload(); }
+    // Refresh the same query without clearing its mounted delegates. A sync
+    // can finish while a listener is pointing at, or pressing, a result.
+    changed revision => { Catalog.retry(); root.request(); }
     changed fixed-genre => { reload(); }
     VerticalLayout {
         padding: Theme.space-5; spacing: Theme.space-3;
