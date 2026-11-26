@@ -719,16 +719,51 @@ impl Monitor {
                 if trace.raw.is_some() {
                     trace.sample(ui);
                 }
-                let point = position.to_logical::<f32>(f64::from(ui.window().scale_factor()));
+                let scale = ui.window().scale_factor();
+                let point = position.to_logical::<f32>(f64::from(scale));
                 trace.position = Some(LogicalPoint::new(point.x, point.y));
+                if !trace.inside {
+                    trace.record(
+                        "cursor-position",
+                        &format!(
+                            "physical=({:.2}, {:.2}) scale={scale}",
+                            position.x, position.y
+                        ),
+                    );
+                }
                 trace.inside = true;
+                return;
+            }
+            WindowEvent::CursorEntered { .. } => {
+                trace.record_at(None, "cursor-enter", "Pointer entered window");
                 return;
             }
             WindowEvent::CursorLeft { .. } => {
                 if trace.raw.is_some() {
                     trace.sample(ui);
                 }
+                trace.record("cursor-leave", "Pointer left window");
                 trace.inside = false;
+                return;
+            }
+            WindowEvent::Focused(focused) => {
+                trace.sample(ui);
+                trace.record_at(
+                    trace.position.filter(|_| trace.inside),
+                    "window-focus",
+                    &format!("focused={focused}"),
+                );
+                return;
+            }
+            WindowEvent::Resized(size) => {
+                trace.record(
+                    "window-resize",
+                    &format!("{}×{} physical pixels", size.width, size.height),
+                );
+                return;
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                trace.record("window-scale", &format!("scale={scale_factor}"));
                 return;
             }
             WindowEvent::Touch(touch) => {

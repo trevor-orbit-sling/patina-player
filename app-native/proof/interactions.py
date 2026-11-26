@@ -1806,7 +1806,7 @@ def main():
         "--phase",
         choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit",
                  "next-pointer", "credit-exits", "input", "input-fuzz", "input-replacement",
-                 "input-badge", "input-focus", "input-cover", "playback-clicks"),
+                 "input-badge", "input-focus", "input-cover", "playback-clicks", "refocus"),
         default="all",
     )
     parser.add_argument("--fuzz-surface", help="repeat one named screen in the input-fuzz phase")
@@ -1832,7 +1832,7 @@ def main():
     try:
         session.prepare()
         walk = Walk(session, args.binary)
-        if args.phase in ("all", "input", "input-fuzz", "input-replacement", "input-badge", "input-focus", "playback-clicks"):
+        if args.phase in ("all", "input", "input-fuzz", "input-replacement", "input-badge", "input-focus", "playback-clicks", "refocus"):
             session.env["PATINA_DEBUG_INPUT"] = "0" if args.phase == "input" else "1"
         if args.phase == "input" or args.baseline:
             session.env["PATINA_LOG"] += ",input=info"
@@ -1846,7 +1846,7 @@ def main():
         if args.phase == "all" and not args.baseline:
             playback_regression(walk, config, replay)
             replay = True
-        if args.phase in ("input", "input-replacement", "input-badge", "input-focus", "input-cover"):
+        if args.phase in ("input", "input-replacement", "input-badge", "input-focus", "input-cover", "refocus"):
             prepare_queue(walk, config, replay=replay, long_first=True)
             walk.loop_mode("Track")
             walk.playback(True)
@@ -1865,6 +1865,9 @@ def main():
         elif args.phase == "input-cover":
             from input_fuzz import missing_cover
             missing_cover(walk, config)
+        elif args.phase == "refocus":
+            from refocus import refocus
+            refocus(walk)
         elif args.phase == "playback-clicks":
             playback_regression(walk, config, replay)
         elif args.phase == "input-fuzz":
@@ -1885,6 +1888,10 @@ def main():
             walk.playback(True)
             jump(walk, config, check_playback=True)
         elif args.phase != "narrow":
+            if args.phase == "all" and not args.baseline:
+                from refocus import refocus
+                walk.playback(True)
+                refocus(walk)
             prepare_queue(walk, config, check_migration=not args.baseline, replay=replay)
             walk.loop_mode("Track")
             walk.playback(True)
