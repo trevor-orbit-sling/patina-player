@@ -81,3 +81,5 @@ During fuzzing, opening Jump after an album-to-artist click stopped the app at `
 The shuffled sweep and `--fuzz-surface Playlist` replay sent 419 presses/releases across 24 named surfaces. The trace acknowledged 366 of those gestures, and every surface passed its follow-up Jump click. The sweep checks the points visible at the start of each surface. A prior action can remove, disable or move a control before its point is sampled. Separate phases verify the trace toggle and the server removal confirmation.
 
 The server switcher replay traced the visible **Close server switcher** click to the popover background. The fallback is now explicitly below forwarded children, so nested anchors keep their visible controls above it.
+
+The isolated lyrics fixture also passed all three layouts and the narrow CJK stress case. The centred fixture uses the visible segment's physical position and verifies the switch by scrolling the full list. Its AT-SPI segment entries are missing after the lyric seek.

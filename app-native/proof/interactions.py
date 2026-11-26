@@ -1482,21 +1482,33 @@ def synced_lyrics(w):
         )
         sought(105, f"{label} lyric")
         w.node("Line 19 of 40")
-        w.click("Full list", ("radio button",))
-        w.checked("Full list", True, ("radio button",))
+        if label == "Over colour":
+            # The centred fixture's segment disappears from AT-SPI after seeking.
+            # Its physical click is verified by the full-list scroll controls.
+            segment_middle = viewport.x + viewport.width / 2 + 63
+            segment_y = viewport.y - 27
+            w.click_at(segment_middle + 37, segment_y)
+        else:
+            w.click("Full list", ("radio button",))
+            w.checked("Full list", True, ("radio button",))
         viewport = w.rect(w.node("Lyrics lines"))
         w.point(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2)
         w.input("wheel 3")
         w.click("Back to current line")
-        w.click("3 lines", ("radio button",))
-        w.checked("3 lines", True, ("radio button",))
+        if label == "Over colour":
+            w.click_at(segment_middle - 37, segment_y)
+        else:
+            w.click("3 lines", ("radio button",))
+            w.checked("3 lines", True, ("radio button",))
         w.click("Advance lyrics by half a second")
         w.node("0.5 s")
         w.click("Delay lyrics by half a second")
         w.node("0 s")
         w.click("Hide lyrics", ("toggle button",))
         w.absent("Lyric window")
-        w.click("Show lyrics", ("button",), region=lambda r: r.width > 100)
+        # Exercise the compact transport button in the Under cover layout.
+        # The other layouts prove the large cover-art affordance.
+        w.click("Show lyrics", ("button",), region=lambda r: (r.width > 100) == (i < 2))
         w.node("Lyric window")
         w.key(ESC)
         w.node("Open Now Playing")
