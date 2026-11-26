@@ -166,7 +166,7 @@ export component TrackTable inherits Rectangle {
                                 preview: PointerInput.keyboard && keys.has-focus && root.active == slot.index ? focus : rest;
                                 multiple-selection: root.modifier-selection || TracksModel.selected-count > 1;
                                 selected: TracksModel.selected(slot.index, TracksModel.selection-revision);
-                                current: root.playing-row >= 0 && slot.index == TracksModel.offset + root.playing-row;
+                                current: root.playing-row >= 0 && slot.index == TracksModel.offset + root.playing-row; playing: Playback.playing;
                                 dragging: drag.dragging;
                                 property <bool> control;
                                 property <bool> shift;

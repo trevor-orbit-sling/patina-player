@@ -1,7 +1,7 @@
 import { TraceTouch } from "input-debug.slint";
 import { Theme } from "theme.slint";
 import { ActionSurface, Label, Caption, Glyph, PreviewState } from "base.slint";
-import { Cover } from "library.slint";
+import { Cover, PlayingIndicator } from "library.slint";
 import { Icons } from "icons.slint";
 
 export struct TableColumn { key: string, label: string, start: float, width: float, sortable: bool }
@@ -90,6 +90,7 @@ export component TrackLine inherits ActionSurface {
     in property <TableTrack> track;
     in property <[TableColumn]> columns;
     in property <bool> current;
+    in property <bool> playing;
     in property <bool> multiple-selection;
     in property <bool> dragging;
     height: Theme.row;
@@ -97,10 +98,10 @@ export component TrackLine inherits ActionSurface {
     label: track.title + " · " + track.artist + " · " + track.album + " · " + track.time;
     accessible-role: list-item; accessible-item-selectable: true; accessible-item-selected: root.selected;
     border-radius: Theme.radius-s;
-    background: dragging ? Theme.roles.surface-container-highest : root.current ? Theme.playing-row : root.focused || (root.on && root.multiple-selection) ? Theme.state-hover : root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
+    background: dragging ? Theme.roles.surface-container-highest : root.focused || (root.on && root.multiple-selection) ? Theme.state-hover : root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
     for column in columns: Rectangle {
         clip: true; x: column.start * 1px; width: column.width * 1px;
-        if column.key == "index" && root.current: Glyph { source: Icons.play; ink: Theme.roles.primary; }
+        if column.key == "index" && root.current: PlayingIndicator { playing: root.playing; }
         if column.key == "index" && !root.current: Caption { text: root.track.number; horizontal-alignment: center; }
         if column.key == "title": HorizontalLayout {
             padding-left: Theme.space-2; padding-right: Theme.space-2; spacing: Theme.space-2;

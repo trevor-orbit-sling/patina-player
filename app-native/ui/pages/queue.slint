@@ -122,7 +122,7 @@ export component QueuePanel inherits Rectangle {
                 spacing: Theme.space-1;
                 if QueueModel.current.id != "": Caption { height: 25px; text: "Now playing"; font-weight: 650; }
                 if QueueModel.current.id != "": LibraryRow {
-                    kind: two-line; height: Theme.row-2; tab-stop: false; current: true;
+                    kind: two-line; height: Theme.row-2; tab-stop: false; current: true; playing: Playback.playing;
                     title: QueueModel.current.title; artist: QueueModel.current.artist; art: Playback.cover; time: QueueModel.current.time;
                     debug-model: QueueModel.current.id;
                     preview: PointerInput.keyboard && keys.has-focus && root.active < 0 ? focus : rest;
