@@ -1550,10 +1550,30 @@ def synced_lyrics(w):
         PP_FIXTURE_LAYOUT="c", PP_FIXTURE_SIZE="900x600", PP_FIXTURE_REDUCED_MOTION="1"
     )
     w.start(fixture, "lyrics-stress")
+    # Mutter can reapply the preferred width after the initial configure. Resize
+    # the real client edge before checking a long cue in the minimum-size window.
+    width, height = w.dimensions()
+    if (width, height) != (900, 600):
+        w.point(width - 2, height - 2)
+        w.button("down")
+        try:
+            w.input(f"move {900 - width} {600 - height}")
+            time.sleep(.25)
+        finally:
+            w.button("up")
+        until(lambda: w.dimensions() == (900, 600), "Fixture did not resize to 900×600")
     w.node("Synced lyrics")
-    w.node("Line 51 of 400")
-    w.click("Play")
-    w.node("Line 52 of 400")
+    cue = w.node("Line 51 of 400")
+    w.point(875, 420)
+    w.input("wheel 6")
+    w.click("Play", region=lambda r: 0 < r.x < 900 - r.width and 0 < r.y < 600 - r.height)
+    # Read the stable footer directly. Walking all 400 AT-SPI rows can take
+    # longer than one cue under load, missing a line that was actually painted.
+    def cue_advanced():
+        match = re.fullmatch(r"Line (\d+) of 400", cue.get_name())
+        return match and int(match[1]) > 51
+
+    until(cue_advanced, "Reduced-motion cue did not advance", timeout=40)
     w.click("Pause")
     w.node("Lyrics lines")
     w.key(ESC)
