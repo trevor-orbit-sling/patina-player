@@ -149,7 +149,7 @@ export component ContextMenu inherits Rectangle {
         contents := Menu {
             actions: root.actions; label: root.label;
             opacity: PointerInput.keyboard ? 1 : 0;
-            animate opacity { duration: Theme.dur-pop; easing: Motion.ease-out; }
+            animate opacity { duration: Theme.dur-fade; easing: Motion.ease-out; }
             init => { self.current = MenuNavigation.next(root.actions, -1, 1, ""); self.opacity = 1; }
             FocusAfterMount { requested => { contents.focus(); } }
             dismissed => { popup.close(); }
@@ -255,7 +255,7 @@ export component PopoverAnchor inherits Rectangle {
             key-down(e) => { if e.text == Key.Escape { popup.close(); return accept; } return reject; }
             Popover {
                 opacity: PointerInput.keyboard ? 1 : 0;
-                animate opacity { duration: Theme.dur-pop; easing: Motion.ease-out; }
+                animate opacity { duration: Theme.dur-fade; easing: Motion.ease-out; }
                 init => { self.opacity = 1; }
                 @children
             }

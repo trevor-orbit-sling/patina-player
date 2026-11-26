@@ -16,12 +16,23 @@ export component Button inherits ActionSurface {
     in property <bool> shared-thumb;
     in property <bool> pop-icon;
     private property <bool> icon-popped;
+    private property <bool> pop-pending;
+    private property <bool> pop-expected;
+    private property <string> pop-model;
+    changed pointer-activations => {
+        if root.pop-icon && !Theme.reduced-motion {
+            root.pop-pending = true; root.pop-expected = !root.selected;
+            root.pop-model = root.debug-model; pending-timer.restart();
+        }
+    }
     changed selected => {
-        if root.pop-icon && root.pointer-focus && !Theme.reduced-motion {
+        if root.pop-pending && root.selected == root.pop-expected && root.debug-model == root.pop-model && !Theme.reduced-motion {
+            root.pop-pending = false;
             root.icon-popped = true; pop-timer.restart();
         }
     }
-    pop-timer := Timer { interval: 100ms; triggered => { root.icon-popped = false; } }
+    pop-timer := Timer { interval: 100ms; running: root.icon-popped; triggered => { root.icon-popped = false; } }
+    pending-timer := Timer { interval: 1000ms; running: root.pop-pending; triggered => { root.pop-pending = false; } }
     in property <color> ink: !root.available ? Theme.ink-disabled :
         accent ? Theme.roles.on-primary : tonal ? Theme.roles.on-secondary-container :
         kind == ButtonKind.danger ? Theme.roles.on-error-container :
