@@ -1,4 +1,4 @@
-import { Theme, Motion, PointerInput, Icons, ButtonKind, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Motion, Icons, ButtonKind, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
 import { CatalogItem } from "catalog.slint";
 import { TrackTable, TracksModel } from "track_table.slint";
 import { Shell } from "../state.slint";
@@ -85,9 +85,9 @@ export component LibraryDetail inherits Rectangle {
     private property <bool> cover-intent: root.kind == "Album" && Shell.page == "Album" && Shell.page-id == Shell.cover-id && root.account == Shell.cover-account && Shell.cover-size > 0px;
     private property <bool> cover-arrived;
     private property <bool> cover-finished;
-    changed cover-intent => { if self.cover-intent { self.cover-arrived = false; self.cover-finished = false; cover-start.restart(); cover-finish.restart(); } }
-    Timer { id: cover-start; interval: 1ms; triggered => { root.cover-arrived = true; } }
-    Timer { id: cover-finish; interval: 260ms; triggered => { root.cover-finished = true; } }
+    changed cover-intent => { if self.cover-intent { self.cover-arrived = false; self.cover-finished = false; cover-start.start(); cover-finish.start(); } }
+    cover-start := Timer { interval: 1ms; running: false; triggered => { self.stop(); root.cover-arrived = true; } }
+    cover-finish := Timer { interval: 260ms; running: false; triggered => { self.stop(); root.cover-finished = true; } }
     function load() {
         TracksModel.mount(root.kind, root.id);
         root.reload();
@@ -97,7 +97,7 @@ export component LibraryDetail inherits Rectangle {
         else if root.kind == "Artist" { Details.load-artist(root.id); }
         else { Details.load-playlist(root.id); }
     }
-    init => { load(); }
+    init => { load(); if root.cover-intent { cover-start.start(); cover-finish.start(); } }
     changed id => { load(); }
     changed account => { load(); }
     changed revision => { load(); }
