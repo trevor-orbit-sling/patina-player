@@ -110,6 +110,7 @@ component PlayerControls inherits VerticalLayout {
             width: root.inline-controls ? root.buttons-width : parent.width;
             height: 48px; spacing: Theme.space-1; alignment: center;
             for action[i] in ["Shuffle", "Previous", "Play", "Next", "Repeat"]: Button {
+                pointer-model: Playback.queue-id;
                 y: (parent.height - self.height) / 2; kind: i == 2 ? play : icon; large: true;
                 height: i == 2 ? 48px : 36px;
                 icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Icons.repeat;
@@ -137,6 +138,7 @@ component PlayerControls inherits VerticalLayout {
         if Playback.playing: SpectrumView {}
     }
     if root.fallback && Playback.queue-index >= 0 && Playback.queue-index + 1 < Playback.queue.length: next-row := ActionSurface {
+        pointer-model: Playback.queue-id;
         height: Theme.row-2; border-radius: Theme.radius-s;
         background: self.down || self.hot ? Theme.state-press : Theme.state-hover;
         property <string> next-title: Playback.queue[Playback.queue-index + 1].title;

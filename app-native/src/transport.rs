@@ -78,6 +78,9 @@ pub fn state(app: &App, view: &View, state: &PlayerState, current: &mut Option<S
         .and_then(|i| i.track.cover_id.clone());
     view.update(move |ui| {
         let p = ui.global::<Playback>();
+        if changed {
+            pp_ui::replacing_pointer_model(&ui, p.get_queue_id().as_str());
+        }
         p.set_playing(state.status == Status::Playing);
         p.set_queue_index(state.index.clamp(-1, i32::MAX as i64) as i32);
         p.set_shuffle(state.shuffle);

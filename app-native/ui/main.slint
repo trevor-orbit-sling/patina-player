@@ -21,15 +21,18 @@ export component ShellWindow inherits PatinaWindow {
     property <bool> compact-player: Shell.page == "Mini";
     changed compact-player => { WindowChrome.mini(self.compact-player); }
     property <string> route: Shell.page;
-    changed route => {
-        // The focused item can be destroyed when the current page unmounts.
-        commands.focus();
+    // AccessKit can evaluate changed bindings while rebuilding its tree. Setting
+    // focus inside that traversal re-enters the adapter. Restore it on the next tick.
+    route-focus := Timer {
+        interval: 1ms; running: false;
+        triggered => { self.stop(); commands.focus(); }
     }
+    changed route => { route-focus.start(); }
     property <bool> jump-open <=> WindowChrome.jump-open;
     property <bool> spectrum-active: Shell.page == "Now Playing" && WindowChrome.shown && Playback.playing && SpectrumModel.on && !Theme.reduced-motion;
     changed spectrum-active => { SpectrumModel.active(self.spectrum-active); }
     property <int> onboarding-step: Shell.step;
-    changed onboarding-step => { commands.focus(); }
+    changed onboarding-step => { route-focus.start(); }
     forward-focus: commands;
     commands := FocusScope {
         width: root.width; height: root.height;
@@ -76,7 +79,7 @@ export component ShellWindow inherits PatinaWindow {
                     for b in WindowChrome.left-buttons: WindowButton { y: (parent.height - self.height)/2; action: b; activated => { WindowChrome.window-action(b); } }
                     if root.expanded-player: Button {
                         y: (parent.height - self.height)/2; kind: icon; icon: Icons.chevron-down;
-                        label: "Back to library"; init => { self.focus(); } activated => { Shell.history(-1); }
+                        label: "Back to library"; activated => { Shell.history(-1); }
                     }
                     if Shell.step < 0 && Shell.ready && !root.expanded-player: HorizontalLayout {
                         spacing: 4px;

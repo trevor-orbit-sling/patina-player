@@ -77,7 +77,7 @@ export component TableHeading inherits ActionSurface {
                 root.resize(self.live-width, false);
             }
         }
-        if self.has-hover || self.pressed: Rectangle {
+        Rectangle { opacity: parent.has-hover || parent.pressed ? 1 : 0;
             width: 2px; height: parent.height - 8px;
             background: parent.pressed ? Theme.roles.primary : Theme.roles.outline;
         }
@@ -93,7 +93,7 @@ export component TrackLine inherits ActionSurface {
     label: track.title + " · " + track.artist + " · " + track.album + " · " + track.time;
     accessible-role: list-item; accessible-item-selectable: true; accessible-item-selected: root.selected;
     border-radius: Theme.radius-s;
-    background: dragging ? Theme.roles.surface-container-highest : root.on ? Theme.roles.secondary-container : root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
+    background: dragging ? Theme.roles.surface-container-highest : root.on || root.current ? Theme.roles.secondary-container : root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
     for column in columns: Rectangle {
         clip: true; x: column.start * 1px; width: column.width * 1px;
         if column.key == "index" && root.current: Glyph { source: Icons.play; ink: Theme.roles.primary; }

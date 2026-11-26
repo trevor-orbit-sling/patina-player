@@ -37,14 +37,15 @@ impl History {
         let (page, id) = &self.entries[self.index];
         let current = shell.get_page();
         let lyrics = ui.global::<LyricsModel>();
+        if current != page.as_str() || shell.get_page_id() != id.as_str() {
+            WindowInner::from_pub(ui.window()).close_all_popups();
+            pp_ui::cancel_pointer(ui);
+        }
         if current == "Now Playing" && page != "Now Playing" {
             if page == "Mini" {
                 // Keep the reading choice for the return from the temporary window.
                 self.mini_lyrics = Some((lyrics.get_open(), lyrics.get_full_list()));
             }
-            // Slint keeps popup input in the window's popup stack. Dismiss it
-            // while its anchors still belong to the outgoing route.
-            WindowInner::from_pub(ui.window()).close_all_popups();
             ui.global::<WindowChrome>().set_jump_open(false);
             lyrics.set_open(false);
             lyrics.set_full_list(false);
@@ -76,22 +77,32 @@ pub fn install(ui: &MainWindow) {
     let history = state.clone();
     let weak = ui.as_weak();
     ui.global::<Shell>().on_navigate(move |page, id| {
-        let mut h = history.borrow_mut();
-        h.visit(page.to_string(), id.to_string());
-        if let Some(ui) = weak.upgrade() {
-            h.apply(&ui);
-        }
+        let history = history.clone();
+        let weak = weak.clone();
+        // A popup action can navigate from inside TouchArea::clicked. Let the
+        // release finish before tearing down that popup and its input stack.
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(ui) = weak.upgrade() {
+                let mut h = history.borrow_mut();
+                h.visit(page.to_string(), id.to_string());
+                h.apply(&ui);
+            }
+        });
     });
     let weak = ui.as_weak();
     ui.global::<Shell>().on_history(move |delta| {
-        let mut h = state.borrow_mut();
-        h.index = h
-            .index
-            .saturating_add_signed(delta as isize)
-            .min(h.entries.len() - 1);
-        if let Some(ui) = weak.upgrade() {
-            h.apply(&ui);
-        }
+        let state = state.clone();
+        let weak = weak.clone();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(ui) = weak.upgrade() {
+                let mut h = state.borrow_mut();
+                h.index = h
+                    .index
+                    .saturating_add_signed(delta as isize)
+                    .min(h.entries.len() - 1);
+                h.apply(&ui);
+            }
+        });
     });
 }
 

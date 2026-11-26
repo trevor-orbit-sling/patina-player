@@ -102,6 +102,17 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
     let mut modifiers = slint::winit_030::winit::keyboard::ModifiersState::empty();
     ui.window().on_winit_window_event(move |window, event| {
         use slint::winit_030::{EventResult, winit::event::WindowEvent};
+        if let Some(ui) = weak.upgrade() {
+            match event {
+                WindowEvent::MouseInput { state, .. } if state.is_pressed() => {
+                    ui.global::<pp_ui::PointerInput>().set_keyboard(false)
+                }
+                WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
+                    ui.global::<pp_ui::PointerInput>().set_keyboard(true)
+                }
+                _ => {}
+            }
+        }
         match event {
             WindowEvent::Resized(_) if mini_pending.get() && !window.is_maximized() => {
                 mini_pending.set(false);

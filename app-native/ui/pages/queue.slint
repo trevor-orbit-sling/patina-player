@@ -1,3 +1,4 @@
+import { PointerInput } from "../../../crates/pp-ui/ui/base.slint";
 import { Theme, Motion, Icons, Label, Caption, Button, SectionHeader, Banner, EmptyState, LibraryRow, ContextMenu } from "../../../crates/pp-ui/ui/patina.slint";
 import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
 import { Shell, Playback, Entry } from "../state.slint";
@@ -121,7 +122,7 @@ export component QueuePanel inherits Rectangle {
                 if QueueModel.current.id != "": LibraryRow {
                     kind: two-line; height: Theme.row-2; tab-stop: false; current: true;
                     title: QueueModel.current.title; artist: QueueModel.current.artist; art: Playback.cover; time: QueueModel.current.time;
-                    preview: keys.has-focus && root.active < 0 ? focus : rest;
+                    preview: PointerInput.keyboard && keys.has-focus && root.active < 0 ? focus : rest;
                     activated => { root.active = -1; keys.focus(); }
                     context-requested(x,y) => {
                         root.active = -1;
@@ -152,7 +153,7 @@ export component QueuePanel inherits Rectangle {
                                 kind: two-line; tab-stop: false;
                                 title: slot.item.title; art: slot.item.art; artist: slot.item.artist; time: slot.item.time;
                                 dragging: drag.dragging; drop-target: slot.marker;
-                                preview: keys.has-focus && root.active == slot.index ? focus : rest;
+                                preview: PointerInput.keyboard && keys.has-focus && root.active == slot.index ? focus : rest;
                                 activated => { root.active = slot.index; keys.focus(); }
                                 double-activated => { QueueModel.command("play",slot.item.id,""); }
                                 context-requested(x,y) => {

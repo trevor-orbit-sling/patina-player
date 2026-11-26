@@ -1,3 +1,4 @@
+import { PointerInput } from "../../../crates/pp-ui/ui/base.slint";
 import { Theme, Icons, ButtonKind, Label, Caption, SectionHeader, Button, Field, Segmented, Slider, AlbumTile, LibraryRow, Skeleton, Banner, EmptyState, ContextMenu, MenuAction, FocusRing } from "../../../crates/pp-ui/ui/patina.slint";
 import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
 import { Shell } from "../state.slint";
@@ -186,7 +187,7 @@ export component CatalogPage inherits Rectangle {
                             title: parent.record.title; artist: parent.record.subtitle; art: parent.record.art;
                             favourite: parent.record.favourite; fallback: root.icon; rounded-art: root.round-art;
                             opens-on-activate: true; playback-action: root.play-badge;
-                            preview: keys.has-focus && parent.index == root.active-index ? focus : rest;
+                            preview: PointerInput.keyboard && keys.has-focus && parent.index == root.active-index ? focus : rest;
                             activated => { root.active-index = parent.index; keys.focus(); root.open(parent.record); }
                             play => { Catalog.play(parent.record.id, 0); }
                             context-requested(x,y) => {
@@ -200,7 +201,7 @@ export component CatalogPage inherits Rectangle {
                             tab-stop: false; kind: two-line;
                             title: parent.record.title; artist: parent.record.subtitle; art: parent.record.art; time: parent.record.metadata;
                             art-fallback: root.icon; rounded-art: root.round-art;
-                            preview: keys.has-focus && parent.index == root.active-index ? focus : rest;
+                            preview: PointerInput.keyboard && keys.has-focus && parent.index == root.active-index ? focus : rest;
                             activated => { root.active-index = parent.index; keys.focus(); root.open(parent.record); }
                             context-requested(x,y) => {
                                 root.active-index = parent.index; keys.focus(); root.menu-item = parent.record;
