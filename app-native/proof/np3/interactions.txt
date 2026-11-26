@@ -1,0 +1,43 @@
+PASS legacy immersive preference migrated in the saved profile
+PASS Open album: first click selects, arrows, row menu and double-click plays
+PASS Open artist: first click selects, arrows, row menu and double-click plays
+PASS Next up click: playback, seek, collapse, sidebar
+PASS Next up drag off: playback, seek, collapse, sidebar
+PASS Next up double-click: playback, seek, collapse, sidebar
+PASS Next up replace during press: playback, seek, collapse, sidebar
+PASS Next up remove during press: playback, seek, collapse, sidebar
+PASS Next click: playback, seek, collapse, sidebar
+PASS Next drag off: playback, seek, collapse, sidebar
+PASS Next double-click: playback, seek, collapse, sidebar
+PASS Next replace during press: playback, seek, collapse, sidebar
+PASS Next remove during press: playback, seek, collapse, sidebar
+PASS waveform click
+PASS waveform drag and keyboard seek
+PASS play, pause, next, previous, shuffle and repeat
+PASS mute, volume, favourite and spectrum
+PASS quality and credits, Escape and outside dismissal
+PASS empty lyrics keep the lyrics layout
+PASS collapse button and Escape
+PASS seek while queue is open
+PASS first library clicks after pointer entry and collapse
+PASS first library clicks after Ctrl+N and Escape
+PASS first library clicks after Back
+PASS Jump navigation clears a live Now Playing popup
+PASS titlebar drag, window menu and double-click maximise/restore
+PASS Jump Enter opens the selected top hit and Tab, Down, Enter opens the next album
+PASS Jump scope wrapping, chip click, empty scopes and selection after query refresh
+PASS Jump Escape restores focus, outside and Close dismiss, and back/forward work
+PASS Home, album grid/list, filter, album actions and artist popover
+PASS artist, album artist, genre and playlist routes
+PASS tracks filter, click selection, row menu and double-click playback
+PASS queue menu/clear, compact transport, seek and playback
+PASS server switcher, server editor and confirmation, settings tabs, toggles, style error and toast
+PASS diagonal seek at minimum size
+PASS narrow queue outside dismissal and collapse
+PASS first album click after collapse with an overlay queue
+PASS title bar minimise
+PASS Lyrics left, waveform and lyric seeks, full list, offset, Escape and collapse
+PASS Over colour, waveform and lyric seeks, full list, offset, Escape and collapse
+PASS Under cover, waveform and lyric seeks, full list, offset, Escape and collapse
+PASS Next up keeps the reading layout through loading, empty and synced states
+PASS narrow long CJK lyrics and reduced-motion cue advance and exit
