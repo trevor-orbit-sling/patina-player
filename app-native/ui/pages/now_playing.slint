@@ -11,6 +11,9 @@ import { ArtBackground } from "art_background.slint";
 export global NowPlayingModel {
     in-out property <image> cover;
     in-out property <image> blur;
+    in-out property <image> next-art;
+    in-out property <string> next-art-id;
+    callback load-next(string);
     in-out property <int> direction;
     in-out property <string> album;
     in-out property <string> album-id;
@@ -145,8 +148,8 @@ component PlayerControls inherits VerticalLayout {
     }
     if Playback.queue-index >= 0 && Playback.queue-index + 1 < Playback.queue.length: next-row := ActionSurface {
         debug-model: Playback.queue-id + ":" + Playback.queue[Playback.queue-index + 1].id;
-        height: root.layout < 0 ? Theme.row-2 : Theme.control; border-radius: Theme.radius-s;
-        background: self.down || self.hot ? Theme.state-press : Theme.state-hover;
+        height: Theme.row-2; border-radius: Theme.radius-s;
+        background: self.down ? Theme.state-press : self.hot ? Theme.state-hover : Theme.clear;
         property <string> next-title: Playback.queue[Playback.queue-index + 1].title;
         property <string> next-artist: Playback.queue[Playback.queue-index + 1].detail;
         label: "Next up · " + self.next-title + " · " + self.next-artist;
@@ -154,18 +157,25 @@ component PlayerControls inherits VerticalLayout {
         activated => { Playback.command("Next"); }
         HorizontalLayout {
             padding-left: Theme.space-3; padding-right: Theme.space-3; spacing: Theme.space-3;
-            Glyph { source: Icons.list-start; ink: root.panel ? Theme.roles.on-surface-variant : Theme.art-quiet; }
-            VerticalLayout { alignment: center; horizontal-stretch: 1; min-width: 0px;
-                if root.layout < 0: Caption { text: "Next up"; font-size: Theme.text-xs; color: Theme.art-quiet; }
-                Label { text: (root.layout >= 0 ? "Next up · " : "") + next-row.next-title; color: root.panel ? Theme.roles.on-surface : Theme.art-ink; font-weight: 600; }
+            Cover {
+                y: (parent.height - self.height) / 2; width: 36px; height: self.width; border-radius: Theme.radius-xs;
+                art: NowPlayingModel.next-art;
             }
-            if root.layout < 0: Caption { color: Theme.art-quiet; text: next-row.next-artist; max-width: parent.width * 0.38; }
+            VerticalLayout { alignment: center; horizontal-stretch: 1; min-width: 0px;
+                Caption { text: "Next up"; font-size: Theme.text-xs; color: root.panel ? Theme.roles.on-surface-variant : Theme.art-quiet; }
+                Label {
+                    text: next-row.next-title + (next-row.next-artist == "" ? "" : " · " + next-row.next-artist);
+                    min-width: 0px; color: root.panel ? Theme.roles.on-surface : Theme.art-ink; font-weight: 600;
+                }
+            }
         }
     }
 }
 
 export component NowPlayingPage inherits Rectangle {
     property <string> current-id: Playback.queue-id;
+    property <string> next-id: Playback.queue-index >= 0 && Playback.queue-index + 1 < Playback.queue.length ? Playback.queue[Playback.queue-index + 1].id : "";
+    changed next-id => { NowPlayingModel.load-next(self.next-id); }
     property <string> lyric-state: LyricsModel.id == self.current-id ? LyricsModel.state : "loading";
 
     property <int> layout: LyricsModel.open ? LyricsModel.layout : -1;
@@ -180,7 +190,7 @@ export component NowPlayingPage inherits Rectangle {
         }
     }
     changed current-id => { self.load-track(); }
-    init => { self.load-track(); }
+    init => { self.load-track(); NowPlayingModel.load-next(self.next-id); }
 
     if Playback.queue-id == "": EmptyState { title: "Nothing is playing"; message: "Go back to the library and play an album or a track."; icon: Icons.disc-album; }
     if Playback.queue-id != "": scroll := Flickable {
