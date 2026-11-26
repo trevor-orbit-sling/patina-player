@@ -1,10 +1,12 @@
 import { Theme, Icons, ButtonKind, Button, Caption, Label, Slider, Glyph, EmptyState, WrappedTooltip, ActionSurface, Cover } from "../../../crates/pp-ui/ui/patina.slint";
+import { CoverFlight } from "cover_flight.slint";
+import { Connection } from "onboarding.slint";
 import { QueueDrawer } from "queue.slint";
 import { InfoControl, SimilarArtist } from "info.slint";
 import { SpectrumModel, SpectrumView } from "spectrum.slint";
 import { LyricsModel, LyricsView } from "lyrics.slint";
 import { QualityControl } from "quality.slint";
-import { Shell, Playback } from "../state.slint";
+import { Shell, Playback, CoverPose } from "../state.slint";
 
 
 export global NowPlayingModel {
@@ -26,15 +28,32 @@ export global NowPlayingModel {
 component PlayerArt inherits Rectangle {
 
     in property <bool> panel;
-    Rectangle {
+    property <bool> flying: Shell.player-flight == "open" && Shell.player-flight-id == Playback.queue-id && Shell.player-flight-account == Connection.active-id && Playback.queue-id != "";
+    property <bool> arrived;
+    changed flying => { if self.flying { self.arrived = false; start-flight.start(); finish-flight.start(); } else { Shell.player-pose = art-box.settled-pose; } }
+    init => { if self.flying { start-flight.start(); finish-flight.start(); } }
+    start-flight := Timer { interval: 1ms; running: false; triggered => { self.stop(); root.arrived = true; } }
+    finish-flight := Timer { interval: 260ms; running: false; triggered => { self.stop(); if root.flying { Shell.player-flight = ""; } } }
+    art-box := Rectangle {
         property <float> ratio: NowPlayingModel.cover.height > 0 ? NowPlayingModel.cover.width / NowPlayingModel.cover.height : 1;
         width: parent.width * min(1, self.ratio);
         height: parent.height * min(1, 1 / max(0.001,self.ratio));
         border-radius: root.panel ? Theme.radius-s : Theme.radius-l;
-        drop-shadow-blur: root.panel ? 0px : Theme.shadow-cover.blur;
+        drop-shadow-blur: root.panel || root.flying ? 0px : Theme.shadow-cover.blur;
         drop-shadow-offset-y: Theme.shadow-cover.y;
         drop-shadow-color: Theme.shadow-cover.ink;
-        Cover { width: parent.width; height: parent.height; border-radius: parent.border-radius; art: NowPlayingModel.cover; }
+        property <CoverPose> settled-pose: { x: self.absolute-position.x, y: self.absolute-position.y, width: self.width, height: self.height };
+        changed settled-pose => { if !root.flying { Shell.player-pose = self.settled-pose; } }
+        init => { if !root.flying { Shell.player-pose = self.settled-pose; } }
+        if !root.flying: Cover { width: parent.width; height: parent.height; border-radius: parent.border-radius; art: NowPlayingModel.cover; }
+        if root.flying: CoverFlight {
+            art: Shell.player-flight-art; radius: art-box.border-radius;
+            source-x: Shell.player-source-x; source-y: Shell.player-source-y;
+            source-width: Shell.player-source-width; source-height: Shell.player-source-height;
+            arrived: root.arrived;
+            changed visual-pose => { Shell.player-pose = self.visual-pose; }
+            init => { Shell.player-pose = self.visual-pose; }
+        }
         ActionSurface {
             border-radius: parent.border-radius;
             label: LyricsModel.open ? "Hide lyrics" : "Show lyrics";

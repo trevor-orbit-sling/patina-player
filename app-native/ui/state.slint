@@ -1,3 +1,4 @@
+export struct CoverPose { x: length, y: length, width: length, height: length }
 export struct Entry { id: string, title: string, detail: string }
 export global Shell {
     in-out property <length> window-width: 1280px;
@@ -36,6 +37,17 @@ export global Shell {
     in-out property <length> cover-size;
     callback clear-cover(string, string);
     callback navigate-cover(string, string, image, length, length, length);
+    // Now Playing flight snapshot and the current rendered pose, in window coordinates.
+    in-out property <string> player-flight;
+    in-out property <string> player-flight-id;
+    in-out property <string> player-flight-account;
+    in-out property <image> player-flight-art;
+    in-out property <length> player-source-x;
+    in-out property <length> player-source-y;
+    in-out property <length> player-source-width;
+    in-out property <length> player-source-height;
+    in-out property <CoverPose> player-pose;
+    callback navigate-player(string, string, image, length, length, length, length);
     callback navigate(string, string);
     callback history(int);
     callback sync();

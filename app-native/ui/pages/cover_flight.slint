@@ -1,16 +1,24 @@
-import { Theme, Motion, Cover } from "../../../crates/pp-ui/ui/patina.slint";
+import { CoverPose } from "../state.slint";
+import { Theme, Motion, Cover, Icons } from "../../../crates/pp-ui/ui/patina.slint";
 
 // Two opposing scales provide translation without changing layout. At rest the
 // scales cancel; at the start their origin and ratio reproduce the source box.
 export component CoverFlight inherits Rectangle {
     in property <image> art;
-    in property <image> fallback;
+    in property <image> fallback: Icons.disc-album;
+    in property <length> radius: Theme.radius-m;
     in property <length> source-x;
     in property <length> source-y;
     in property <length> source-width;
     in property <length> source-height;
     in property <bool> arrived;
     private property <float> progress: root.arrived ? 1 : 0;
+    out property <CoverPose> visual-pose: {
+        x: root.absolute-position.x + (root.source-x - root.absolute-position.x) * root.travel,
+        y: root.absolute-position.y + (root.source-y - root.absolute-position.y) * root.travel,
+        width: root.width + (root.source-width - root.width) * root.travel,
+        height: root.height + (root.source-height - root.height) * root.travel
+    };
     private property <float> travel: Theme.reduced-motion ? 0 : 1 - root.progress;
     animate progress { duration: Theme.reduced-motion ? Theme.dur-fade : Theme.dur-cover; easing: Motion.ease-out; }
     opacity: Theme.reduced-motion ? root.progress : 1;
@@ -25,7 +33,7 @@ export component CoverFlight inherits Rectangle {
             transform-origin: { x: 0px, y: 0px };
             transform-scale-x: (1 + (root.source-width / max(1px, root.width) - 1) * root.travel) * 50%;
             transform-scale-y: (1 + (root.source-height / max(1px, root.height) - 1) * root.travel) * 50%;
-            Cover { art: root.art; fallback: root.fallback; }
+            Cover { art: root.art; fallback: root.fallback; border-radius: root.radius; }
         }
     }
 }
