@@ -193,7 +193,13 @@ export component CatalogPage inherits Rectangle {
                             favourite: parent.record.favourite; fallback: root.icon; rounded-art: root.round-art;
                             opens-on-activate: true; playback-action: root.play-badge;
                             preview: PointerInput.keyboard && keys.has-focus && parent.index == root.active-index ? focus : rest;
-                            activated => { root.active-index = parent.index; keys.focus(); root.open(parent.record); }
+                            activated => {
+                                root.active-index = parent.index;
+                                if root.detail-route == "Album" && parent.record.id != "" && !PointerInput.keyboard {
+                                    Shell.navigate-cover(parent.record.id, Connection.active-id, parent.record.art, self.absolute-position.x, self.absolute-position.y, self.width);
+                                } else { root.open(parent.record); }
+                                keys.focus();
+                            }
                             play => { Catalog.play(parent.record.id, 0); }
                             context-requested(x,y) => {
                                 root.active-index = parent.index; keys.focus(); root.menu-item = parent.record;

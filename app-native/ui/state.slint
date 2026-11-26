@@ -24,6 +24,14 @@ export global Shell {
         root.animate-queue = from-pointer;
         root.queue-open = open;
     }
+    // A pointer-only snapshot, consumed by the destination while its route matches.
+    in-out property <string> cover-id;
+    in-out property <string> cover-account;
+    in-out property <image> cover-art;
+    in-out property <length> cover-x;
+    in-out property <length> cover-y;
+    in-out property <length> cover-size;
+    callback navigate-cover(string, string, image, length, length, length);
     callback navigate(string, string);
     callback history(int);
     callback sync();

@@ -1,4 +1,4 @@
-import { Theme, Icons, ButtonKind, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Motion, PointerInput, Icons, ButtonKind, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
 import { CatalogItem } from "catalog.slint";
 import { TrackTable, TracksModel } from "track_table.slint";
 import { Shell } from "../state.slint";
@@ -82,6 +82,10 @@ export component LibraryDetail inherits Rectangle {
     private property <string> account: Connection.active-id;
     private property <int> revision: Shell.library-revision;
     private property <CatalogItem> picked;
+    private property <bool> cover-intent: root.kind == "Album" && Shell.page == "Album" && Shell.page-id == Shell.cover-id && root.account == Shell.cover-account && Shell.cover-size > 0px;
+    private property <bool> cover-arrived;
+    changed cover-intent => { if self.cover-intent { self.cover-arrived = false; cover-start.restart(); } }
+    Timer { id: cover-start; interval: 1ms; triggered => { root.cover-arrived = true; } }
     function load() {
         TracksModel.mount(root.kind, root.id);
         root.reload();
@@ -99,7 +103,7 @@ export component LibraryDetail inherits Rectangle {
         padding: Theme.space-5; spacing: Theme.space-3;
         if Details.loading: HorizontalLayout {
             height: 154px; spacing: Theme.space-4;
-            Skeleton { width: 150px; height: 150px; border-radius: root.kind == "Artist" ? 75px : Theme.radius-m; }
+            Skeleton { width: 150px; height: 150px; opacity: root.cover-intent ? 0 : 1; border-radius: root.kind == "Artist" ? 75px : Theme.radius-m; }
             VerticalLayout {
                 spacing: Theme.space-3; alignment: center;
                 Skeleton { width: 120px; height: 12px; }
@@ -117,7 +121,7 @@ export component LibraryDetail inherits Rectangle {
         if !Details.loading && Details.header.title != "": HorizontalLayout {
             height: 156px; spacing: Theme.space-4;
             Cover {
-                width: 152px; height: self.width; art: Details.header.art; fallback: root.icon;
+                width: 152px; height: self.width; art: Details.header.art; fallback: root.icon; opacity: root.cover-intent ? 0 : 1;
                 border-radius: root.kind == "Artist" ? self.width / 2 : Theme.radius-m;
             }
             VerticalLayout {
@@ -200,7 +204,10 @@ export component LibraryDetail inherits Rectangle {
                             }
                         }
                     }
-                    activated => { Shell.navigate("Album", record.id); }
+                    activated => {
+                        if !PointerInput.keyboard { Shell.navigate-cover(record.id, Connection.active-id, record.art, self.absolute-position.x, self.absolute-position.y, self.width); }
+                        else { Shell.navigate("Album", record.id); }
+                    }
                     play => { Details.action("Album", record.id, 0); }
                     context-requested(x,y) => {
                         root.picked = record;
@@ -230,4 +237,18 @@ export component LibraryDetail inherits Rectangle {
             empty-message: root.kind == "Playlist" ? "Tracks added on your server appear here." : "The server lists it but has no tracks. Try a rescan on the server.";
         }
     }
+    // The artwork is visual-only; the destination's layout remains fixed.
+    if root.cover-intent: Rectangle {
+        x: Theme.space-5; y: Theme.space-5; width: 152px; height: self.width;
+        property <float> start-scale: Shell.cover-size / self.width;
+        property <bool> glide: !Theme.reduced-motion && abs(1 - self.start-scale) > 0.02;
+        transform-origin: { x: (Shell.cover-x - self.absolute-position.x) / (1 - self.start-scale), y: (Shell.cover-y - self.absolute-position.y) / (1 - self.start-scale) };
+        transform-scale-x: self.glide && !root.cover-arrived ? self.start-scale * 100% : 100%;
+        transform-scale-y: self.transform-scale-x;
+        opacity: !self.glide && !root.cover-arrived ? 0 : 1;
+        animate transform-scale-x, transform-scale-y { duration: Theme.dur-cover; easing: Motion.ease-out; }
+        animate opacity { duration: 150ms; easing: Motion.ease-out; }
+        Cover { art: Details.header.art.width > 0 && root.cover-arrived ? Details.header.art : Shell.cover-art; fallback: root.icon; }
+    }
+
 }
