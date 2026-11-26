@@ -203,7 +203,7 @@ class Walk:
     def rect(node):
         return node.get_component_iface().get_extents(1)  # Window coordinates
 
-    def click(self, name, roles=BUTTON_ROLES, region=None, fx=0.5, fy=0.5, **kwargs):
+    def click(self, name, roles=BUTTON_ROLES, region=None, fx=0.5, fy=0.5, popup_local=False, **kwargs):
         def target():
             node = self.lookup(name, roles, region)
             if node is None:
@@ -212,7 +212,7 @@ class Walk:
                 label = node.get_name()
                 if not label or not node.get_state_set().contains(Atspi.StateType.ENABLED):
                     return None
-                return label, self.coordinates(node, fx, fy)
+                return label, self.coordinates(node, fx, fy, popup_local=popup_local)
             except (GLib.Error, AttributeError):
                 return None
 
@@ -220,7 +220,7 @@ class Walk:
         self.click_at(x, y, **kwargs)
         return label
 
-    def coordinates(self, node, fx=0.5, fy=0.5):
+    def coordinates(self, node, fx=0.5, fy=0.5, *, popup_local=False):
         parent = node.get_parent()
         while parent and parent.get_role_name() != "frame":
             parent = parent.get_parent()
@@ -241,7 +241,7 @@ class Walk:
         width, height = self.dimensions()
         x, y = rect.x + rect.width * fx, rect.y + rect.height * fy
         if in_popup and 0 <= x < frame.width and 0 <= y < frame.height:
-            if (frame.x, frame.y) == (0, 0) or not (
+            if popup_local or (frame.x, frame.y) == (0, 0) or not (
                 frame.x <= x < frame.x + frame.width and frame.y <= y < frame.y + frame.height
             ):
                 x, y = x + origin[0], y + origin[1]
@@ -637,7 +637,9 @@ def now_playing(w, baseline=False):
             w.click("Close stream quality")
             w.absent("Stream quality")
             w.click(quality)
-            w.click("From the next song")
+            # The format probe refreshes this lower button's AT-SPI node.
+            # AccessKit can return its popup-local centre inside both boxes.
+            w.click("From the next song", popup_local=True)
             w.absent("Stream quality")
         w.click(quality)
         w.click_at(300, 100)
