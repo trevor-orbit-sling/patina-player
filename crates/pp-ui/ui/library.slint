@@ -1,6 +1,6 @@
 import { WrappedTooltip } from "surfaces.slint";
 import { InputDebug } from "input-debug.slint";
-import { Theme } from "theme.slint";
+import { Theme, Motion } from "theme.slint";
 import { ActionSurface, Caption, Glyph, Label, PreviewState } from "base.slint";
 import { Icons } from "icons.slint";
 import { Button, ButtonKind } from "buttons.slint";
@@ -57,6 +57,8 @@ export component AlbumTile inherits ActionSurface {
         art := Cover {
             y: 0px; height: self.width; art: root.art; fallback: root.fallback;
             border-radius: root.rounded-art ? self.width / 2 : Theme.radius-m;
+            transform-scale: root.hot && !Theme.reduced-motion ? 102% : 100%;
+            animate transform-scale { duration: Theme.dur-press; easing: Motion.ease-out; }
         }
         if root.on: Rectangle {
             x: -3px; y: -3px; width: art.width + 6px; height: self.width;

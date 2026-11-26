@@ -32,8 +32,10 @@ export component Button inherits ActionSurface {
     accessible-checkable: kind == ButtonKind.chip || kind == ButtonKind.segment || root.selected;
     accessible-checked: root.on;
     face := Rectangle {
-        width: root.width * (root.down ? 0.97 : 1); height: (root.compact-face ? root.height - Theme.space-2 : root.height) * (root.down ? 0.97 : 1);
-        animate width, height { duration: Theme.dur-press; easing: Motion.ease-out; }
+        width: root.width; height: root.compact-face ? root.height - Theme.space-2 : root.height;
+        transform-scale-x: root.down && !Theme.reduced-motion ? 97% : 100%;
+        transform-scale-y: self.transform-scale-x;
+        animate transform-scale-x, transform-scale-y { duration: Theme.dur-press; easing: Motion.ease-out; }
         border-radius: min(root.border-radius, self.height / 2);
         background: !root.available ? (root.bare ? Theme.clear : Theme.state-hover) :
             root.accent ? (root.hot || root.down ? Theme.state-hover-primary : Theme.roles.primary) :
