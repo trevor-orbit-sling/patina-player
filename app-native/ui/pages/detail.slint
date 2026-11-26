@@ -84,8 +84,10 @@ export component LibraryDetail inherits Rectangle {
     private property <CatalogItem> picked;
     private property <bool> cover-intent: root.kind == "Album" && Shell.page == "Album" && Shell.page-id == Shell.cover-id && root.account == Shell.cover-account && Shell.cover-size > 0px;
     private property <bool> cover-arrived;
-    changed cover-intent => { if self.cover-intent { self.cover-arrived = false; cover-start.restart(); } }
+    private property <bool> cover-finished;
+    changed cover-intent => { if self.cover-intent { self.cover-arrived = false; self.cover-finished = false; cover-start.restart(); cover-finish.restart(); } }
     Timer { id: cover-start; interval: 1ms; triggered => { root.cover-arrived = true; } }
+    Timer { id: cover-finish; interval: 260ms; triggered => { root.cover-finished = true; } }
     function load() {
         TracksModel.mount(root.kind, root.id);
         root.reload();
@@ -205,7 +207,7 @@ export component LibraryDetail inherits Rectangle {
                         }
                     }
                     activated => {
-                        if !PointerInput.keyboard { Shell.navigate-cover(record.id, Connection.active-id, record.art, self.absolute-position.x, self.absolute-position.y, self.width); }
+                        if self.pointer-activation { Shell.navigate-cover(record.id, Connection.active-id, record.art, self.absolute-position.x, self.absolute-position.y, self.width); }
                         else { Shell.navigate("Album", record.id); }
                     }
                     play => { Details.action("Album", record.id, 0); }
@@ -242,13 +244,13 @@ export component LibraryDetail inherits Rectangle {
         x: Theme.space-5; y: Theme.space-5; width: 152px; height: self.width;
         property <float> start-scale: Shell.cover-size / self.width;
         property <bool> glide: !Theme.reduced-motion && abs(1 - self.start-scale) > 0.02;
-        transform-origin: { x: (Shell.cover-x - self.absolute-position.x) / (1 - self.start-scale), y: (Shell.cover-y - self.absolute-position.y) / (1 - self.start-scale) };
+        transform-origin: { x: (Shell.cover-x - self.absolute-position.x) / (abs(1 - self.start-scale) > 0.02 ? 1 - self.start-scale : 1), y: (Shell.cover-y - self.absolute-position.y) / (abs(1 - self.start-scale) > 0.02 ? 1 - self.start-scale : 1) };
         transform-scale-x: self.glide && !root.cover-arrived ? self.start-scale * 100% : 100%;
         transform-scale-y: self.transform-scale-x;
         opacity: !self.glide && !root.cover-arrived ? 0 : 1;
         animate transform-scale-x, transform-scale-y { duration: Theme.dur-cover; easing: Motion.ease-out; }
         animate opacity { duration: 150ms; easing: Motion.ease-out; }
-        Cover { art: Details.header.art.width > 0 && root.cover-arrived ? Details.header.art : Shell.cover-art; fallback: root.icon; }
+        Cover { art: Details.header.art.width > 0 && root.cover-finished ? Details.header.art : Shell.cover-art; fallback: root.icon; }
     }
 
 }

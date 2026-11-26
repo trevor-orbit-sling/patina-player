@@ -195,7 +195,7 @@ export component CatalogPage inherits Rectangle {
                             preview: PointerInput.keyboard && keys.has-focus && parent.index == root.active-index ? focus : rest;
                             activated => {
                                 root.active-index = parent.index;
-                                if root.detail-route == "Album" && parent.record.id != "" && !PointerInput.keyboard {
+                                if root.detail-route == "Album" && parent.record.id != "" && self.pointer-activation {
                                     Shell.navigate-cover(parent.record.id, Connection.active-id, parent.record.art, self.absolute-position.x, self.absolute-position.y, self.width);
                                 } else { root.open(parent.record); }
                                 keys.focus();

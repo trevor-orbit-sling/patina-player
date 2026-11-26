@@ -47,7 +47,7 @@ export component AlbumStrip inherits VerticalLayout {
                 }
             }
             activated => {
-                if root.shelf.route == "Album" && !PointerInput.keyboard {
+                if root.shelf.route == "Album" && self.pointer-activation {
                     Shell.navigate-cover(record.id, Connection.active-id, record.art, self.absolute-position.x, self.absolute-position.y, self.width);
                 } else { Shell.navigate(root.shelf.route, record.id); }
             }
