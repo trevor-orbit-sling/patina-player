@@ -281,3 +281,23 @@ Benchy's call on the variant: **A · Lyrics left is the default** (Trevor's own 
 the iPod), with **B · over colour** and **C · under cover** selectable as lyric layouts in Settings >
 Now Playing (replacing Split/Immersive), plus the 3-line / full-list toggle. Lyrics are shown by
 default; with no lyrics the layout falls back to the balanced cover view.
+
+## 9. Now Playing v3 (Trevor, 2026-11-26)
+
+Feedback after daily use: "working a lot better".
+- **Lyrics: full list only.** Drop the 3-line mode. The current line stays highlighted and auto-follows;
+  click a line to seek; manual scroll pauses following and "Back to current line" resumes.
+- **Lyrics controls hide away:** a small cog appears only while hovering (or keyboard-focusing) the
+  lyrics area; click opens a compact quick menu: layout (Lyrics left / Over colour / Under cover),
+  timing offset -0.5 / +0.5 s with the current value, and "Hide lyrics". The cog and menu are
+  translucent glass (backdrop of the blurred art, light border, soft shadow). DESIGN.md "Never:
+  glass" gets an exception for this floating lyrics menu only (decision recorded in §9 there).
+- **Background: blurred, darkened album art** filling Now Playing (heavy blur on a downscaled
+  copy done in Rust, darkened with a token scrim so text keeps >= 4.5:1), replacing the current
+  gradient, which bands ("choppy"). Add subtle dithering/noise to kill banding if any remains.
+- **Ken Burns** on that background during playback: very slow pan and zoom (scale 1.0 to ~1.12,
+  30-60 s per drift, eased, random direction per track), paused when playback is paused, off under
+  reduced motion, and a Settings > Now Playing toggle "Moving background" (S4.6.11 pause control).
+  It must stay cheap: animate a transform on one pre-blurred image, no re-blur per frame; measure
+  CPU with it on vs off.
+- Cross-fade the background to the new art on track change (320 ms colour cross-fade rule).

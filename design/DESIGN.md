@@ -240,7 +240,7 @@ base palette live. The theme mode and now playing colour settings still apply.
 - No remote fonts, remote images or scripts. Strict CSP. Fonts are bundled locally (see §9). `[check]`
 - No borders between panels. Tone steps do that job.
 - No second accent. `tertiary` is for the info banner only.
-- No uppercase tracked labels, gradient text, glow or glass.
+- No uppercase tracked labels, gradient text, glow or glass. Exception (Trevor, 2026-11-26): the floating lyrics cog and quick menu in Now Playing are translucent glass over the blurred art.
 
 ## 8. Deviations from the standards
 
