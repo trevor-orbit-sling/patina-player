@@ -58,8 +58,10 @@ export global WindowChrome {
     in-out property <[string]> left-buttons;
     in-out property <[string]> right-buttons;
     in-out property <bool> jump-open;
+    in-out property <bool> title-pressed;
     callback window-action(string);
-    callback drag(float,float);
+    callback drag();
+    callback title-click(float,float);
     callback window-menu(float,float);
     callback close-app();
 }

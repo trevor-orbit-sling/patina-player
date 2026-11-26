@@ -6,6 +6,7 @@ use slint::{
 };
 use std::{
     cell::Cell,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -44,8 +45,9 @@ pub fn install(
     ui.window().set_maximized(state.maximised);
     ui.global::<WindowChrome>().set_maximised(state.maximised);
     let weak = ui.as_weak();
-    let last = Cell::new(None::<(Instant, f32, f32)>);
-    ui.global::<WindowChrome>().on_drag(move |x, y| {
+    let last_title_click = Rc::new(Cell::new(None::<(Instant, f32, f32)>));
+    let last = last_title_click.clone();
+    ui.global::<WindowChrome>().on_title_click(move |x, y| {
         if let Some(ui) = weak.upgrade() {
             let now = Instant::now();
             if last.get().is_some_and(|(t, px, py)| {
@@ -57,13 +59,25 @@ pub fn install(
                 ui.window().set_maximized(!ui.window().is_maximized());
             } else {
                 last.set(Some((now, x, y)));
-                ui.window().with_winit_window(|w| w.drag_window());
             }
         }
     });
+    let cancel_chrome_grab = Rc::new(Cell::new(false));
+    let cancel = cancel_chrome_grab.clone();
+    let last = last_title_click.clone();
+    let weak = ui.as_weak();
+    ui.global::<WindowChrome>().on_drag(move || {
+        if let Some(ui) = weak.upgrade() {
+            last.set(None);
+            cancel.set(true);
+            ui.window().with_winit_window(|w| w.drag_window());
+        }
+    });
+    let cancel = cancel_chrome_grab.clone();
     let weak = ui.as_weak();
     ui.global::<WindowChrome>().on_window_menu(move |x, y| {
         if let Some(ui) = weak.upgrade() {
+            cancel.set(true);
             ui.window().with_winit_window(|w| {
                 w.show_window_menu(slint::winit_030::winit::dpi::LogicalPosition::new(x, y))
             });
@@ -88,10 +102,32 @@ pub fn install(
     let weak = ui.as_weak();
     let mut modifiers = slint::winit_030::winit::keyboard::ModifiersState::empty();
     ui.window().on_winit_window_event(move |window, event| {
-        use slint::winit_030::{EventResult, winit::event::WindowEvent};
+        use slint::winit_030::{
+            EventResult,
+            winit::event::{ElementState, MouseButton, WindowEvent},
+        };
         if let Some(ui) = weak.upgrade() {
             if ui.global::<pp_ui::InputDebug>().get_enabled() {
                 input.observe(&ui, event);
+            }
+            let chrome = ui.global::<WindowChrome>();
+            let leaving = matches!(
+                event,
+                WindowEvent::Focused(false) | WindowEvent::CursorLeft { .. }
+            );
+            if leaving
+                || matches!(event, WindowEvent::MouseInput { button, state, .. }
+                    if *button != MouseButton::Left
+                        || (*state == ElementState::Released && !chrome.get_title_pressed()))
+            {
+                last_title_click.set(None);
+            }
+            // Mutter can take the matching release for a native move or menu.
+            // Exit cancels Slint's grab without activating a click. Dispatch it
+            // after the TouchArea callback has returned, before the next event
+            // reaches Slint. Edge resize is handled by winit before Slint's press.
+            if cancel_chrome_grab.replace(false) || (leaving && chrome.get_title_pressed()) {
+                window.dispatch_event(slint::platform::WindowEvent::PointerExited);
             }
             match event {
                 WindowEvent::MouseInput { state, .. } if state.is_pressed() => {

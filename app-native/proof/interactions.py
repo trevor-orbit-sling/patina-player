@@ -1806,7 +1806,7 @@ def main():
         "--phase",
         choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit",
                  "next-pointer", "credit-exits", "input", "input-fuzz", "input-replacement",
-                 "input-badge", "input-focus", "input-cover", "playback-clicks", "refocus"),
+                 "input-badge", "input-focus", "input-cover", "playback-clicks", "refocus", "titlebar"),
         default="all",
     )
     parser.add_argument("--fuzz-surface", help="repeat one named screen in the input-fuzz phase")
@@ -1832,7 +1832,7 @@ def main():
     try:
         session.prepare()
         walk = Walk(session, args.binary)
-        if args.phase in ("all", "input", "input-fuzz", "input-replacement", "input-badge", "input-focus", "playback-clicks", "refocus"):
+        if args.phase in ("all", "input", "input-fuzz", "input-replacement", "input-badge", "input-focus", "playback-clicks", "refocus", "titlebar"):
             session.env["PATINA_DEBUG_INPUT"] = "0" if args.phase == "input" else "1"
         if args.phase == "input" or args.baseline:
             session.env["PATINA_LOG"] += ",input=info"
@@ -1846,7 +1846,7 @@ def main():
         if args.phase == "all" and not args.baseline:
             playback_regression(walk, config, replay)
             replay = True
-        if args.phase in ("input", "input-replacement", "input-badge", "input-focus", "input-cover", "refocus"):
+        if args.phase in ("input", "input-replacement", "input-badge", "input-focus", "input-cover", "refocus", "titlebar"):
             prepare_queue(walk, config, replay=replay, long_first=True)
             walk.loop_mode("Track")
             walk.playback(True)
@@ -1868,6 +1868,9 @@ def main():
         elif args.phase == "refocus":
             from refocus import refocus
             refocus(walk)
+        elif args.phase == "titlebar":
+            from refocus import titlebar
+            titlebar(walk)
         elif args.phase == "playback-clicks":
             playback_regression(walk, config, replay)
         elif args.phase == "input-fuzz":
@@ -1889,8 +1892,9 @@ def main():
             jump(walk, config, check_playback=True)
         elif args.phase != "narrow":
             if args.phase == "all" and not args.baseline:
-                from refocus import refocus
+                from refocus import refocus, titlebar
                 walk.playback(True)
+                titlebar(walk)
                 refocus(walk)
             prepare_queue(walk, config, check_migration=not args.baseline, replay=replay)
             walk.loop_mode("Track")
