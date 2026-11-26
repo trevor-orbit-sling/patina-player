@@ -221,7 +221,6 @@ async fn fetch(
     if let Some(cover) = blocking(move || Ok(disk_cover(&disk))).await? {
         return Ok(cover);
     }
-    cache.missing(&key)?;
     let _permit = cache
         .fetches
         .acquire()
@@ -241,6 +240,9 @@ async fn fetch(
     let bytes = if let Some(bytes) = larger {
         bytes
     } else {
+        // A missing network source must not hide a valid on-disk thumbnail
+        // that can satisfy this request at another size.
+        cache.missing(&key)?;
         let (current, client) = accounts.client().await?;
         if current != account {
             return Err(Failure::new("cover", "The music server changed."));
