@@ -222,7 +222,7 @@ mod tests {
           INSERT INTO patina_track_plays VALUES('a','repeat',unixepoch('2024-03-19'),27);
           INSERT INTO items(server,kind,id,title,folded,data,parent,plays,played,starred,created) VALUES
             ('a','track','repeat','','','{}','heard',0,NULL,NULL,NULL),
-            ('a','track','recent','','','{}','heard',50,'2024-03-18',NULL,NULL),
+            ('a','track','recent','','','{}','other-album',50,'2024-03-18',NULL,NULL),
             ('a','track','star','','','{}','heard',1,'2023-12-20','yes',NULL),
             ('a','track','old-star','','','{}','heard',0,NULL,'2023-09-01',NULL),
             ('a','track','new-star','','','{}','heard',0,NULL,'2024-03-10',NULL),
@@ -230,6 +230,7 @@ mod tests {
             ('a','track','edge','','','{}','heard',1,'2023-03-27T23:59:59Z',NULL,NULL),
             ('a','track','outside','','','{}','heard',1,'2023-03-28',NULL,NULL),
             ('a','album','heard','','','{}',NULL,0,NULL,NULL,'2024-03-10'),
+            ('a','album','other-album','','','{}',NULL,0,NULL,NULL,'2024-03-10'),
             ('a','album','fresh','Fresh','fresh','{}',NULL,0,NULL,NULL,'2024-03-01'),
             ('a','track','new','','','{}','fresh',0,NULL,NULL,NULL),
             ('a','album','old','Old','old','{}',NULL,0,NULL,NULL,'2020-01-01'),
@@ -252,7 +253,7 @@ mod tests {
             shelves.iter().map(|s| s.kind).collect::<Vec<_>>(),
             [OnRepeat, Rediscover, NeverPlayed, LastYear, NewUnplayed]
         );
-        assert_eq!(shelves[0].repeat_albums, ["heard"]);
+        assert_eq!(shelves[0].repeat_albums, ["heard", "other-album"]);
         assert_eq!(shelves[0].ids, ["repeat", "recent"]);
         assert_eq!(shelves[1].ids, ["star", "old-star", "frequent"]);
         assert_eq!(shelves[2].ids, ["fresh", "old"]);
