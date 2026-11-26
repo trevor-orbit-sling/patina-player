@@ -36,6 +36,8 @@ export component AlbumTile inherits ActionSurface {
     in property <bool> rounded-art;
     in property <image> fallback: Icons.disc-album;
     in property <bool> playback-action: true;
+    out property <bool> contains-keyboard-focus: self.focused || self.badge-focused;
+    private property <bool> badge-focused;
     callback play();
     label: title + " · " + artist;
     width: Theme.tile; height: self.width + 46px;
@@ -68,6 +70,7 @@ export component AlbumTile inherits ActionSurface {
         // Keep the hit region mounted across the hover handoff and throughout
         // the press. A press on a still-hidden badge belongs to the tile.
         play-badge := Button {
+            changed focused => { root.badge-focused = self.focused; }
             private property <bool> opened-on-press;
             private property <bool> hover-intent: root.hot || self.hot;
             private property <bool> hover-ready;

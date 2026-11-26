@@ -63,6 +63,7 @@ export component Sidebar inherits Rectangle {
             }
         }
         LibraryRow { title: "Home"; icon: Icons.house; selected: Shell.page == "Home"; activated => { Shell.navigate("Home",""); } }
+        LibraryRow { title: "For You"; icon: Icons.heart; selected: Shell.page == "For You"; activated => { Shell.navigate("For You",""); } }
         Caption { height: Theme.row; x: Theme.space-2; font-size: Theme.text-xs; font-weight: 650; text: "Library"; }
         for name[i] in ["Albums","Artists","Album artists","Genres","Tracks"]: LibraryRow {
             title: name; selected: Shell.page == name; time: Shell.counts[i];

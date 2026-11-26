@@ -153,7 +153,7 @@ Sizes are in rem so the desktop text-scale setting applies.
   maximise and close buttons placed per the desktop's button layout setting. Resize edges and
   keyboard window shortcuts must keep working. The master page's "Integrated" sketch becomes the spec.
 - **Header bar (46 px):** Back, Forward, the Jump field with its Ctrl K hint, queue toggle.
-- **Sidebar:** server switcher at the top, Home, Library, Playlists, then Settings and sync status
+- **Sidebar:** server switcher at the top, Home, For You, Library, Playlists, then Settings and sync status
   at the bottom. Order never changes.
 - **Queue:** docked from 1200 px window width, including in native Now Playing so it leaves the
   waveform and playback controls reachable. Below that it slides over the current view from the

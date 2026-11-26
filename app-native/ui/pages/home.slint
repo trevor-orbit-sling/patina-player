@@ -1,7 +1,7 @@
 import { Theme, Icons, Label, AlbumTile, SectionHeader, EmptyState, ContextMenu, Banner, Button } from "../../../crates/pp-ui/ui/patina.slint";
 import { Shell } from "../state.slint";
 export struct RecordTile {
-    id: string, title: string, artist: string, artist-id: string, art: image, favourite: bool
+    id: string, title: string, artist: string, artist-id: string, art: image, favourite: bool, album: string, album-id: string, duration: string, first-occurrence: bool
 }
 export struct HomeShelf { title: string, route: string, albums: [RecordTile] }
 export global HomeModel {
@@ -13,24 +13,19 @@ export global HomeModel {
     callback shuffle();
 }
 
-component Shelf inherits VerticalLayout {
+export component AlbumStrip inherits VerticalLayout {
     in property <HomeShelf> shelf;
     in property <bool> loading;
+    callback reveal();
+    out property <bool> can-back: strip.viewport-x < 0px;
+    out property <bool> can-forward: -strip.viewport-x + strip.width < strip.viewport-width;
+    public function scroll(direction: int) { root.move-by(direction * strip.width * 0.8); }
     private property <bool> mixes: shelf.route == "Playlist";
     private property <length> stride: Theme.tile + Theme.space-3;
     private property <RecordTile> picked;
     spacing: Theme.space-2;
     function move-by(delta: length) {
         strip.viewport-x = clamp(strip.viewport-x + delta, min(0px, strip.width - strip.viewport-width), 0px);
-    }
-    SectionHeader {
-        title: root.shelf.title;
-        Button { kind: icon; label: "Scroll " + root.shelf.title + " back"; icon: Icons.chevron-left; enabled: strip.viewport-x < 0px;
-            activated => { root.move-by(strip.width * 0.8); }
-        }
-        Button { kind: icon; label: "Scroll " + root.shelf.title + " forward"; icon: Icons.chevron-right; enabled: -strip.viewport-x + strip.width < strip.viewport-width;
-            activated => { root.move-by(-strip.width * 0.8); }
-        }
     }
     strip := Flickable {
         height: Theme.tile + 54px;
@@ -43,8 +38,9 @@ component Shelf inherits VerticalLayout {
             debug-model: record.id;
             fallback: root.mixes ? Icons.list-music : Icons.disc-album;
             opens-on-activate: true; busy: root.loading;
-            changed focused => {
-                if self.focused {
+            changed contains-keyboard-focus => {
+                if self.contains-keyboard-focus {
+                    root.reveal();
                     if self.x < -strip.viewport-x { root.move-by(-strip.viewport-x - self.x + 5px); }
                     if self.x + self.width > -strip.viewport-x + strip.width { root.move-by(-strip.viewport-x + strip.width - self.x - self.width - 5px); }
                 }
@@ -73,6 +69,22 @@ component Shelf inherits VerticalLayout {
             else { Shell.navigate("Artist", root.picked.artist-id); }
         }
     }
+}
+
+component Shelf inherits VerticalLayout {
+    in property <HomeShelf> shelf;
+    in property <bool> loading;
+    spacing: Theme.space-2;
+    SectionHeader {
+        title: root.shelf.title;
+        Button { kind: icon; label: "Scroll " + root.shelf.title + " back"; icon: Icons.chevron-left; enabled: strip.can-back;
+            activated => { strip.scroll(1); }
+        }
+        Button { kind: icon; label: "Scroll " + root.shelf.title + " forward"; icon: Icons.chevron-right; enabled: strip.can-forward;
+            activated => { strip.scroll(-1); }
+        }
+    }
+    strip := AlbumStrip { shelf: root.shelf; loading: root.loading; }
 }
 
 export component HomePage inherits Rectangle {
