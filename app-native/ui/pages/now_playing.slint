@@ -119,10 +119,10 @@ component PlayerControls inherits VerticalLayout {
             width: root.inline-controls ? root.buttons-width : parent.width;
             height: 48px; spacing: Theme.space-1; alignment: center;
             for action[i] in ["Shuffle", "Previous", "Play", "Next", "Repeat"]: DeckButton { over-art: !root.panel;
-                debug-model: i == 1 || i == 3 ? Playback.queue-id : "";
+                debug-model: i >= 1 && i <= 3 ? Playback.queue-id : "";
                 y: (parent.height - self.height) / 2; kind: i == 2 ? play : icon; large: true;
                 play-motion: i == 2;
-                playing: Playback.playing;
+                playing: i == 2 && Playback.playing;
                 height: i == 2 ? 48px : 36px;
                 icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Icons.repeat;
                 label: i == 2 && Playback.playing ? "Pause" : action;
@@ -133,7 +133,7 @@ component PlayerControls inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: Theme.space-2;
-        DeckButton { over-art: !root.panel; kind: icon; icon: Icons.heart; pop-icon: true; label: NowPlayingModel.favourite ? "Remove from favourites" : "Add to favourites"; debug-model: Playback.queue-id; selected: NowPlayingModel.favourite; activated => { NowPlayingModel.toggle-favourite(Playback.queue-id, !NowPlayingModel.favourite); } }
+        DeckButton { over-art: !root.panel; kind: icon; icon: NowPlayingModel.favourite ? Icons.heart-filled : Icons.heart; pop-icon: true; label: NowPlayingModel.favourite ? "Remove from favourites" : "Add to favourites"; debug-model: Playback.queue-id; selected: NowPlayingModel.favourite; activated => { NowPlayingModel.toggle-favourite(Playback.queue-id, !NowPlayingModel.favourite); } }
         DeckButton { over-art: !root.panel; kind: icon; icon: Icons.audio-lines; label: Theme.reduced-motion ? "Spectrum is off because reduced motion is enabled" : (SpectrumModel.on ? "Turn spectrum off" : "Turn spectrum on"); selected: SpectrumModel.on && !Theme.reduced-motion; enabled: !Theme.reduced-motion;
             Tooltip { WrappedTooltip { message: Theme.reduced-motion ? "Spectrum is off because reduced motion is enabled" : (SpectrumModel.on ? "Turn spectrum off" : "Turn spectrum on"); } }
             activated => { SpectrumModel.explicit-choice = true; SpectrumModel.on = !SpectrumModel.on; SpectrumModel.choose(SpectrumModel.on); }

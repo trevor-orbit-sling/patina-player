@@ -10,19 +10,21 @@ export component CoverFlight inherits Rectangle {
     in property <length> source-width;
     in property <length> source-height;
     in property <bool> arrived;
-    private property <float> progress: Theme.reduced-motion || root.arrived ? 1 : 0;
-    animate progress { duration: Theme.dur-cover; easing: Motion.ease-out; }
+    private property <float> progress: root.arrived ? 1 : 0;
+    private property <float> travel: Theme.reduced-motion ? 0 : 1 - root.progress;
+    animate progress { duration: Theme.reduced-motion ? Theme.dur-fade : Theme.dur-cover; easing: Motion.ease-out; }
+    opacity: Theme.reduced-motion ? root.progress : 1;
 
     Rectangle {
         transform-scale: 200%;
         transform-origin: {
-            x: -(root.source-x - root.absolute-position.x) * (1 - root.progress),
-            y: -(root.source-y - root.absolute-position.y) * (1 - root.progress)
+            x: (root.absolute-position.x - root.source-x) * root.travel,
+            y: (root.absolute-position.y - root.source-y) * root.travel
         };
         Rectangle {
             transform-origin: { x: 0px, y: 0px };
-            transform-scale-x: (1 + (root.source-width / root.width - 1) * (1 - root.progress)) * 50%;
-            transform-scale-y: (1 + (root.source-height / root.height - 1) * (1 - root.progress)) * 50%;
+            transform-scale-x: (1 + (root.source-width / max(1px, root.width) - 1) * root.travel) * 50%;
+            transform-scale-y: (1 + (root.source-height / max(1px, root.height) - 1) * root.travel) * 50%;
             Cover { art: root.art; fallback: root.fallback; }
         }
     }

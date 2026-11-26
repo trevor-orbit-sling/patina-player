@@ -1,6 +1,6 @@
 import { TraceFocus } from "input-debug.slint";
 import { Theme, Motion } from "theme.slint";
-import { ActionSurface, PreviewState, Glyph, Label } from "base.slint";
+import { ActionSurface, PreviewState, Glyph, Label, PointerInput } from "base.slint";
 import { Icons } from "icons.slint";
 
 export enum ButtonKind { standard, primary, tonal, text, danger, icon, play, chip, segment }
@@ -19,24 +19,31 @@ export component Button inherits ActionSurface {
     in property <bool> playing;
     private property <bool> play-armed;
     private property <bool> play-expected;
-    private property <string> play-model;
-    private property <float> play-progress: root.playing ? 1 : 0;
-    animate play-progress { duration: root.play-armed && root.playing == root.play-expected && root.debug-model == root.play-model ? Theme.dur-pop : 0ms; easing: Motion.ease-out; }
-    changed keyboard-actions => { root.play-armed = false; }
-    changed debug-model => { root.play-armed = false; }
+    private property <bool> animate-play-update;
+    private property <float> play-progress;
+    animate play-progress { duration: root.animate-play-update ? Theme.dur-fade : 0ms; easing: Motion.ease-in-out; }
+    init => { root.play-progress = root.playing ? 1 : 0; }
+    changed playing => {
+        if root.play-motion {
+            root.animate-play-update = root.play-armed && root.playing == root.play-expected && !PointerInput.keyboard;
+            root.play-armed = false;
+            root.play-progress = root.playing ? 1 : 0;
+        }
+    }
+    changed keyboard-actions => { root.play-armed = false; root.pop-pending = false; }
+    changed debug-model => { root.play-armed = false; root.pop-pending = false; }
     private property <bool> icon-popped;
     private property <bool> pop-pending;
-    private property <bool> pop-expected;
     private property <string> pop-model;
     changed pointer-activations => {
-        if root.play-motion && !Theme.reduced-motion { root.play-armed = true; root.play-expected = !root.playing; root.play-model = root.debug-model; play-timer.restart(); }
-        if root.pop-icon && !Theme.reduced-motion {
-            root.pop-pending = true; root.pop-expected = !root.selected;
+        if root.play-motion { root.play-armed = true; root.play-expected = !root.playing; play-timer.restart(); }
+        if root.pop-icon && !root.selected && !Theme.reduced-motion {
+            root.pop-pending = true;
             root.pop-model = root.debug-model; pending-timer.restart();
         }
     }
     changed selected => {
-        if root.pop-pending && root.selected == root.pop-expected && root.debug-model == root.pop-model && !Theme.reduced-motion {
+        if root.pop-pending && root.selected && root.debug-model == root.pop-model && !Theme.reduced-motion && !PointerInput.keyboard {
             root.pop-pending = false;
             root.icon-popped = true; pop-timer.restart();
         }
@@ -84,10 +91,12 @@ export component Button inherits ActionSurface {
             }
             if !root.icon-only: Label { text: root.label; color: root.ink; font-size: root.label-size; font-weight: root.label-weight; }
         }
-        if root.play-motion: Rectangle {
+        if root.play-motion && !root.working: Rectangle {
             width: root.icon-size; height: self.width;
-            Glyph { source: Icons.play; ink: root.ink; width: parent.width; opacity: 1 - root.play-progress; transform-scale: 100% - root.play-progress * 20%; }
-            Glyph { source: Icons.pause; ink: root.ink; width: parent.width; opacity: root.play-progress; transform-scale: 80% + root.play-progress * 20%; }
+            Glyph { source: Icons.play; ink: root.ink; width: parent.width; opacity: 1 - root.play-progress;
+                transform-scale: Theme.reduced-motion ? 100% : 100% - root.play-progress * 20%; }
+            Glyph { source: Icons.pause; ink: root.ink; width: parent.width; opacity: root.play-progress;
+                transform-scale: Theme.reduced-motion ? 100% : 80% + root.play-progress * 20%; }
         }
         if root.working: Glyph {
             source: Icons.refresh-cw; ink: root.ink;
