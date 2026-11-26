@@ -22,12 +22,21 @@ def capture(walk, name):
     return shot
 
 
-def strip(frames, path):
-    strip = Image.new("RGB", (len(frames) * 420, 248))
+def strip(frames, path, detail_box=None):
+    overview_height = 222
+    detail_height = 104 if detail_box else 0
+    label_y = overview_height + detail_height + 6
+    strip = Image.new("RGB", (len(frames) * 420, label_y + 20))
     draw = ImageDraw.Draw(strip)
     for i, (label, frame) in enumerate(frames):
-        strip.paste(frame.resize((420, 222), Image.Resampling.LANCZOS), (420 * i, 0))
-        draw.text((420 * i + 10, 228), label, fill="white")
+        strip.paste(frame.resize((420, overview_height), Image.Resampling.LANCZOS), (420 * i, 0))
+        if detail_box:
+            detail = frame.crop(detail_box)
+            # Use the same source rectangle and scale for every frame so tiny
+            # background movement remains comparable beneath the overview.
+            detail = detail.resize((420, detail_height), Image.Resampling.LANCZOS)
+            strip.paste(detail, (420 * i, overview_height))
+        draw.text((420 * i + 10, label_y), label, fill="white")
     strip.save(path)
 
 
@@ -76,6 +85,52 @@ def wrap(walk, size):
     stop(walk)
 
 
+def cog_pixels(walk):
+    """Show the floating cog on hover/focus and prove it disappears on exit."""
+    cog = walk.node("Lyrics options", ("button",))
+    rect = walk.rect(cog)
+    assert rect.width and rect.height, f"Missing cog pixels at {rect}"
+
+    def crop(name):
+        path = walk.session.profile / f"cog-{name}.png"
+        walk.session.capture(path)
+        with Image.open(path) as image:
+            box = (rect.x, rect.y, rect.x + rect.width, rect.y + rect.height)
+            return np.asarray(image.convert("RGB").crop(box)).copy()
+
+    # Pointer rests in the title bar, outside the lyrics area.
+    walk.point(30, 30)
+    time.sleep(.3)
+    hidden = crop("hidden-before")
+
+    lines = walk.rect(walk.node("Lyrics lines"))
+    walk.point(lines.x + min(80, lines.width / 3), lines.y + min(72, lines.height / 2))
+    time.sleep(.3)
+    hovered = crop("hovered")
+    delta = np.abs(hovered.astype(np.int16) - hidden.astype(np.int16))
+    changed = (delta.max(axis=2) > 8).sum()
+    assert delta.mean() > 1.0 and changed > rect.width * rect.height * .12, (
+        "Lyrics cog did not render on hover", float(delta.mean()), int(changed)
+    )
+
+    # Keyboard focus must expose the same control even after pointer exit.
+    walk.point(30, 30)
+    assert cog.get_component_iface().grab_focus(), "Could not focus lyrics cog"
+    time.sleep(.2)
+    focused = crop("focused")
+    delta = np.abs(focused.astype(np.int16) - hidden.astype(np.int16))
+    assert delta.mean() > 1.0, "Lyrics cog did not render on keyboard focus"
+
+    # Move focus away and leave the pointer outside the lyrics area; it must hide again.
+    play_button = walk.node("Play", ("button",))
+    assert play_button.get_component_iface().grab_focus(), "Could not leave lyrics cog focus"
+    walk.point(30, 30)
+    time.sleep(.3)
+    hidden_after = crop("hidden-after")
+    assert np.array_equal(hidden, hidden_after), "Lyrics cog remained visible after pointer exit"
+    print("PASS lyrics cog pixels appear on hover/focus and hide after pointer exit", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("part", choices=["matrix", "wrap", "drift", "changes"])
@@ -102,6 +157,8 @@ def main():
                     assert w.dimensions() == (1744, 921)
                     capture(w, mode + "-" + cover)
                     if mode == "dark" and cover == "warm":
+                        cog_pixels(w)
+                        w.point(30, 30)
                         w.click("Lyrics options")
                         w.node("Close lyrics options")
                         time.sleep(.4)
@@ -126,9 +183,15 @@ def main():
             frames.append((f"{t} s", Image.open(p).convert("RGB")))
         # This strip isolates the moving art from the stationary lyrics and transport.
         box = (30, 55, 1500, 160)
+        # A small background-only gradient in the gap between lyrics and cover,
+        # enlarged beneath each overview frame to make the slow drift legible.
+        detail_box = (1100, 120, 1200, 150)
         crops = [np.asarray(frame.crop(box)).astype(float) for _, frame in frames]
         assert np.abs(crops[0] - crops[-1]).mean() > .4, "Background did not drift during playback"
-        strip(frames, HERE / "drift.webp")
+        details = [np.asarray(frame.crop(detail_box)).astype(float) for _, frame in frames]
+        detail_delta = np.abs(details[0] - details[-1]).mean()
+        assert detail_delta > 1, f"Magnified background detail did not change: {detail_delta:.2f}"
+        strip(frames, HERE / "drift.webp", detail_box=detail_box)
         w.click("Pause")
         samples = []
         for i in range(2):
