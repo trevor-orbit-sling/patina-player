@@ -1,5 +1,6 @@
 """Private Mutter/AT-SPI and PipeWire services for the native proof."""
 
+from contextlib import contextmanager
 import os
 import subprocess as sp
 import time
@@ -232,7 +233,8 @@ class Session:
                     proc.kill()
                     proc.wait()
 
-    def capture(self, destination):
+    @contextmanager
+    def window_stream(self):
         """Capture the focused app with Mutter's PipeWire stream on this private bus."""
         name = "org.gnome.Mutter.ScreenCast"
 
@@ -270,12 +272,18 @@ class Session:
                 time.sleep(0.01)
             self.bus.signal_unsubscribe(signal)
             assert node, "No PipeWire screen capture node"
+            yield node[0]
+        finally:
+            call(path, name + ".Session", "Stop")
+
+    def capture(self, destination):
+        with self.window_stream() as node:
             sp.run(
                 [
                     "gst-launch-1.0",
                     "-q",
                     "pipewiresrc",
-                    "path=" + str(node[0]),
+                    "path=" + str(node),
                     "num-buffers=1",
                     "!",
                     "videoconvert",
@@ -289,5 +297,3 @@ class Session:
                 check=True,
                 timeout=12,
             )
-        finally:
-            call(path, name + ".Session", "Stop")

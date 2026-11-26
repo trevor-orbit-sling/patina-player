@@ -71,6 +71,7 @@ class Walk:
         self.trace = None
         self.position = None
         self.size = None
+        self.popup_origin = None
 
     def start(self, binary=None, log="native"):
         if self.trace:
@@ -182,7 +183,6 @@ class Walk:
 
     @staticmethod
     def rect(node):
-        node.clear_cache()
         return node.get_component_iface().get_extents(1)  # Window coordinates
 
     def click(self, name, roles=BUTTON_ROLES, region=None, fx=0.5, fy=0.5, **kwargs):
@@ -194,19 +194,24 @@ class Walk:
         return label
 
     def coordinates(self, node, fx=0.5, fy=0.5):
+        rect = self.rect(node)
+        width, height = self.dimensions()
+        x, y = rect.x + rect.width * fx, rect.y + rect.height * fy
         parent = node.get_parent()
         while parent and parent.get_role_name() != "frame":
             parent = parent.get_parent()
         if parent and not parent.get_name():
-            # Embedded Slint popups briefly publish their rows at (0,0) before
-            # the frame is placed at its anchor. Wait for window coordinates.
-            def placed():
-                frame, item = self.rect(parent), self.rect(node)
-                return (frame.x or frame.y) and frame.x <= item.x < frame.x + frame.width and frame.y <= item.y < frame.y + frame.height
-            until(placed, "Popup item has not been positioned")
-        rect = self.rect(node)
-        width, height = self.dimensions()
-        x, y = rect.x + rect.width * fx, rect.y + rect.height * fy
+            frame = self.rect(parent)
+            # AccessKit may switch to popup-local bounds after a reactive
+            # update, including resetting the popup frame's own origin to zero.
+            if frame.x or frame.y:
+                self.popup_origin = (frame.x, frame.y)
+            origin = self.popup_origin
+            if origin and 0 <= x < frame.width and 0 <= y < frame.height:
+                if (frame.x, frame.y) == (0, 0) or not (
+                    frame.x <= x < frame.x + frame.width and frame.y <= y < frame.y + frame.height
+                ):
+                    x, y = x + origin[0], y + origin[1]
         assert rect.width and rect.height and 0 <= x < width and 0 <= y < height, (
             node.get_name(),
             (x, y),
@@ -322,7 +327,7 @@ def prepare_queue(w, config, size=(1280, 800), check_migration=False):
     if check_migration:
         # Exercise startup migration on the isolated account and keep unrelated fields.
         views.setdefault("ui", {}).setdefault("lyrics", {}).update(
-            layout="immersive", proof=True
+            layout="immersive", fullList=False, proof=True
         )
     path.write_text(json.dumps(views))
     prefs_path = config / "prefs.json"
@@ -474,9 +479,9 @@ def now_playing(w, baseline=False):
     check("quality and credits, Escape and outside dismissal", popups)
 
     if not baseline:
-        w.node("No lyrics for this song")
-        w.absent("Lyric window")
-        print("PASS absent lyrics fall back to the balanced player", flush=True)
+        w.node("No lyrics yet for this one")
+        w.node("Lyrics options")
+        print("PASS empty lyrics keep the lyrics layout", flush=True)
 
     def collapse():
         if not w.lookup("Back to library"):
@@ -588,6 +593,16 @@ def next_pointer(w):
             w.click(lambda label: label.startswith("Albums · "), ("list item",))
             w.node("Filter albums", ("entry",))
             print(f"PASS {'Next up' if target == row else 'Next'} {gesture}: playback, seek, collapse, sidebar", flush=True)
+    w.click("Open Now Playing")
+    w.click("Playback position", ("slider",), fx=0)
+    for _ in range(3):
+        if w.mpris("Metadata").get("xesam:title") == TRACK + "1":
+            break
+        w.click("Previous")
+        w.click("Playback position", ("slider",), fx=0)
+    w.playing(TRACK + "1")
+    w.click("Back to library")
+    w.click("Home", ("list item",))
 
 
 def credit_exits(w):
@@ -685,7 +700,7 @@ def now_playing_exit(w):
         w.node("Recently added")
 
     open_player(False)
-    w.node("No lyrics for this song")
+    w.node("No lyrics yet for this one")
     quality()
     w.click("Close stream quality")
     w.click("Playback position", ("slider",), fx=0.68)
@@ -1158,7 +1173,7 @@ def queue_and_transport(w):
     w.key(ESC)
     w.absent("Stream quality")
     w.click("Lyrics", region=transport)
-    w.node("No lyrics for this song")
+    w.node("No lyrics yet for this one")
     w.key(ESC)
     w.node("Open Now Playing")
     w.click("Toggle queue")
@@ -1300,6 +1315,12 @@ def settings(w):
         )
     w.click("Lyrics left", ("radio button",))
     w.checked("Lyrics left", True, ("radio button",))
+    w.point(680, 620)
+    w.input("wheel 5")
+    for enabled in (False, True):
+        w.click("Moving background")
+        until(lambda: json.loads(layout_preferences.read_text())["ui"]["nowPlaying"]["movingBackground"] == enabled,
+              "Moving background preference did not persist")
     tab("Shortcuts", "Jump to music or an action")
     tab("Styles", "Import style")
     w.fill("Style file", str(w.session.profile / "missing-style.json"))
@@ -1378,15 +1399,15 @@ def narrow(w, config, baseline):
         print("PASS first album click after collapse with an overlay queue", flush=True)
 
 
-def mockup_fixture(profile):
+def mockup_fixture(profile, variant="warm"):
     """Use the approved demo's own cues and artwork in the Slint proof window."""
     page = (ROOT / "design/mockups/now-playing-v2.html").read_text()
     cues = ast.literal_eval(
         re.search(r"const cues = (\[.*?\]);", page, re.S)[1].replace("null", "None")
     )
     covers = json.loads(re.search(r"const cards = (\{.*?\});", page)[1])
-    cover = profile / "warm.webp"
-    cover.write_bytes(base64.b64decode(covers["warm"].split(",", 1)[1]))
+    cover = profile / f"{variant}.webp"
+    cover.write_bytes(base64.b64decode(covers[variant].split(",", 1)[1]))
     lines = profile / "mockup-cues.json"
     lines.write_text(json.dumps(cues))
     return {"PP_FIXTURE_COVER": str(cover), "PP_FIXTURE_CUES": str(lines)}
@@ -1395,6 +1416,7 @@ def mockup_fixture(profile):
 def synced_lyrics(w):
     fixture = ROOT / "target/debug/examples/np_fixture"
     w.session.env.update(mockup_fixture(w.session.profile))
+    w.session.env["PP_FIXTURE_NEXT_COVER"] = mockup_fixture(w.session.profile, "cool")["PP_FIXTURE_COVER"]
     w.start(fixture, "lyrics-fixture")
     log = w.session.profile / "lyrics-fixture.log"
 
@@ -1408,7 +1430,7 @@ def synced_lyrics(w):
     def open_player():
         w.click("Open Now Playing")
         w.node("Synced lyrics")
-        w.checked("3 lines", True, ("radio button",))
+        w.node("Lyrics lines")
 
     for i, label in enumerate(LYRIC_LAYOUTS):
         if i:
@@ -1419,7 +1441,7 @@ def synced_lyrics(w):
             open_player()
         else:
             w.node("Synced lyrics")
-            w.checked("3 lines", True, ("radio button",))
+            w.node("Lyrics lines")
             w.click("Playback position", ("slider",), fx=79.5 / 242)
             w.click("Play")
             w.node("Line 15 of 40")
@@ -1450,22 +1472,49 @@ def synced_lyrics(w):
         )
         sought(105, f"{label} lyric")
         w.node("Line 19 of 40")
-        w.click("Full list", ("radio button",))
-        w.checked("Full list", True, ("radio button",))
         viewport = w.rect(w.node("Lyrics lines"))
         w.point(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2)
         w.input("wheel 3")
         w.click("Back to current line")
-        w.click("3 lines", ("radio button",))
-        w.checked("3 lines", True, ("radio button",))
+        # The list owns one keyboard stop. Shift+Tab reaches the floating cog.
+        w.session.chord(0xFFE1, 0xFF09)
+        w.key(28)
+        w.node("Close lyrics options")
+        w.key(ESC)
+        w.absent("Close lyrics options")
+        w.click("Lyrics options")
+        w.node("Close lyrics options")
+        time.sleep(0.35)
+        alternate = LYRIC_LAYOUTS[(i + 1) % len(LYRIC_LAYOUTS)]
+        w.click(alternate, ("radio button",))
+        w.checked(alternate, True, ("radio button",))
+        until(lambda: w.rect(w.node("Lyrics lines")).x != viewport.x
+              or w.rect(w.node("Lyrics lines")).width != viewport.width,
+              "Quick menu did not move the lyrics column")
+        w.click(label, ("radio button",))
+        w.checked(label, True, ("radio button",))
         w.click("Advance lyrics by half a second")
         w.node("0.5 s")
         w.click("Delay lyrics by half a second")
         w.node("0 s")
-        w.click("Hide lyrics", ("toggle button",))
-        w.absent("Lyric window")
+        w.click("Close lyrics options")
+        w.absent("Close lyrics options")
+        w.click("Lyrics options")
+        w.node("Close lyrics options")
+        w.click_at(30, 90)
+        w.absent("Close lyrics options")
+        w.click("Lyrics options")
+        w.node("Close lyrics options")
+        time.sleep(0.35)
+        hide = until(lambda: next((n for label, role, n in w.session.nodes()
+                                   if label == "Hide lyrics" and role == "button"
+                                   and n.get_parent().get_role_name() == "frame"
+                                   and not n.get_parent().get_name()), None),
+                     "Missing Hide lyrics in the open menu")
+        w.click_at(*w.coordinates(hide))
+        w.absent("Lyrics lines")
         w.click("Show lyrics", ("button",), region=lambda r: r.width > 100)
-        w.node("Lyric window")
+        w.node("Lyrics lines")
         w.key(ESC)
         w.node("Open Now Playing")
         open_player()
@@ -1476,10 +1525,20 @@ def synced_lyrics(w):
             flush=True,
         )
 
+    open_player()
+    for title, state in (("After the Rain", "No lyrics yet for this one"), ("Field Notes", "Synced lyrics")):
+        seek = w.rect(w.node("Playback position", ("slider",)))
+        w.click(lambda n: n.startswith("Next up · " + title))
+        for status in ("Loading lyrics…", state):
+            w.node(status)
+            w.node("Lyrics lines")
+            assert abs(w.rect(w.node("Playback position", ("slider",))).x - seek.x) < 2
+    print("PASS Next up keeps the reading layout through loading, empty and synced states", flush=True)
+
     # Exercise the long-title and CJK data independently of the mockup fixture.
     w.app.terminate()
     w.app.wait(15)
-    for key in ("PP_FIXTURE_CUES", "PP_FIXTURE_COVER"):
+    for key in ("PP_FIXTURE_CUES", "PP_FIXTURE_COVER", "PP_FIXTURE_NEXT_COVER"):
         w.session.env.pop(key, None)
     w.session.env.update(
         PP_FIXTURE_LAYOUT="c", PP_FIXTURE_SIZE="900x600", PP_FIXTURE_REDUCED_MOTION="1"
@@ -1490,8 +1549,7 @@ def synced_lyrics(w):
     w.click("Play")
     w.node("Line 52 of 400")
     w.click("Pause")
-    w.click("Full list", ("radio button",))
-    w.checked("Full list", True, ("radio button",))
+    w.node("Lyrics lines")
     w.key(ESC)
     w.node("Open Now Playing")
     print(
@@ -1580,6 +1638,9 @@ def main():
             prepare_queue(walk, config, check_migration=not args.baseline)
             if args.phase in ("all", "credit-exits") and not args.baseline:
                 credit_exits(walk)
+                if args.phase == "all":
+                    # Artist Play all follows its table order. Reinstate the known album order.
+                    prepare_queue(walk, config)
             if args.phase in ("all", "next-pointer") and not args.baseline:
                 next_pointer(walk)
             if args.phase == "all":

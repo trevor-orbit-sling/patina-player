@@ -1,4 +1,4 @@
-# Native interaction regression (N.5 and Now Playing plan §8)
+# Native interaction regression (N.5 and Now Playing plan §§8–9)
 
 Run `just native-interactions` on the Fedora development machine with the seeded local Navidrome available at `127.0.0.1:4533`. If the fixture is missing, use `just navidrome-up` and `just navidrome-seed` first. The default run imports the full development library into a fresh mirror. The build is a debug build under the repository-wide cargo lock.
 
@@ -9,11 +9,12 @@ The walkthrough runs through `app/proof/tools/headless.sh` with a private Mutter
 The default run covers:
 
 - Onboarding, the title bar's drag and window menu, maximise and restore, and the navigation history.
-- The balanced cover fallback for tracks without lyrics. Now Playing and compact transport playback, shuffle, repeat, mute, volume and seek, popover selection and dismissal, collapse, Escape and the "Next up" action.
+- An empty lyrics column on tracks without lyrics, and the balanced cover view when lyrics are hidden. Now Playing and compact transport playback, shuffle, repeat, mute, volume and seek, popover selection and dismissal, collapse, Escape and the "Next up" action.
+- Next up and Next accept clicks, double-clicks and drags off. Replacing or removing the pressed model during the gesture leaves the transport, waveform and navigation interactive. Album and artist actions in the info popover accept the first subsequent track selection, keyboard move, context click and double-click. The album proof compares keyboard and pointer selection pixels and checks the actual cached row art.
 - The docked queue alongside an operable waveform, narrow outside dismissal, queue reordering and a track drop into the queue.
 - Jump result activation and dismissal, Home, grid and list browsing, filter controls, track table selection and context actions, album, artist, genre and playlist routes.
 - The server switcher, the connection editor and confirmation dialog, every Settings tab, style failure feedback and dismissible diagnostic toasts.
-- A synced fixture based on the approved mockup. It selects Lyrics left, Over colour and Under cover from Settings, seeks from the waveform and the next lyric cue, toggles the full list, scrolls and resumes follow, nudges the offset, and exits with Escape and Collapse. It also exercises automatic cue advancement and keyboard seeking, plus a 400-line CJK fixture at 900×600 with reduced motion.
+- A synced fixture based on the approved mockup. It selects Lyrics left, Over colour and Under cover from Settings, seeks from the waveform and the next lyric cue, opens the floating menu by keyboard and pointer, changes layout, scrolls and resumes follow, adjusts the offset, and exits with Escape and Collapse. It also exercises automatic cue advancement and keyboard seeking, plus a 400-line CJK fixture at 900×600 with reduced motion.
 
 For a local retest after the initial mirror sync, run `just native-interactions --replay <printed-profile-basename>`. Replay is restricted to this proof's directories under `target/native-proof` and verifies the saved server address. For development, `--phase narrow`, `--phase library` and `--phase settings` limit the walk. `just native-interactions --phase lyrics` runs the synced fixtures in the private compositor without syncing the library. The default command uses a fresh profile and runs all phases.
 
