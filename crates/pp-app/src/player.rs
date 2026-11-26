@@ -244,14 +244,19 @@ impl Control {
         spectrum: Spectrum,
         settings: Arc<crate::settings::Settings>,
         events: tokio::sync::broadcast::Sender<Event>,
-        mirror: library::Mirror,
+        mirror: pp_library::Library,
     ) -> std::io::Result<Self> {
-        let (history, plays) = mpsc::channel::<(String, String)>();
+        let (history, plays) = mpsc::channel::<(String, String, bool)>();
         std::thread::Builder::new()
             .name("patina-play-history".into())
             .spawn(move || {
-                while let Ok((server, track)) = plays.recv() {
-                    if let Err(error) = mirror.record_play(&server, &track) {
+                while let Ok((server, track, qualified)) = plays.recv() {
+                    let result = if qualified {
+                        mirror.record_play(&server, &track)
+                    } else {
+                        mirror.record_start(&server, &track)
+                    };
+                    if let Err(error) = result {
                         tracing::warn!("could not record play: {error}");
                     }
                 }
@@ -416,7 +421,7 @@ struct Engine {
     events: mpsc::Receiver<PlayerEvent>,
     state: pp_audio::PlayerState,
     entries: HashMap<pp_audio::TrackId, Entry>,
-    history: Option<mpsc::Sender<(String, String)>>,
+    history: Option<mpsc::Sender<(String, String, bool)>>,
 }
 
 impl Engine {
@@ -504,10 +509,13 @@ impl Engine {
                         "Playback encountered an audio error.",
                     ))
                 }
-                PlayerEvent::Played(id) => {
+                PlayerEvent::Played(id) | PlayerEvent::NowPlaying(id) => {
                     if let (Some(history), Some(entry)) = (&self.history, self.entries.get(&id)) {
-                        let _ = history
-                            .send((entry.media.server.clone(), entry.media.track_id.clone()));
+                        let _ = history.send((
+                            entry.media.server.clone(),
+                            entry.media.track_id.clone(),
+                            matches!(event, PlayerEvent::Played(_)),
+                        ));
                     }
                 }
                 // Server writes are never dispatched.
@@ -520,7 +528,7 @@ impl Engine {
 
 #[derive(Default)]
 struct Playback {
-    history: Option<mpsc::Sender<(String, String)>>,
+    history: Option<mpsc::Sender<(String, String, bool)>>,
     profiles: HashMap<String, pp_audio::DeviceProfile>,
     preferred_device: Option<pp_audio::DeviceId>,
     engine: Option<Engine>,
@@ -1710,6 +1718,12 @@ impl crate::QueueApi<'_> {
     }
 }
 
+pub enum ShelfAction {
+    Play,
+    Shuffle,
+    Append,
+}
+
 impl crate::PlayerApi<'_> {
     action!(set_repeat(repeat: Repeat) => Intent::Repeat(repeat));
     pub async fn set_shuffle(&self, shuffle: bool) -> Result<(), Failure> {
@@ -1801,6 +1815,54 @@ impl crate::PlayerApi<'_> {
         let control = &self.0.core.control;
         control.request(Intent::ReloadQuality(queue_id)).await?;
         Ok(control.view.borrow().state.clone())
+    }
+
+    /// Expand exactly the displayed shelf, in display and disc order, under the account lock.
+    pub async fn play_shelf(
+        &self,
+        server: String,
+        ids: Vec<String>,
+        albums: bool,
+        action: ShelfAction,
+    ) -> Result<(), Failure> {
+        let app = self.0;
+        let accounts = &app.core.accounts;
+        let _ops = accounts.operations.lock().await;
+        if accounts.id().as_deref() != Some(&server) {
+            return Ok(());
+        }
+        let mut tracks = if albums {
+            let mirror = app.core.mirror.clone();
+            blocking(move || {
+                let conn = mirror.open()?;
+                let tx = conn.unchecked_transaction()?;
+                let mut query = tx.prepare("SELECT id FROM items WHERE server=? AND kind='track' AND parent=? ORDER BY disc,number,id")?;
+                let mut tracks = Vec::new();
+                for id in ids {
+                    for row in query.query_map([&server, &id], |r| r.get::<_, String>(0))? {
+                        tracks.push(row?);
+                    }
+                }
+                Ok(tracks)
+            }).await?
+        } else {
+            ids
+        };
+        if tracks.is_empty() {
+            return Ok(());
+        }
+        if matches!(action, ShelfAction::Shuffle) {
+            fastrand::shuffle(&mut tracks);
+        }
+        match action {
+            ShelfAction::Append => {
+                app.core
+                    .control
+                    .request(Intent::Append(prepare(app, tracks).await?, None))
+                    .await
+            }
+            _ => replace(app, tracks, 0).await,
+        }
     }
 
     pub async fn play_now(
@@ -2074,8 +2136,7 @@ mod refill_tests {
     #[tokio::test]
     async fn stale_refills_are_rejected_after_queue_replacement() {
         let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
-        let _library = pp_library::Library::open(dir.path().join("library.sqlite")).unwrap();
-        let mirror = crate::library::Mirror::new(dir.path()).unwrap();
+        let mirror = pp_library::Library::open(dir.path().join("library.sqlite")).unwrap();
         let settings = Arc::new(crate::settings::Settings::load(dir.path()));
         let (events, _) = tokio::sync::broadcast::channel(16);
         let control = Control::start(Default::default(), settings, events, mirror).unwrap();
