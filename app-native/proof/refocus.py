@@ -119,6 +119,22 @@ def titlebar(w):
         protocol.read()
         return protocol.focused
 
+    def click_to_focus(label, peer_point, absolute, destination):
+        w.move(*(a - b for a, b in zip(absolute, peer_point)))
+
+        def over_titlebar():
+            native.read()
+            return native.position is not None and math.dist(native.position, bar) < 2
+
+        until(over_titlebar, "Pointer did not enter the unfocused title bar")
+        assert not focused(native)
+        offset = native.offset
+        w.button("down")
+        w.button("up")
+        until(lambda: focused(native), "Title-bar click did not focus Patina")
+        first_sidebar_click(label, offset, destination)
+        assert not MOVE.search(trace_since(offset)), "Title-bar click-to-focus requested a move"
+
     for status in ("Playing", "Paused"):
         w.playback(status == "Playing")
         origin, _ = stage_origin(w, native, centre)
@@ -160,19 +176,13 @@ def titlebar(w):
                            for x in range(80, width, 240)],
             )
             absolute = tuple(a + b for a, b in zip(moved_origin, bar))
-            w.move(*(a - b for a, b in zip(absolute, peer_point)))
-            def over_titlebar():
-                native.read()
-                return native.position is not None and math.dist(native.position, bar) < 2
+            click_to_focus(f"{status} after click-to-focus on title bar", peer_point, absolute, "Albums")
 
-            until(over_titlebar, "Pointer did not enter the unfocused title bar")
-            assert math.dist(native.position, bar) < 2 and not focused(native)
-            offset = native.offset
-            w.button("down")
-            w.button("up")
-            until(lambda: focused(native), "Title-bar click did not focus Patina")
-            first_sidebar_click(f"{status} after click-to-focus on title bar", offset, "Albums")
-            assert not MOVE.search(trace_since(offset)), "Title-bar click-to-focus requested a move"
+            alt_tab(w)
+            until(lambda: focused(other), "Alt+Tab did not focus the fixture")
+            stage_origin(w, other, [peer_point])
+            click_to_focus(f"{status} after Alt+Tab away and click-to-focus",
+                           peer_point, absolute, "Artists")
 
             peer.send_signal(signal.SIGUSR1)
             until(lambda: f".set_window_geometry(0, 0, {width}, {height})" in other.path.read_text(),
@@ -187,7 +197,7 @@ def titlebar(w):
             offset = native.offset
             w.button("down")
             w.button("up")
-            first_sidebar_click(f"{status} after Alt+Tab and stationary title click", offset, "Artists")
+            first_sidebar_click(f"{status} after Alt+Tab and stationary title click", offset, "Albums")
             assert not MOVE.search(trace_since(offset)), "Stationary title click requested a move"
             assert w.mpris("PlaybackStatus") == status
             w.screenshot(f"titlebar-{status.lower()}")
