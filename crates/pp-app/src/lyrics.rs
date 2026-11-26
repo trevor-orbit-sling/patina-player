@@ -169,10 +169,12 @@ impl crate::LyricsApi<'_> {
         if result.is_none() {
             let original = client.get_song(&track.id).await?;
             let cache = &app.core.audio_cache;
+            let activity = client.activity();
             let source = cache
                 .get()
                 .await?
-                .source(original_stream(&server, &client, &original));
+                .source(original_stream(&server, &client, &original))
+                .observe_requests(move |ok, elapsed| activity.record_stream(ok, elapsed));
             result = blocking(move || {
                 let lyrics = pp_audio::embedded_lyrics(&source).map_err(|_| {
                     Failure::new("lyrics", "Could not read the original file’s lyrics.")

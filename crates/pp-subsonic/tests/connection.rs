@@ -48,6 +48,13 @@ async fn policy_and_authentication() {
     assert!(!query.contains_key("p"));
     assert_eq!(query["t"].len(), 32);
     assert!(matches!(c.ping().await, Err(Error::Unreachable)));
+    let traffic = c.activity().snapshot();
+    assert_eq!(
+        (traffic.requests, traffic.errors, traffic.rows.len()),
+        (1, 1, 1)
+    );
+    assert_eq!(traffic.rows[0].operation, "Check connection");
+    assert!(!traffic.rows[0].ok);
     let c = local(url, "issued-key", AuthMode::ApiKey, None);
     let a = c.stream_url("x", Some(320), Some("mp3"));
     let query: std::collections::HashMap<_, _> = a.as_url().query_pairs().collect();

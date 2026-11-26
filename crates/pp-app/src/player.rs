@@ -176,7 +176,11 @@ impl Media {
             );
             request.extension = Some(format.into());
         }
-        let source = self.cache.source(request);
+        let activity = self.client.activity();
+        let source = self
+            .cache
+            .source(request)
+            .observe_requests(move |ok, elapsed| activity.record_stream(ok, elapsed));
         if self.quality.format.is_some() {
             source.without_ranges()
         } else {

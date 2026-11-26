@@ -80,6 +80,7 @@ impl StreamCache {
             request: Arc::new(request),
             key,
             transfer: Arc::new(TransferState::default()),
+            observer: None,
         }
     }
 
@@ -275,9 +276,20 @@ pub struct StreamSource {
     request: Arc<StreamRequest>,
     key: String,
     transfer: Arc<TransferState>,
+    observer: Option<RequestObserver>,
 }
 
+type RequestObserver = Arc<dyn Fn(bool, Duration) + Send + Sync>;
 impl StreamSource {
+    /// Reports completed network requests (including retries), excluding disk cache hits.
+    pub fn observe_requests(
+        mut self,
+        observer: impl Fn(bool, Duration) + Send + Sync + 'static,
+    ) -> Self {
+        self.observer = Some(Arc::new(observer));
+        self
+    }
+
     /// Use an ordinary GET for a representation produced by a live transcoder.
     pub fn without_ranges(self) -> Self {
         self.transfer.sequential_only.store(true, Relaxed);
@@ -562,9 +574,14 @@ impl StreamSource {
                     bytes = 0,
                     "Subsonic HTTP request failed"
                 );
+                if let Some(observe) = &self.observer {
+                    observe(false, started.elapsed());
+                }
                 http_error(error)
             })
             .map(|response| TrackedResponse {
+                observer: self.observer.clone(),
+                failed: false,
                 response,
                 started,
                 bytes: 0,
@@ -627,6 +644,8 @@ struct Page {
 }
 
 struct TrackedResponse {
+    observer: Option<RequestObserver>,
+    failed: bool,
     response: Response,
     started: Instant,
     bytes: u64,
@@ -640,13 +659,22 @@ impl std::ops::Deref for TrackedResponse {
 }
 impl Read for TrackedResponse {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.response.read(buf)?;
+        let n = self
+            .response
+            .read(buf)
+            .inspect_err(|_| self.failed = true)?;
         self.bytes += n as u64;
         Ok(n)
     }
 }
 impl Drop for TrackedResponse {
     fn drop(&mut self) {
+        if let Some(observe) = &self.observer {
+            observe(
+                !self.failed && self.status().is_success(),
+                self.started.elapsed(),
+            );
+        }
         tracing::info!(
             http_method = "GET",
             endpoint = self.endpoint,

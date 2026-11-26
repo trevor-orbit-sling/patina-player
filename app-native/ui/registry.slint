@@ -26,7 +26,7 @@ import { SettingsPage } from "pages/settings.slint";
 import { Theme, Icons, EmptyState } from "../../crates/pp-ui/ui/patina.slint";
 export { HomeModel, RecordTile, HomeShelf } from "pages/home.slint";
 export { Appearance, Setting, Choice } from "pages/appearance.slint";
-export { Connection } from "pages/onboarding.slint";
+export { Connection, ServerRequestRow } from "pages/onboarding.slint";
 component PageHost inherits Rectangle {
     if Shell.page == "Now Playing": NowPlayingPage {}
     if Shell.page == "For You": ForYouPage {}

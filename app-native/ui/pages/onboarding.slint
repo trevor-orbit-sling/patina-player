@@ -2,7 +2,12 @@ import { Theme, Icons, Label, Caption, Button, Field, Checkbox, SectionHeader, G
 import { Shell, Entry } from "../state.slint";
 import { AppearancePanel } from "appearance.slint";
 
+export struct ServerRequestRow { age: string, operation: string, ok: bool, duration: string }
 export global Connection {
+    in-out property <[ServerRequestRow]> activity;
+    in-out property <string> activity-summary;
+    in-out property <string> activity-account;
+    callback refresh-activity();
     in-out property <string> active-id;
     in-out property <string> edit-id;
     in-out property <bool> api-key;

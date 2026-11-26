@@ -8,7 +8,8 @@ The walkthrough runs through `app/proof/tools/headless.sh` with a private Mutter
 
 The default run covers:
 
-- For You shelves from a dated history fixture, tile navigation during playback and while paused, shelf play/shuffle/queue, and distinct playing, keyboard and multi-selection row fills. Run this group with `just native-interactions --phase for-you`.
+- For You shelves from a dated history fixture, tile navigation during playback and while paused, shelf play/shuffle/queue, and the playing equaliser, keyboard focus and neutral multi-selection fill. Run this group with `just native-interactions --phase for-you`.
+- The Next up preview plays its displayed track. The server switcher shows recent dev-server traffic and updates as the requests expire. Run `just native-interactions --phase server-activity`.
 - Onboarding, the title bar's drag and window menu, maximise and restore, and the navigation history.
 - Playback regression on the short Sine Suite and four-minute Shared Voices fixtures. Sidebar, album tile, track row, transport, Now Playing, lyrics cog and Settings clicks run while Shared Voices is playing and again while paused. The checks use 80, 110 and 150 ms holds, verify the visible action and reject unintended seeks or playback restarts. A Settings tab keeps its press while history changes the panel below it.
 - An empty lyrics column on tracks without lyrics, and the balanced cover view when lyrics are hidden. Now Playing and compact transport playback, shuffle, repeat, mute, volume and seek, popover selection and dismissal, collapse, Escape and the "Next up" action.
