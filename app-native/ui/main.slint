@@ -1,3 +1,4 @@
+import { HitOutlines, InputDebug, TraceFocus, TraceTouch } from "../../crates/pp-ui/ui/input-debug.slint";
 import { PatinaWindow, Theme, Icons, Button, ActionSurface, Keycap, Glyph, Caption, Field, Toast, Popover, EmptyState } from "../../crates/pp-ui/ui/patina.slint";
 import { Shell, Playback, WindowChrome } from "state.slint";
 export { Shell, Playback, Entry } from "state.slint";
@@ -31,11 +32,12 @@ export component ShellWindow inherits PatinaWindow {
     property <int> onboarding-step: Shell.step;
     changed onboarding-step => { route-focus.start(); }
     forward-focus: commands;
-    commands := FocusScope {
+    commands := TraceFocus {
+        debug-name: "Window shortcuts";
         width: root.width; height: root.height;
         focus-on-tab-navigation: false;
         init => { self.focus(); }
-        capture-key-pressed(e) => {
+        capture-key-down(e) => {
             if Shell.step < 0 && Shell.queue-open && e.text == Key.Escape { Shell.show-queue(false, false); return accept; }
             if Shell.step < 0 && Shell.page == "Now Playing" && e.text == Key.Escape { Shell.history(-1); return accept; }
             if Shell.step < 0 && Shell.ready && e.modifiers.control && e.text.to-lowercase() == "n" { Shell.navigate("Now Playing", ""); return accept; }
@@ -46,7 +48,7 @@ export component ShellWindow inherits PatinaWindow {
             if Shell.step < 0 && e.modifiers.alt && (e.text == Key.LeftArrow || e.text == Key.RightArrow) { Shell.history(e.text == Key.LeftArrow ? -1 : 1); return accept; }
             return reject;
         }
-        key-pressed(e) => {
+        key-down(e) => {
             if Shell.step < 0 && Shell.ready && e.text.to-lowercase() == "l" {
                 if Shell.page == "Now Playing" { LyricsModel.open = !LyricsModel.open; }
                 else { Shell.navigate("Now Playing", ""); LyricsModel.open = true; }
@@ -59,8 +61,9 @@ export component ShellWindow inherits PatinaWindow {
             spacing: 0px;
             header := Rectangle {
                 height: Theme.headerbar; background: Theme.roles.surface-container;
-                TouchArea {
-                    pointer-event(e) => {
+                TraceTouch {
+                    debug-name: "Title bar drag";
+                    pointer(e) => {
                         if e.kind == PointerEventKind.down {
                             if e.button == PointerEventButton.left { WindowChrome.drag(self.mouse-x/1px,self.mouse-y/1px); }
                             if e.button == PointerEventButton.right { WindowChrome.window-menu(self.mouse-x/1px,self.mouse-y/1px); }
@@ -108,9 +111,10 @@ export component ShellWindow inherits PatinaWindow {
                 if Shell.page != "Now Playing": Sidebar {}
                 Rectangle { horizontal-stretch: 1; clip: true;
                     @children
-                    if Shell.page != "Now Playing" && Shell.queue-open && !Shell.queue-docked: TouchArea {
-                        clicked => { Shell.show-queue(false, true); }
-                        scroll-event(_) => { return accept; }
+                    if Shell.page != "Now Playing" && Shell.queue-open && !Shell.queue-docked: TraceTouch {
+                        debug-name: "Dismiss queue";
+                        landed => { Shell.show-queue(false, true); }
+                        wheel(_) => { return accept; }
                     }
                     if Shell.page != "Now Playing" && !Shell.queue-docked: QueueDrawer { x: parent.width - self.width; }
                 }
@@ -125,5 +129,6 @@ export component ShellWindow inherits PatinaWindow {
             width: min(parent.width - 40px, 540px, self.preferred-width); message: Shell.notice; action: "Dismiss"; action-invoked => { Shell.notice = ""; }
         }
     }
+    if InputDebug.outlines: HitOutlines { width: root.width; height: root.height; }
     Jump {}
 }

@@ -1,3 +1,4 @@
+import { TraceFocus, TraceTouch } from "input-debug.slint";
 import { Theme } from "theme.slint";
 
 export global PointerInput {
@@ -44,6 +45,7 @@ export component ActionSurface inherits Rectangle {
     in property <string> label;
     in property <bool> busy;
     in property <string> pointer-model;
+    in property <string> debug-model: pointer-model;
     in property <bool> tab-stop: true;
     out property <bool> pointer-focus;
     in-out property <bool> selected;
@@ -64,10 +66,11 @@ export component ActionSurface inherits Rectangle {
     accessible-role: button; accessible-label: label;
     accessible-enabled: available && !working;
     accessible-action-default => { if root.available && !root.working { root.pointer-focus = false; root.activated(); } }
-    keys := FocusScope {
+    keys := TraceFocus {
+        debug-name: root.label;
         enabled: root.available && !root.working && root.tab-stop;
         focus-changed-event => { if !self.has-focus { root.pointer-focus = false; } }
-        key-pressed(e) => {
+        key-down(e) => {
             PointerInput.keyboard = true;
             root.pointer-focus = false;
             if root.key-input(e) == accept { return accept; }
@@ -76,11 +79,14 @@ export component ActionSurface inherits Rectangle {
             return reject;
         }
     }
-    touch := TouchArea {
+    touch := TraceTouch {
+        debug-name: root.label;
+        debug-kind: "ActionSurface";
+        debug-model: root.debug-model;
         enabled: root.available && !root.working;
-        clicked => { root.pointer-focus = true; if root.tab-stop { keys.focus(); } root.activated(); }
-        double-clicked => { root.double-activated(); }
-        pointer-event(e) => {
+        landed => { root.pointer-focus = true; if root.tab-stop { keys.focus(); } root.activated(); }
+        double-landed => { root.double-activated(); }
+        pointer(e) => {
             if e.kind == PointerEventKind.down {
                 PointerInput.keyboard = false;
                 PointerInput.pressed-model = root.pointer-model;

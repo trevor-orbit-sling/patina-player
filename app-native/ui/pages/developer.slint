@@ -1,34 +1,85 @@
-import { Theme, Icons, Button, Popover, Label, Caption } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, Button, Popover, Label, Caption, Scrollbar, Switch } from "../../../crates/pp-ui/ui/patina.slint";
+import { InputDebug } from "../../../crates/pp-ui/ui/input-debug.slint";
 export struct CallTiming { name: string, n: string, p50: string, p95: string }
 export global Developer {
     in-out property <bool> enabled;
     in-out property <bool> development;
     in-out property <bool> open;
+    in-out property <bool> input;
     in-out property <string> frames;
     in-out property <string> events;
     in-out property <string> memory;
     in-out property <[CallTiming]> calls;
     callback enable(bool);
     callback monitor(bool);
-    changed open => { monitor(open); }
+    changed open => { monitor(open); InputDebug.inspecting = open && input; }
+    changed input => { InputDebug.inspecting = open && input; }
     callback sample();
     callback reset();
     public function toggle() { if enabled || development { open = !open; } }
 }
+component InputPanel inherits VerticalLayout {
+    spacing: Theme.space-2;
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        Caption { text: "Input tracing"; color: Theme.roles.inverse-on-surface; }
+        Switch { label: "Input tracing"; selected: InputDebug.enabled; activated => { InputDebug.toggle(!InputDebug.enabled); } }
+        Rectangle { horizontal-stretch: 1; }
+        Caption { text: "Show hit areas"; color: Theme.roles.inverse-on-surface; }
+        Switch { label: "Show hit areas"; enabled: InputDebug.enabled; selected: InputDebug.outlines; activated => { InputDebug.outlines = !InputDebug.outlines; } }
+    }
+    if InputDebug.enabled: VerticalLayout {
+        spacing: Theme.space-1;
+        for row in [{title:"Under pointer", value:InputDebug.hover},{title:"Grab owner", value:InputDebug.grab},
+                    {title:"Focus", value:InputDebug.focus},{title:"Overlays", value:InputDebug.overlays}]:
+            HorizontalLayout {
+                Caption { text: row.title; color: Theme.roles.inverse-on-surface; width: 96px; }
+                Caption { text: row.value; color: Theme.roles.inverse-on-surface; horizontal-stretch: 1; }
+            }
+        Caption { text: "Last 20 events · newest first"; color: Theme.roles.inverse-on-surface; }
+        Rectangle {
+            height: 204px;
+            list := Flickable {
+                x: 0px; width: parent.width - 14px;
+                interactive: false; viewport-width: self.width;
+                viewport-height: max(self.height, lines.preferred-height);
+                lines := VerticalLayout {
+                    width: list.width; height: self.preferred-height; alignment: start;
+                    for event in InputDebug.events: Caption {
+                        text: event; color: Theme.roles.inverse-on-surface; font-family: Theme.font-mono;
+                        wrap: word-wrap; overflow: clip; min-height: 20px;
+                    }
+                }
+            }
+            Scrollbar {
+                x: parent.width - self.width;
+                position: -list.viewport-y / max(1px, list.viewport-height - list.height);
+                visible-fraction: min(1, list.height / max(1px, list.viewport-height));
+                scrolled(p) => { list.viewport-y = -p * (list.viewport-height - list.height); }
+            }
+        }
+    }
+}
+
 export component DeveloperOverlay inherits Popover {
-    width: 320px; background: Theme.roles.inverse-surface; border-width: 0px; height: body.preferred-height;
-    Timer { interval: 1000ms; running: Developer.open; triggered => { Developer.sample(); } }
+    width: Developer.input ? 560px : 320px;
+    background: Theme.roles.inverse-surface; border-width: 0px; height: body.preferred-height;
+    Timer { interval: 1000ms; running: Developer.open && !Developer.input; triggered => { Developer.sample(); } }
     init => { Developer.sample(); }
     body := VerticalLayout { padding: Theme.space-3; spacing: Theme.space-2;
         HorizontalLayout {
             Label { color: Theme.roles.inverse-on-surface; text: "Developer"; font-weight: 650; horizontal-stretch: 1; }
-            Button { ink: Theme.roles.inverse-primary; label: "Reset"; kind: text; activated => { Developer.reset(); } }
+            Button { ink: Theme.roles.inverse-primary; label: "Input"; kind: text; selected: Developer.input; activated => { Developer.input = !Developer.input; } }
+            if !Developer.input: Button { ink: Theme.roles.inverse-primary; label: "Reset"; kind: text; activated => { Developer.reset(); } }
             Button { ink: Theme.roles.inverse-primary; label: "Hide developer overlay"; kind: icon; icon: Icons.x; activated => { Developer.open = false; } }
         }
+        if Developer.input: InputPanel {}
+        if !Developer.input: VerticalLayout { spacing: Theme.space-2;
         for row in [{name:"Frames", value:Developer.frames},{name:"Player events",value:Developer.events},{name:"Memory (PSS)",value:Developer.memory}]:
             HorizontalLayout { spacing: Theme.space-2; Caption { color: Theme.roles.inverse-on-surface; width: 94px; text: row.name; } Label { color: Theme.roles.inverse-on-surface; text: row.value; wrap: word-wrap; font-family: Theme.font-mono; } }
         HorizontalLayout { Caption { color: Theme.roles.inverse-on-surface; text: "Backend call"; horizontal-stretch: 1; } Caption { color: Theme.roles.inverse-on-surface; width: 32px; text: "n"; } Caption { color: Theme.roles.inverse-on-surface; width: 48px; text: "p50"; } Caption { color: Theme.roles.inverse-on-surface; width: 54px; text: "p95 ms"; } }
         for t in Developer.calls: HorizontalLayout { Caption { color: Theme.roles.inverse-on-surface; text: t.name; horizontal-stretch: 1; } Caption { color: Theme.roles.inverse-on-surface; width: 32px; text:t.n; } Caption { color: Theme.roles.inverse-on-surface; width: 48px; text:t.p50; } Caption { color: Theme.roles.inverse-on-surface; width: 54px; text:t.p95; } }
         if Developer.calls.length == 0: Caption { color: Theme.roles.inverse-on-surface; text: "No backend calls yet"; }
+        }
     }
 }

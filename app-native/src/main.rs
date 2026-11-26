@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod events;
+mod input_debug;
 mod navigation;
 mod transport;
 mod window;
@@ -121,10 +122,11 @@ async fn bootstrap(view: View) -> Result<(), Box<dyn std::error::Error + Send + 
     let rev = theme.rev;
     view.update(move |ui| {
         pp_ui::install_menu_navigation(&ui.global::<pp_ui::MenuNavigation>());
+        let input_debug = input_debug::install(&ui, &ctx);
         pages::install(&ui, &ctx);
         navigation::install(&ui);
         transport::install(&ui, &ctx);
-        window::install(&ui, &ctx, geometry, &layout);
+        window::install(&ui, &ctx, geometry, &layout, input_debug);
         pages::appearance::paint(&ui, &theme, &prefs);
         ui.global::<Shell>().set_step(if first {
             0

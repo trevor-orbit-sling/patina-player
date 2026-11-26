@@ -1,3 +1,4 @@
+import { TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
 import { Theme, Icons, Button, Caption, Label, Popover, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
 import { Shell } from "../state.slint";
 export struct NPInfoLink { label: string, url: string }
@@ -39,8 +40,9 @@ export component InfoControl inherits Rectangle {
     credits := PopupWindow {
         width: 320px; height: min(Shell.window-height * 0.6, 72px + root.artists.length * Theme.control);
         x: 0px; y: root.height + Theme.space-1; close-policy: close-on-click-outside; forward-focus: credit-keys;
-        credit-keys := FocusScope {
-            capture-key-pressed(e) => { if e.text == Key.Escape { credits.close(); button.focus(); return accept; } return reject; }
+        credit-keys := TraceFocus {
+            debug-name: "Artist credits";
+            capture-key-down(e) => { if e.text == Key.Escape { credits.close(); button.focus(); return accept; } return reject; }
             Popover {
                 Flickable {
                     viewport-width: self.width; viewport-height: max(self.height, credit-list.preferred-height);
@@ -59,9 +61,10 @@ export component InfoControl inherits Rectangle {
         width: 400px;
         height: min(Shell.window-height * 0.7, 230px + (InfoModel.text == "" ? 0px : (root.expanded ? 230px : 110px)) + (InfoModel.similar.length > 0 ? 64px : 0px) + (InfoModel.links.length > 0 ? 40px : 0px)); x: 0px; y: root.height + Theme.space-1;
         close-policy: close-on-click-outside; forward-focus: keys;
-        keys := FocusScope {
+        keys := TraceFocus {
+            debug-name: "Music information";
             init => { open-action.focus(); }
-            capture-key-pressed(e) => { if e.text == Key.Escape { popup.close(); button.focus(); return accept; } return reject; }
+            capture-key-down(e) => { if e.text == Key.Escape { popup.close(); button.focus(); return accept; } return reject; }
             Popover {
                 scroll := Flickable {
                     viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);

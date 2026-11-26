@@ -1,3 +1,4 @@
+import { InputDebug, TraceFocus, TraceTouch } from "input-debug.slint";
 import { Theme } from "theme.slint";
 import { Glyph, Caption, FocusRing, PreviewState } from "base.slint";
 import { Icons } from "icons.slint";
@@ -30,7 +31,7 @@ export component Field inherits Rectangle {
     border-color: invalid || preview == PreviewState.invalid ? Theme.roles.error :
         input.has-focus || preview == PreviewState.focus ? Theme.focus :
         pointer.has-hover || preview == PreviewState.hover ? Theme.roles.outline : Theme.roles.outline-variant;
-    pointer := TouchArea { enabled: root.available; clicked => { input.focus(); } }
+    pointer := TraceTouch { debug-name: root.label; debug-kind: "Field"; enabled: root.available; landed => { input.focus(); } }
     HorizontalLayout {
         padding-left: Theme.space-3; padding-right: Theme.space-2; spacing: Theme.space-2;
         if root.search || root.icon.width > 0: Glyph { y: (parent.height - self.height) / 2; source: root.search ? Icons.search : root.icon; }
@@ -45,8 +46,17 @@ export component Field inherits Rectangle {
                 color: root.available ? Theme.roles.on-surface : Theme.ink-disabled;
                 selection-background-color: Theme.roles.secondary-container;
                 selection-foreground-color: Theme.roles.on-secondary-container;
-                accepted => { root.accepted(self.text); }
-                edited => { root.edited(self.text); }
+                cursor-position-changed(_) => {
+                    if InputDebug.enabled { InputDebug.delivered("caret", root.label, "TextInput", true); }
+                }
+                accepted => {
+                    if InputDebug.enabled { InputDebug.delivered("key", root.label, "TextInput", true); }
+                    root.accepted(self.text);
+                }
+                edited => {
+                    if InputDebug.enabled { InputDebug.delivered("edit", root.label, "TextInput", true); }
+                    root.edited(self.text);
+                }
             }
         }
         if root.search: Keycap { y: (parent.height - self.height) / 2; keys: "Ctrl"; }
@@ -108,9 +118,10 @@ export component Slider inherits Rectangle {
         Rectangle { opacity: root.hot ? 1 : 0; x: (parent.width - 2px) * root.fraction; width: 2px; background: root.active; }
     }
     forward-focus: keys;
-    keys := FocusScope {
+    keys := TraceFocus {
+        debug-name: root.label;
         enabled: root.available;
-        key-pressed(e) => {
+        key-down(e) => {
             if e.text == Key.Home { root.adjust(0); }
             else if e.text == Key.End { root.adjust(root.maximum); }
             else if e.text == Key.LeftArrow || e.text == Key.DownArrow { root.adjust(root.value - root.step); }
@@ -120,18 +131,20 @@ export component Slider inherits Rectangle {
             else { return reject; } return accept;
         }
     }
-    area := TouchArea {
+    area := TraceTouch {
+        debug-name: root.label;
+        debug-kind: "Slider";
         enabled: root.available;
         property <bool> scrubbing;
         property <float> pointer-value: clamp(self.mouse-x / max(1px,self.width), 0, 1) * root.maximum;
-        scroll-event(e) => {
+        wheel(e) => {
             if root.wheel-enabled && e.delta-y != 0px {
                 root.adjust(root.value + (e.delta-y > 0px ? root.step : -root.step));
                 return accept;
             }
             return reject;
         }
-        pointer-event(e) => {
+        pointer(e) => {
             if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
                 keys.focus();
                 self.scrubbing = root.commit-on-release;
