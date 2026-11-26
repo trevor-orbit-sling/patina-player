@@ -188,6 +188,8 @@ export component Transport inherits Rectangle {
         x: thumb.absolute-position.x - root.absolute-position.x; y: thumb.absolute-position.y - root.absolute-position.y;
         width: thumb.width; height: thumb.height;
         art: Shell.player-flight-art;
+        // Match the large cover's corner radius in its starting, scaled pose.
+        radius: Theme.radius-l * min(self.width / max(1px, Shell.player-source-width), self.height / max(1px, Shell.player-source-height));
         source-x: Shell.player-source-x; source-y: Shell.player-source-y;
         source-width: Shell.player-source-width; source-height: Shell.player-source-height;
         arrived: root.arrived;
