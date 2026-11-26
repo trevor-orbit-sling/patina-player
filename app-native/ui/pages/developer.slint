@@ -62,6 +62,7 @@ component InputPanel inherits VerticalLayout {
 }
 
 export component DeveloperOverlay inherits Popover {
+    debug-name: "Developer background";
     width: Developer.input ? 560px : 320px;
     background: Theme.roles.inverse-surface; border-width: 0px; height: body.preferred-height;
     Timer { interval: 1000ms; running: Developer.open && !Developer.input; triggered => { Developer.sample(); } }

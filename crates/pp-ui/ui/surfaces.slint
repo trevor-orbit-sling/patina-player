@@ -6,11 +6,18 @@ import { Icons } from "icons.slint";
 import { Keycap } from "inputs.slint";
 
 export component Popover inherits Rectangle {
+    in property <string> debug-name: "Popover background";
     border-radius: Theme.radius-m; background: Theme.roles.surface-container-high;
     border-width: 1px; border-color: Theme.roles.outline-variant;
     drop-shadow-color: Theme.shadow-float.ink;
     drop-shadow-blur: Theme.shadow-float.blur;
     drop-shadow-offset-y: Theme.shadow-float.y;
+    // A floating surface owns its full visible face. A press in its blank
+    // space must not reach the page beneath the painted surface.
+    TraceTouch {
+        debug-name: root.debug-name;
+        wheel(_) => { return accept; }
+    }
     @children
 }
 export component Tooltip inherits Rectangle {
