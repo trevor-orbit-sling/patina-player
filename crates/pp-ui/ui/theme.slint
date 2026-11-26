@@ -108,6 +108,13 @@ export global Theme {
     out property <color> ink-disabled: roles.ink-disabled;
     out property <color> wave-rest: roles.on-surface-variant.transparentize(0.58);
     out property <color> scrim: roles.scrim.transparentize(0.52);
+    // The album field is dark in every scheme, including behind light-mode lyrics.
+    out property <color> art-scrim: roles.scrim.with-alpha(0.70);
+    out property <color> art-ink: mode == ThemeMode.light ? roles.surface : roles.on-surface;
+    out property <color> art-quiet: mode == ThemeMode.light ? roles.surface-container-highest : roles.on-surface-variant;
+    out property <color> art-accent: mode == ThemeMode.light ? roles.primary-fixed-dim : roles.primary;
+    out property <color> lyrics-glass: roles.surface-container-high.with-alpha(0.91);
+    out property <color> glass-edge: roles.on-surface.with-alpha(0.22);
     out property <color> veil: roles.surface.transparentize(0.22);
     out property <ShadowLayer> shadow-float-edge: { y: 1px, blur: 2px, ink: roles.shadow.transparentize(0.76) };
     out property <ShadowLayer> shadow-float: { y: 10px, blur: 32px, ink: roles.shadow.transparentize(0.70) };

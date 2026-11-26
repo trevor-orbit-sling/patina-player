@@ -1,0 +1,42 @@
+import { Theme } from "../../../crates/pp-ui/ui/patina.slint";
+import { Playback } from "../state.slint";
+import { PlayingPreferences } from "playing_model.slint";
+
+// Each texture is already blurred. Only the transform changes during playback.
+component ArtLayer inherits Rectangle {
+    in-out property <image> art;
+    in-out property <int> direction;
+    in-out property <int> tick;
+    in property <bool> current;
+    property <bool> motion: PlayingPreferences.moving-background && !Theme.reduced-motion;
+    property <float> amount: self.motion ? (1 - cos(self.tick * 180deg / 450)) / 2 : 0;
+    Timer {
+        interval: 100ms; running: root.current && root.art.width > 0 && Playback.playing && root.motion;
+        triggered => { root.tick = mod(root.tick + 1, 900); }
+    }
+    background: Theme.roles.scrim;
+    if root.art.width > 0: Image {
+        width: parent.width; height: parent.height; source: root.art; image-fit: cover;
+        transform-origin: { x: mod(root.direction, 4) * parent.width / 3, y: mod(floor(root.direction / 4), 4) * parent.height / 3 };
+        transform-scale-x: (1 + 0.12 * root.amount) * 100%;
+        transform-scale-y: self.transform-scale-x;
+    }
+}
+
+export component ArtBackground inherits Rectangle {
+    in property <image> blur;
+    in property <int> direction;
+    property <bool> second;
+    property <float> blend: second ? 1 : 0;
+    animate blend { duration: Theme.dur-theme; easing: ease-in-out; }
+    clip: true;
+    init => { first.art = root.blur; first.direction = root.direction; }
+    changed blur => {
+        if root.second { first.art = root.blur; first.direction = root.direction; first.tick = 0; }
+        else { next.art = root.blur; next.direction = root.direction; next.tick = 0; }
+        root.second = !root.second;
+    }
+    first := ArtLayer { visible: root.blend < 1; current: !root.second; }
+    next := ArtLayer { visible: root.blend > 0; opacity: root.blend; current: root.second; }
+    Rectangle { background: Theme.art-scrim; }
+}

@@ -65,6 +65,7 @@ export component Field inherits Rectangle {
 }
 
 export component Slider inherits Rectangle {
+    in property <bool> over-art;
     in property <string> label;
     in property <string> value-description;
     in property <bool> enabled: true;
@@ -85,7 +86,7 @@ export component Slider inherits Rectangle {
     private property <bool> available: enabled && preview != PreviewState.disabled;
     private property <bool> has-bars: waveform && peaks.length > 0 && preview != PreviewState.busy;
     private property <float> fraction: maximum > 0 ? clamp((area.pressed ? area.pointer-value : value) / maximum, 0, 1) : 0;
-    private property <color> active: available ? Theme.roles.primary : Theme.ink-disabled;
+    private property <color> active: available ? (over-art ? Theme.art-accent : Theme.roles.primary) : Theme.ink-disabled;
     private property <bool> hot: area.has-hover || area.pressed || preview == PreviewState.hover || preview == PreviewState.pressed;
     height: Theme.control;
     accessible-role: slider; accessible-label: label; accessible-enabled: available;
@@ -113,7 +114,7 @@ export component Slider inherits Rectangle {
         for i in self.bars: Rectangle {
             x: i * 4px; width: 2px; border-radius: 1px;
             height: max(2px, (parent.height - 4px) * clamp(root.peaks[floor(i * root.peaks.length / parent.bars)], 0, 1));
-            background: i < root.fraction * parent.bars ? root.active : Theme.wave-rest;
+            background: i < root.fraction * parent.bars ? root.active : (root.over-art ? Theme.art-quiet.with-alpha(0.52) : Theme.wave-rest);
         }
         Rectangle { opacity: root.hot ? 1 : 0; x: (parent.width - 2px) * root.fraction; width: 2px; background: root.active; }
     }

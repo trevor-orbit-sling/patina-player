@@ -10,7 +10,13 @@ use pp_ui::{
     PlayingPreferences, QualityModel, Shell, SimilarArtist, SpectrumModel, Theme,
 };
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
-use std::{cell::Cell, env, fs, path::PathBuf, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    env, fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
 
 fn sample_lines() -> Vec<LyricLine> {
     (0..400)
@@ -41,6 +47,18 @@ fn mockup_lines(path: PathBuf) -> Result<Vec<LyricLine>, Box<dyn std::error::Err
             end: cues.get(index + 1).map_or(i32::MAX, |cue| cue.0 * 1000),
         })
         .collect())
+}
+
+fn artwork(path: &Path) -> Result<(slint::Image, slint::Image), Box<dyn std::error::Error>> {
+    let pixels = pp_app::covers::blur_background(&fs::read(path)?)?;
+    let blur = slint::Image::from_rgba8(
+        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+            &pixels.pixels,
+            pixels.width,
+            pixels.height,
+        ),
+    );
+    Ok((slint::Image::load_from_path(path)?, blur))
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -164,9 +182,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     page.set_artist_id("fixture-artist".into());
     ui.global::<InfoModel>()
         .on_load(|kind, id| println!("FIXTURE_INFO {kind} {id}"));
-    let image = slint::Image::load_from_path(&cover_path)?;
-    page.set_cover(image.clone());
-    page.set_blur(image);
+    let (cover, blur) = artwork(&cover_path)?;
+    page.set_direction(3);
+    page.set_cover(cover.clone());
+    page.set_blur(blur.clone());
 
     lyrics.set_id("fixture".into());
     lyrics.set_open(env::var_os("PP_FIXTURE_PLAYER").is_none());
@@ -193,14 +212,80 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             model.set_adjustment(model.get_adjustment() + delta);
         }
     });
+    if let Some(second) = env::var_os("PP_FIXTURE_NEXT_COVER") {
+        let next = artwork(&PathBuf::from(second))?;
+        let art = [(cover, blur), next];
+        let saved_lines = lyrics.get_lines();
+        let titles = ["The Long Way Home", "After the Rain", "Field Notes"];
+        player.set_queue(ModelRc::new(VecModel::from(
+            titles
+                .iter()
+                .enumerate()
+                .map(|(i, title)| Entry {
+                    id: format!("fixture-{i}").into(),
+                    title: (*title).into(),
+                    detail: "Still Weather".into(),
+                })
+                .collect::<Vec<_>>(),
+        )));
+        player.set_queue_id("fixture-0".into());
+        lyrics.set_id("fixture-0".into());
+        let weak = ui.as_weak();
+        player.on_command(move |command| {
+            let Some(ui) = weak.upgrade() else { return };
+            let player = ui.global::<Playback>();
+            if command == "Play" {
+                player.set_playing(!player.get_playing());
+                return;
+            }
+            let index = match command.as_str() {
+                "Next" => (player.get_queue_index() + 1).min(2),
+                "Previous" => (player.get_queue_index() - 1).max(0),
+                _ => return,
+            };
+            let id = format!("fixture-{index}");
+            player.set_queue_index(index);
+            player.set_queue_id(id.as_str().into());
+            player.set_title(titles[index as usize].into());
+            let page = ui.global::<NowPlayingModel>();
+            page.set_direction(index * 5);
+            page.set_cover(art[index as usize % 2].0.clone());
+            page.set_blur(art[index as usize % 2].1.clone());
+            let lyrics = ui.global::<LyricsModel>();
+            lyrics.set_state("loading".into());
+            lyrics.set_id(id.clone().into());
+            lyrics.set_lines(Default::default());
+            let weak = ui.as_weak();
+            let lines = saved_lines.clone();
+            Timer::single_shot(Duration::from_millis(1100), move || {
+                if let Some(ui) = weak.upgrade()
+                    && ui.global::<Playback>().get_queue_id() == id
+                {
+                    let lyrics = ui.global::<LyricsModel>();
+                    if index == 1 {
+                        lyrics.set_state("empty".into());
+                    } else {
+                        lyrics.set_lines(lines);
+                        lyrics.set_state("ready".into());
+                    }
+                }
+            });
+        });
+    }
     let preferences = ui.global::<PlayingPreferences>();
     preferences.set_loaded(true);
+    preferences.set_moving_background(env::var_os("PP_FIXTURE_STATIC").is_none());
     let weak = ui.as_weak();
     preferences.on_change(move |key, value| {
         if key == "lyrics"
             && let Some(ui) = weak.upgrade()
         {
             ui.global::<LyricsModel>().set_layout(value);
+        } else if key == "moving-background"
+            && let Some(ui) = weak.upgrade()
+        {
+            ui.global::<PlayingPreferences>()
+                .set_moving_background(value != 0);
         }
     });
 
@@ -215,6 +300,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.window().set_size(slint::LogicalSize::new(width, height));
     if env::var_os("PP_FIXTURE_MAXIMIZED").is_some() {
         ui.window().set_maximized(true);
+    }
+    if env::var_os("PP_FIXTURE_MAXIMIZED").is_none() {
+        let weak = ui.as_weak();
+        Timer::single_shot(Duration::from_millis(300), move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window().set_size(slint::LogicalSize::new(width, height));
+            }
+        });
     }
     ui.run()?;
     Ok(())

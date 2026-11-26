@@ -2,6 +2,10 @@ use crate::{Context, model, raster};
 use pp_app::prefs::ProgressStyle;
 use pp_ui::{MainWindow, NowPlayingModel, Playback, SimilarArtist};
 use slint::ComponentHandle;
+use std::{
+    cell::RefCell,
+    hash::{BuildHasher, RandomState},
+};
 
 /// Patch the shared Tauri/native view document without discarding unrelated choices.
 pub fn patch_ui(
@@ -43,13 +47,35 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             });
         });
     let ctx = ctx.clone();
+    let requested_art = RefCell::new(None);
+    let weak = ui.as_weak();
+    let directions = RandomState::new();
     ui.global::<NowPlayingModel>().on_load(move |id| {
+        let Some(ui) = weak.upgrade() else { return };
+        let source = ui.global::<pp_ui::Connection>().get_active_id();
+        let key = (source, id.clone());
+        let needs_art = requested_art.borrow().as_ref() != Some(&key);
+        if needs_art {
+            let direction = (directions.hash_one(&key) % 16) as i32;
+            ui.global::<NowPlayingModel>().set_direction(direction);
+            ui.global::<NowPlayingModel>().set_cover(Default::default());
+            if requested_art
+                .borrow()
+                .as_ref()
+                .is_some_and(|(old, _)| old != &key.0)
+            {
+                ui.global::<NowPlayingModel>().set_blur(Default::default());
+            }
+            requested_art.replace(Some(key));
+        }
         let id = id.to_string();
         ctx.submit(move |app, view| async move {
             let state = app.player().state();
             let item = state.current.filter(|item| item.queue_id == id);
             let waveform = app.prefs().get().progress_now_playing == ProgressStyle::Waveform;
-            let spectrum = app.settings().get("ui".into())
+            let spectrum = app
+                .settings()
+                .get("ui".into())
                 .and_then(|v| v.get("spectrum")?.get("on")?.as_bool());
             let album = item
                 .as_ref()
@@ -82,9 +108,9 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                     page.set_waveform(waveform);
                     let visualizer = ui.global::<pp_ui::SpectrumModel>();
                     visualizer.set_explicit_choice(spectrum.is_some());
-                    visualizer.set_on(spectrum.unwrap_or(!ui.global::<pp_ui::Theme>().get_reduced_motion()));
-                    page.set_cover(Default::default());
-                    page.set_blur(Default::default());
+                    visualizer.set_on(
+                        spectrum.unwrap_or(!ui.global::<pp_ui::Theme>().get_reduced_motion()),
+                    );
                 }
             });
             if let Some(track_id) = track_id {
@@ -98,36 +124,48 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                             if ui.global::<Playback>().get_queue_id() == identity
                                 && ui.global::<pp_ui::Connection>().get_active_id() == source
                             {
-                                ui.global::<NowPlayingModel>().set_artists(model(credits.into_iter()
-                                    .map(|artist| SimilarArtist { id: artist.id.into(), name: artist.name.into() })
-                                    .collect()));
+                                ui.global::<NowPlayingModel>().set_artists(model(
+                                    credits
+                                        .into_iter()
+                                        .map(|artist| SimilarArtist {
+                                            id: artist.id.into(),
+                                            name: artist.name.into(),
+                                        })
+                                        .collect(),
+                                ));
                             }
                         });
                     }
                 });
             }
+            if !needs_art {
+                return Ok(());
+            }
             tokio::spawn(async move {
-                if let Some(cover) = cover {
-                    if let Ok(pixels) = app.covers().blurred_rgba(&cover).await {
-                        let identity = id.clone();
-                        let source = account.clone();
-                        view.update(move |ui| {
-                            if ui.global::<Playback>().get_queue_id() == identity
-                                && ui.global::<pp_ui::Connection>().get_active_id() == source
-                            {
-                                ui.global::<NowPlayingModel>().set_blur(raster(pixels));
-                            }
-                        });
+                let blurred = match &cover {
+                    Some(cover) => app.covers().blurred_rgba(cover).await.ok(),
+                    None => None,
+                };
+                let identity = id.clone();
+                let source = account.clone();
+                view.update(move |ui| {
+                    if ui.global::<Playback>().get_queue_id() == identity
+                        && ui.global::<pp_ui::Connection>().get_active_id() == source
+                    {
+                        ui.global::<NowPlayingModel>()
+                            .set_blur(blurred.map(raster).unwrap_or_default());
                     }
-                    if let Ok(pixels) = app.covers().rgba(&cover, 1024).await {
-                        view.update(move |ui| {
-                            if ui.global::<Playback>().get_queue_id() == id
-                                && ui.global::<pp_ui::Connection>().get_active_id() == account
-                            {
-                                ui.global::<NowPlayingModel>().set_cover(raster(pixels));
-                            }
-                        });
-                    }
+                });
+                if let Some(cover) = cover
+                    && let Ok(pixels) = app.covers().rgba(&cover, 1024).await
+                {
+                    view.update(move |ui| {
+                        if ui.global::<Playback>().get_queue_id() == id
+                            && ui.global::<pp_ui::Connection>().get_active_id() == account
+                        {
+                            ui.global::<NowPlayingModel>().set_cover(raster(pixels));
+                        }
+                    });
                 }
             });
             Ok(())

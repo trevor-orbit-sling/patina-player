@@ -1,11 +1,11 @@
-import { TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
-import { Theme, Motion, Icons, ActionSurface, Button, Caption, Glyph, Label, Segmented, FocusRing, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
+import { FocusAfterMount, TraceFocus, TraceTouch } from "../../../crates/pp-ui/ui/input-debug.slint";
+import { Theme, Icons, ActionSurface, Button, Caption, Glyph, Label, Segmented, FocusRing } from "../../../crates/pp-ui/ui/patina.slint";
+import { PlayingPreferences } from "playing_model.slint";
 import { Playback } from "../state.slint";
 
 export struct LyricLine { text: string, start: int, end: int }
 export global LyricsModel {
     in-out property <bool> open: true;
-    in-out property <bool> full-list;
     in-out property <int> layout;
     in-out property <string> id;
     in-out property <string> state: "empty";
@@ -19,36 +19,33 @@ export global LyricsModel {
     callback adjust(string, int);
 }
 
+import { PointerInput } from "../../../crates/pp-ui/ui/base.slint";
+
 export component LyricsView inherits Rectangle {
+    in property <string> lyric-state;
+    property <bool> ready: lyric-state == "ready" && LyricsModel.lines.length > 0;
+    property <string> track: Playback.queue-id;
+    changed track => { self.follow-current(); }
     in property <int> layout;
     in property <length> stage-width;
     in property <length> window-height;
     in property <color> ink;
     in property <color> quiet;
     property <bool> centered: layout == 1;
-    property <bool> full: LyricsModel.full-list;
     property <int> count: LyricsModel.lines.length;
     property <int> active: LyricsModel.synced ? LyricsModel.cue-at(LyricsModel.lines, Playback.position * 1000 + LyricsModel.offset + LyricsModel.adjustment) : 0;
     property <int> cursor: 0;
     property <bool> following: true;
     property <int> focus-line: following ? max(0, active) : cursor;
     property <int> reveal: 0;
-    property <length> strong-size: layout == 2 ? clamp(stage-width * 0.03, 29px, 53px)
-        : centered ? clamp(stage-width * 0.055, 44px, 96px) : clamp(stage-width * 0.047, 42px, 83px);
     property <length> quiet-size: layout == 2 ? clamp(stage-width * 0.0143, 17px, 25px)
         : centered ? clamp(stage-width * 0.022, 21px, 40px) : clamp(stage-width * 0.021, 20px, 36px);
 
     changed following => { if self.following { root.reveal += 1; } }
-    changed full => { self.follow-current(); }
-    follow-timer := Timer { interval: 5s; running: false; triggered => { root.follow-current(); } }
-    public function follow-current() { root.following = true; root.reveal += 1; follow-timer.stop(); }
+    public function follow-current() { root.following = true; root.reveal += 1; }
     function pause-follow() {
         if root.following { root.cursor = max(0, root.active); }
         root.following = false;
-        if LyricsModel.synced {
-            if follow-timer.running { follow-timer.restart(); }
-            else { follow-timer.start(); }
-        }
     }
     function browse(index: int) {
         root.pause-follow();
@@ -63,139 +60,112 @@ export component LyricsView inherits Rectangle {
         }
     }
 
-    VerticalLayout {
-        spacing: Theme.space-2;
-        HorizontalLayout {
-            height: Theme.control; alignment: root.centered ? center : start; spacing: Theme.space-3;
-            Glyph { source: Icons.mic-vocal; ink: root.quiet; }
-            Label { text: LyricsModel.synced ? "Synced lyrics" : "Lyrics"; color: root.ink; font-weight: 600; }
-            Segmented { width: 150px; label: "Lyric window"; options: ["3 lines", "Full list"]; current: root.full ? 1 : 0;
-                changed(i) => { LyricsModel.full-list = i == 1; }
-            }
-        }
-        keys := TraceFocus {
-            debug-name: "Lyrics shortcuts";
-            height: root.window-height;
-            accessible-role: list; accessible-label: "Lyrics lines";
-            key-down(e) => {
-                if e.text == Key.Home { root.browse(0); }
-                else if e.text == Key.End { root.browse(root.count - 1); }
-                else if e.text == Key.UpArrow { root.browse(root.focus-line - 1); }
-                else if e.text == Key.DownArrow { root.browse(root.focus-line + 1); }
-                else if e.text == Key.Return || e.text == Key.Space { root.choose(root.focus-line); }
-                else { return reject; }
-                return accept;
-            }
-            if !root.full: triplet := Rectangle {
-                clip: true;
-                property <int> current: root.following ? root.active : root.cursor;
-                property <int> target: -1;
-                property <float> translated: self.target;
-                property <bool> moving;
-                property <string> generation: Playback.seek-generation;
-                property <int> offset: LyricsModel.adjustment;
-                animate translated { duration: self.moving ? Theme.dur-lyric : 0ms; easing: Motion.ease-out; }
-                function settle() { self.moving = false; self.target = self.current; }
-                init => { self.settle(); }
-                changed generation => { self.settle(); }
-                changed offset => { self.settle(); }
-                changed current => {
-                    self.moving = root.following && Playback.playing && self.target >= 0
-                        && self.current == self.target + 1;
-                    self.target = self.current;
-                }
-
-                // Five reusable cue slots translate through a clipped reading window.
-                // Two offscreen neighbours provide the entering and leaving lines.
-                for slot in 5: line := Rectangle {
-                    property <int> first: triplet.current - 2;
-                    property <int> index: first + Math.mod(slot - Math.mod(first, 5) + 5, 5);
-                    property <float> distance: self.index - (triplet.moving && !Theme.reduced-motion ? triplet.translated : triplet.target);
-                    property <bool> foreground: self.index == triplet.current;
-                    property <bool> in-range: self.index >= 0 && self.index < root.count;
-                    property <bool> onstage: self.in-range && abs(self.index - triplet.current) <= 1;
-                    property <string> words: self.in-range ? LyricsModel.lines[self.index].text : "";
-                    y: triplet.height * (0.5 + distance * 0.33) - self.height / 2;
-                    x: 0px; width: triplet.width;
-                    height: min(phrase.preferred-height + 8px, triplet.height * (foreground ? 0.54 : 0.20));
-                    property <float> edge-fade: clamp(min(self.y + self.height / 2, triplet.height - self.y - self.height / 2) / max(1px, triplet.height * 0.08), 0, 1);
-                    opacity: min(clamp((1.7 - abs(distance)) / 0.7, 0, 1), self.edge-fade);
-                    visible: in-range && self.opacity > 0;
-                    clip: true;
-                    property <string> phrase-text: words == "" ? "Instrumental" : words;
-                    phrase := Label {
-                        property <float> fit: clamp((line.height - 8px) / max(1px, self.preferred-height), 0.30, 1);
-                        x: root.centered ? (parent.width - self.width) / 2 : 4px;
-                        y: 4px; width: max(1px, min(parent.width - 8px, self.font-size * (line.foreground ? 7.9 : 19)));
-                        height: self.preferred-height;
-                        text: line.phrase-text;
-                        accessible-role: none;
-                        wrap: word-wrap; overflow: clip;
-                        horizontal-alignment: root.centered ? center : left;
-                        vertical-alignment: top;
-                        transform-origin: { x: root.centered ? self.width / 2 : 0px, y: 0px };
-                        transform-scale-x: self.fit * 100%;
-                        transform-scale-y: self.fit * 100%;
-                        font-weight: line.foreground ? 730 : 510;
-                        font-size: (line.foreground ? root.strong-size : root.quiet-size) * (line.words.character-count > 70 ? 0.72 : 1);
-                        color: line.foreground ? root.ink : root.quiet;
-                    }
-                    if line.onstage: ActionSurface {
-                        enabled: LyricsModel.synced; tab-stop: false;
-                        label: line.phrase-text;
-                        activated => { keys.focus(); root.choose(line.index); }
-                        Tooltip { WrappedTooltip { message: line.phrase-text; } }
-                    }
-                }
-            }
-            if root.full: words := Flickable {
-                interactive: false;
-                viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);
-                flicked => { root.pause-follow(); }
-                content := VerticalLayout { x: 0px; y: 0px; width: words.width; alignment: start; spacing: Theme.space-1;
-                    for line[i] in LyricsModel.lines: row := ActionSurface {
-                        width: words.width; height: max(Theme.control, text.preferred-height + Theme.space-3);
-                        enabled: LyricsModel.synced; tab-stop: false; label: line.text == "" ? "Instrumental" : line.text;
-                        property <int> request: i == root.focus-line ? root.reveal : -1;
-                        property <length> midpoint: words.viewport-y + self.y + self.height / 2;
-                        opacity: clamp(min(self.midpoint, words.height - self.midpoint) / max(1px, words.height * 0.06), 0, 1);
-                        function center-line() {
-                            if self.request >= 0 {
-                                words.viewport-y = clamp(words.height * 0.45 - self.y - self.height / 2, words.height - words.viewport-height, 0px);
+    hover := TraceTouch {
+        debug-name: "Lyrics hover area";
+        VerticalLayout {
+            spacing: Theme.space-2;
+            HorizontalLayout {
+                height: Theme.control; spacing: Theme.space-2;
+                if root.centered: Rectangle { horizontal-stretch: 1; }
+                Glyph { source: Icons.mic-vocal; ink: root.quiet; }
+                Label { text: root.ready && LyricsModel.synced ? "Synced lyrics" : "Lyrics"; color: root.ink; font-weight: 600; }
+                Rectangle { horizontal-stretch: 1; }
+                cog := Button {
+                    kind: icon; icon: Icons.settings; label: "Lyrics options"; ink: Theme.roles.on-surface;
+                    opacity: hover.has-hover || self.hot || self.focused || keys.has-focus || menu.is-open ? 1 : 0;
+                    background: Theme.lyrics-glass; border-width: 1px; border-color: Theme.glass-edge;
+                    drop-shadow-blur: Theme.shadow-float.blur; drop-shadow-offset-y: Theme.shadow-float.y; drop-shadow-color: Theme.shadow-float.ink;
+                    activated => { menu.show(); }
+                    menu := PopupWindow {
+                        x: cog.width - self.width; y: cog.height + Theme.space-1;
+                        width: 326px; height: options.preferred-height + 2 * Theme.space-2;
+                        close-policy: close-on-click-outside; forward-focus: menu-keys;
+                        menu-keys := TraceFocus {
+                            debug-name: "Lyrics options menu";
+                            capture-key-down(e) => {
+                                if e.text == Key.Escape { menu.close(); cog.focus(); return accept; }
+                                return reject;
+                            }
+                            FocusAfterMount { requested => { layout-options.focus(); } }
+                            Rectangle {
+                                x: Theme.space-2; y: Theme.space-2; width: parent.width - 2 * self.x; height: parent.height - 2 * self.y;
+                                background: Theme.lyrics-glass; border-color: Theme.glass-edge; border-width: 1px; border-radius: Theme.radius-m;
+                                drop-shadow-blur: 8px; drop-shadow-offset-y: Theme.space-1; drop-shadow-color: Theme.shadow-float.ink;
+                                options := VerticalLayout {
+                                    padding: Theme.space-3; spacing: Theme.space-2;
+                                    HorizontalLayout {
+                                        Label { text: "Lyrics layout"; font-weight: 650; horizontal-stretch: 1; }
+                                        Button { kind: icon; icon: Icons.x; label: "Close lyrics options"; activated => { menu.close(); cog.focus(); } }
+                                    }
+                                    layout-options := Segmented { label: "Lyrics layout"; options: ["Lyrics left", "Over colour", "Under cover"]; current: LyricsModel.layout;
+                                        changed(i) => { PlayingPreferences.change("lyrics", i); }
+                                    }
+                                    if root.ready && LyricsModel.synced: HorizontalLayout {
+                                        Label { text: "Timing offset"; horizontal-stretch: 1; }
+                                        Button { kind: icon; icon: Icons.minus; label: "Delay lyrics by half a second"; activated => { LyricsModel.adjust(Playback.queue-id, -500); } }
+                                        Caption { text: "\{LyricsModel.adjustment / 1000.0} s"; }
+                                        Button { kind: icon; icon: Icons.plus; label: "Advance lyrics by half a second"; activated => { LyricsModel.adjust(Playback.queue-id, 500); } }
+                                    }
+                                    Button { label: "Hide lyrics"; activated => { menu.close(); LyricsModel.open = false; } }
+                                }
                             }
                         }
-                        init => { self.center-line(); }
-                        changed request => { self.center-line(); }
-                        activated => { keys.focus(); root.choose(i); }
-                        text := Label { width: parent.width - 8px; y: 6px; height: self.preferred-height; text: row.label; wrap: word-wrap; overflow: clip;
-                            horizontal-alignment: root.centered ? center : left;
-                            font-size: root.active == i ? root.quiet-size * 1.25 : root.quiet-size * 0.82;
-                            font-weight: root.active == i ? 700 : 500;
-                            color: root.focus-line == i || !LyricsModel.synced ? root.ink : root.quiet;
+                    }
+                }
+            }
+            keys := TraceFocus {
+                debug-name: "Lyrics shortcuts";
+                height: root.window-height;
+                accessible-role: list; accessible-label: "Lyrics lines";
+                key-down(e) => {
+                    if e.text == Key.Home { root.browse(0); }
+                    else if e.text == Key.End { root.browse(root.count - 1); }
+                    else if e.text == Key.UpArrow { root.browse(root.focus-line - 1); }
+                    else if e.text == Key.DownArrow { root.browse(root.focus-line + 1); }
+                    else if e.text == Key.Return || e.text == Key.Space { root.choose(root.focus-line); }
+                    else { return reject; }
+                    return accept;
+                }
+                if !root.ready: VerticalLayout {
+                    alignment: center; spacing: Theme.space-2;
+                    Caption { text: root.lyric-state == "loading" ? "Loading lyrics…" : root.lyric-state == "error" ? "Couldn’t load lyrics" : "No lyrics yet for this one"; color: root.quiet;
+                        horizontal-alignment: root.centered ? center : left; }
+                    if root.lyric-state == "error": Button { horizontal-stretch: 0; label: "Retry lyrics"; activated => { LyricsModel.load(Playback.queue-id); } }
+                }
+                if root.ready: words := Flickable {
+                    interactive: false;
+                    viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);
+                    flicked => { root.pause-follow(); }
+                    content := VerticalLayout { x: 0px; y: 0px; width: words.width; alignment: start; spacing: Theme.space-1;
+                        for line[i] in LyricsModel.lines: row := ActionSurface {
+                            width: words.width; height: max(Theme.control, text.preferred-height + Theme.space-3);
+                            enabled: LyricsModel.synced; tab-stop: false; label: line.text == "" ? "Instrumental" : line.text;
+                            debug-model: "\{root.track}:\{line.start}:\{line.end}:\{line.text}";
+                            property <int> request: i == root.focus-line ? root.reveal : -1;
+                            function center-line() {
+                                if self.request >= 0 {
+                                    words.viewport-y = clamp(max(0px, words.height * 0.45 - self.height / 2) - self.y, words.height - words.viewport-height, 0px);
+                                }
+                            }
+                            init => { self.center-line(); }
+                            changed request => { self.center-line(); }
+                            activated => { keys.focus(); root.choose(i); }
+                            text := Label { x: 0px; width: parent.width; y: Theme.space-3 / 2; height: self.preferred-height; text: row.label; wrap: word-wrap; overflow: clip;
+                                horizontal-alignment: root.centered ? center : left;
+                                font-size: root.active == i ? root.quiet-size * 1.25 : root.quiet-size * 0.82;
+                                font-weight: root.active == i ? 700 : 500;
+                                color: root.active == i || !LyricsModel.synced ? root.ink : root.quiet;
+                            }
                         }
                     }
                 }
+                if keys.has-focus && PointerInput.keyboard: FocusRing { gap: -2px; }
             }
-            if keys.has-focus: FocusRing { gap: -2px; }
-        }
-        HorizontalLayout {
-            height: Theme.control; alignment: root.centered ? center : start; spacing: Theme.space-2;
-            Rectangle {
-                accessible-role: groupbox; accessible-label: "Lyric timing";
-                width: timing.preferred-width; height: Theme.control;
-                timing := HorizontalLayout {
-                    alignment: start; spacing: Theme.space-2;
-                    Rectangle {
-                        width: Theme.space-6;
-                        Rectangle { height: 2px; background: root.centered ? root.ink : Theme.roles.primary; }
-                    }
-                    Caption { text: "Line \{root.focus-line + 1} of \{root.count}"; color: root.quiet; font-family: Theme.font-mono; }
-                    if LyricsModel.synced: Button { kind: icon; icon: Icons.minus; ink: root.quiet; label: "Delay lyrics by half a second"; activated => { LyricsModel.adjust(Playback.queue-id, -500); } }
-                    if LyricsModel.synced: Caption { text: "\{LyricsModel.adjustment / 1000.0} s"; color: root.quiet; }
-                    if LyricsModel.synced: Button { kind: icon; icon: Icons.plus; ink: root.quiet; label: "Advance lyrics by half a second"; activated => { LyricsModel.adjust(Playback.queue-id, 500); } }
-                }
+            HorizontalLayout {
+                height: Theme.control; alignment: root.centered ? center : start; spacing: Theme.space-2;
+                if root.ready && LyricsModel.synced: Caption { text: "Line \{root.focus-line + 1} of \{root.count}"; color: root.quiet; font-family: Theme.font-mono; }
+                if root.ready && !root.following && LyricsModel.synced: Button { label: "Back to current line"; activated => { root.follow-current(); keys.focus(); } }
             }
-            if !root.following && LyricsModel.synced: Button { label: "Back to current line"; activated => { root.follow-current(); keys.focus(); } }
         }
     }
 }
