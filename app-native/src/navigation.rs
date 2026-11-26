@@ -110,8 +110,6 @@ pub fn install(ui: &MainWindow) {
     });
     let weak = ui.as_weak();
     ui.global::<Shell>().on_history(move |delta| {
-        serial.set(serial.get().wrapping_add(1));
-        let token = serial.get();
         let state = state.clone();
         let weak = weak.clone();
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
