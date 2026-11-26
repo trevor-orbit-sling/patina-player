@@ -18,12 +18,11 @@ export global TracksModel {
     in-out property <bool> descending;
     in-out property <bool> favourite;
     in-out property <bool> lossless;
-    in-out property <string> current-track;
+    pure callback index-of([TableTrack], string) -> int;
     in-out property <int> request-id;
     in-out property <int> selection-revision;
     in-out property <int> selected-count;
     callback mount(string, string);
-    callback refresh-current();
     callback setup(int, string, string);
     callback filter(string, bool, bool);
     callback window(int, int);
@@ -55,8 +54,7 @@ export component TrackTable inherits Rectangle {
     private property <bool> column-sortable;
     private property <length> column-target: -1px;
     private property <int> request: TracksModel.request-id;
-    private property <string> playing-item: Playback.queue-id;
-    changed playing-item => { TracksModel.refresh-current(); }
+    private property <int> playing-row: Playback.track-id == "" ? -1 : TracksModel.index-of(TracksModel.rows, Playback.track-id);
     private property <length> available: root.width - 14px;
     changed available => { TracksModel.layout(max(0, root.available / 1px)); }
     changed request => { if TracksModel.total < 0 { viewport.scroll-to(0px); root.active = 0; } }
@@ -168,7 +166,7 @@ export component TrackTable inherits Rectangle {
                                 preview: PointerInput.keyboard && keys.has-focus && root.active == slot.index ? focus : rest;
                                 multiple-selection: root.modifier-selection || TracksModel.selected-count > 1;
                                 selected: TracksModel.selected(slot.index, TracksModel.selection-revision);
-                                current: self.track.id == TracksModel.current-track;
+                                current: root.playing-row >= 0 && slot.index == TracksModel.offset + root.playing-row;
                                 dragging: drag.dragging;
                                 property <bool> control;
                                 property <bool> shift;

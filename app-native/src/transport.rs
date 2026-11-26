@@ -119,10 +119,12 @@ pub fn state(app: &App, view: &View, state: &PlayerState, current: &mut Option<S
         );
         if let Some(q) = current {
             p.set_queue_id(q.queue_id.into());
+            p.set_track_id(q.track.id.into());
             p.set_title(q.track.title.into());
             p.set_artist(q.track.artist.into());
         } else {
             p.set_queue_id("".into());
+            p.set_track_id("".into());
             p.set_title("".into());
             p.set_artist("".into());
         }
