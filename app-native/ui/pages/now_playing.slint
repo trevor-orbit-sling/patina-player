@@ -6,7 +6,6 @@ import { LyricsModel, LyricsView } from "lyrics.slint";
 import { QualityControl } from "quality.slint";
 import { Shell, Playback } from "../state.slint";
 
-import { ArtBackground } from "art_background.slint";
 
 export global NowPlayingModel {
     in-out property <image> cover;
@@ -181,8 +180,7 @@ export component NowPlayingPage inherits Rectangle {
     property <int> layout: LyricsModel.open ? LyricsModel.layout : -1;
     property <bool> has-colour: self.layout == 1;
     property <bool> queue-docked: Shell.queue-docked;
-    background: Theme.roles.surface;
-    if root.current-id != "": ArtBackground { blur: NowPlayingModel.blur; direction: NowPlayingModel.direction; }
+
     function load-track() {
         NowPlayingModel.load(self.current-id);
         if self.current-id != "" && LyricsModel.id != self.current-id {

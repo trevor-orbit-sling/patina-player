@@ -53,7 +53,12 @@ export global Playback {
     callback play-item(string);
 }
 
+import { Theme } from "../../crates/pp-ui/ui/patina.slint";
 export global WindowChrome {
+    out property <length> bar-height: Theme.headerbar;
+    in-out property <bool> pointer-over-bar;
+    in-out property <bool> idle;
+    callback keep-bar-visible() -> bool;
     in-out property <bool> maximised;
     in-out property <bool> shown: true;
     in-out property <[string]> left-buttons;

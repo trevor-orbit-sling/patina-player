@@ -97,6 +97,23 @@ pub fn install(
             }
         }
     });
+    let weak = ui.as_weak();
+    ui.global::<WindowChrome>().on_keep_bar_visible(move || {
+        let Some(ui) = weak.upgrade() else {
+            return false;
+        };
+        let window = i_slint_core::window::WindowInner::from_pub(ui.window());
+        if !window.active_popups().is_empty() {
+            return true;
+        }
+        ui.global::<pp_ui::PointerInput>().get_keyboard()
+            && window.active()
+            && window.focus_item.borrow().upgrade().is_some_and(|item| {
+                let bounds = item.geometry();
+                let bottom = item.map_to_native_window(bounds.origin).y + bounds.size.height;
+                bottom > 0. && bottom <= ui.global::<WindowChrome>().get_bar_height()
+            })
+    });
     // Keep the last normal geometry when closing a maximised window. Wayland owns position.
     let ctx_events = ctx.clone();
     let weak = ui.as_weak();
@@ -111,6 +128,22 @@ pub fn install(
                 input.observe(&ui, event);
             }
             let chrome = ui.global::<WindowChrome>();
+            // Observe activity without putting a second input surface over the player.
+            match event {
+                WindowEvent::CursorMoved { position, .. } => {
+                    let y = position.y as f32 / window.scale_factor();
+                    chrome.set_pointer_over_bar(y >= 0. && y < chrome.get_bar_height());
+                    ui.invoke_window_activity();
+                }
+                WindowEvent::CursorLeft { .. } => {
+                    chrome.set_pointer_over_bar(false);
+                    ui.invoke_window_activity();
+                }
+                WindowEvent::Focused(true)
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::KeyboardInput { .. } => ui.invoke_window_activity(),
+                _ => {}
+            }
             let leaving = matches!(
                 event,
                 WindowEvent::Focused(false) | WindowEvent::CursorLeft { .. }

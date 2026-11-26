@@ -379,7 +379,7 @@ def onboard(w):
     print("Onboarding pointer flow reached Home", flush=True)
 
 
-def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=False, long_first=False):
+def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=False, long_first=False, topbar_art=False):
     mirror = config / "library.sqlite"
 
     def sine_ids():
@@ -416,10 +416,17 @@ def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=Fal
             ).fetchone()
             assert duration >= 180, "Refresh the long Shared Voices dev fixture"
             ids.insert(0, long_id)
+            if topbar_art:
+                db.execute("UPDATE items SET cover=? WHERE server=? AND kind='track' AND id=?",
+                           ("proof-topbar", server, long_id))
     covers = config / "cache/covers"
     covers.mkdir(parents=True, exist_ok=True)
     key = hashlib.sha256(b"thumbnail-v1" + server.encode() + (256).to_bytes(4, "big") + b"proof-row-cover").hexdigest()
     (covers / key).write_bytes((ROOT / "app/src/lib/api/mock/covers/plantasia.png").read_bytes())
+    if topbar_art:
+        for edge in (48, 96, 256, 1024):
+            key = hashlib.sha256(b"thumbnail-v1" + server.encode() + edge.to_bytes(4, "big") + b"proof-topbar").hexdigest()
+            (covers / key).write_bytes((ROOT / "app/src/lib/api/mock/covers/plantasia.png").read_bytes())
     path = config / "views.json"
     views = json.loads(path.read_text()) if path.exists() else {}
     views["session.queue"] = {"ids": ids, "index": 0, "positionSecs": 0}
@@ -1806,7 +1813,7 @@ def main():
         "--phase",
         choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit",
                  "next-pointer", "credit-exits", "input", "input-fuzz", "input-replacement",
-                 "input-badge", "input-focus", "input-cover", "playback-clicks", "refocus", "titlebar", "for-you", "server-activity"),
+                 "input-badge", "input-focus", "input-cover", "playback-clicks", "refocus", "titlebar", "topbar", "for-you", "server-activity"),
         default="all",
     )
     parser.add_argument("--fuzz-surface", help="repeat one named screen in the input-fuzz phase")
@@ -1843,6 +1850,11 @@ def main():
         if not args.replay:
             onboard(walk)
         replay = bool(args.replay)
+        if args.phase in ("all", "topbar") and not args.baseline:
+            from topbar import exercise
+            prepare_queue(walk, config, size=(1744, 921), replay=replay, long_first=True, topbar_art=True)
+            exercise(walk)
+            replay = True
         if args.phase in ("all", "server-activity") and not args.baseline:
             from server_activity import exercise as server_activity
             prepare_queue(walk, config, size=(1744, 921), replay=replay, long_first=True)
@@ -1902,7 +1914,7 @@ def main():
             walk.loop_mode("Track")
             walk.playback(True)
             jump(walk, config, check_playback=True)
-        elif args.phase not in ("narrow", "for-you", "server-activity"):
+        elif args.phase not in ("narrow", "for-you", "server-activity", "topbar"):
             if args.phase == "all" and not args.baseline:
                 from refocus import refocus, titlebar
                 walk.playback(True)

@@ -7,6 +7,8 @@ import { Shell, Playback, WindowChrome } from "state.slint";
 
 export component WindowButton inherits ActionSurface {
     in property <string> action;
+    in property <bool> over-art;
+    changed focused => { if self.focused { WindowChrome.idle = false; } }
     property <string> hint: action == "close" ? "Close" : action == "minimize" ? "Minimise" : WindowChrome.maximised ? "Restore" : "Maximise";
     width: Theme.control; height: self.width; border-radius: self.width / 2; label: action;
     Tooltip { Tip { message: root.hint; } }
@@ -14,7 +16,7 @@ export component WindowButton inherits ActionSurface {
         width: Theme.space-5 * (root.down ? 0.97 : 1); height: self.width; border-radius: self.width / 2;
         animate width { duration: Theme.dur-press; }
         background: root.hot || root.down ? Theme.state-press : Theme.state-hover;
-        Glyph { width: 14px; ink: Theme.roles.on-surface; source: root.action == "close" ? Icons.x : root.action == "minimize" ? Icons.minus : WindowChrome.maximised ? Icons.copy : Icons.square; }
+        Glyph { width: 14px; ink: root.over-art ? Theme.art-ink : Theme.roles.on-surface; source: root.action == "close" ? Icons.x : root.action == "minimize" ? Icons.minus : WindowChrome.maximised ? Icons.copy : Icons.square; }
     }
 }
 export component Sidebar inherits Rectangle {

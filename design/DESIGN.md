@@ -170,8 +170,7 @@ Sizes are in rem so the desktop text-scale setting applies.
   48 px apart, centred in the window. The cover's edge is the smaller of the free height and 46% of the
   window's width; the info column is as tall as the cover and 360 to 640 px wide, with the track at the
   cover's top edge, the waveform and controls in the middle, and Next up at its bottom edge. No panel
-  behind the cover; a cover that is not square keeps its shape in the square slot. The context line in
-  the bar sits on the window's centre line. Below 1100 px the cover goes above the info, still one
+  behind the cover; a cover that is not square keeps its shape in the square slot. The native top bar shares the blurred backdrop. Only Collapse, Queue and the desktop window buttons remain, fading after three seconds of inactivity. Pointer movement and keyboard focus reveal them. Hover and open popovers keep them visible. Below 1100 px the cover goes above the info, still one
   centred column. All of it over a blurred copy of the cover under a 78% surface veil; a solid surface
   is the alternative (`data-bg="solid"`).
 - **Cards:** only for settings groups (the GNOME boxed-list look). Everything else is rows, grids
