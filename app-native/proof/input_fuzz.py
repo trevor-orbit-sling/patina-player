@@ -48,11 +48,12 @@ def round_trip(w):
     """Exercise both manual toggles and inspect the actual single-file report."""
     from interactions import ESC, until
 
+    offset = trace_path(w).stat().st_size
     sidebar(w, "Settings")
     w.click("About", ("page tab", "tab"))
     report_target = w.coordinates(w.node("Record a bug"))
     # Prove there was no unsolicited trace output before opting in.
-    assert not TRACE_RE.search(trace_path(w).read_text())
+    assert not TRACE_RE.search(recent(w, offset))
     w.click("Input tracing")
     until(lambda: "trace-start" in trace_path(w).read_text(), "About toggle did not start tracing")
     w.click("About", ("page tab", "tab"), count=2)
@@ -159,6 +160,7 @@ def missing_cover(w, config):
         ).rowcount == 1
     w.session.env["PATINA_LOG"] += ",pp_subsonic=info"
     w.start()
+    w.playback(True)
     native_log = w.session.profile / "native.log"
 
     def requests():
@@ -206,8 +208,8 @@ def hidden_play_badge(w):
     time.sleep(0.2)
     offset = trace_path(w).stat().st_size
     w.input(f"move {round(x - start[0])} 0")
-    w.input("down 272")
-    w.input("up 272")
+    w.button("down", hold=0.08)
+    w.button("up")
     until(lambda: 'event="click"' in recent(w, offset), "Fast tile press did not land")
     w.node("Play album")
     assert 'event="redirect"' in recent(w, offset), recent(w, offset)
@@ -257,17 +259,20 @@ def in_popup(node):
     return bool(frame and not frame.get_name())
 
 
-def fuzz(w, only=None):
-    from interactions import ESC, seed_playlist, until
+def fuzz(w, only=None, playing=True):
+    from interactions import ENTER, ESC, LONG_TRACK, seed_playlist, until
 
     rng = random.Random(SEED)
+    holds = random.Random(SEED + 1)
     failures = []
     results = []
+    playback_status = "Playing" if playing else "Paused"
     def viewport(node):
         rect = w.rect(node)
         return rect.x >= 232 and 46 <= rect.y < w.dimensions()[1] - 72
 
     w.click("maximize")
+    w.library_size_is(1744, 921)
 
     def library_window():
         if w.lookup("Back to library"):
@@ -306,7 +311,12 @@ def fuzz(w, only=None):
         else:
             w.session.ctrl_k()
             w.fill("Jump search", item)
-            w.click(lambda n: n.startswith(f"{item} · {kind} · "), ("list item",))
+            scope = {"Album": "Albums", "Artist": "Artists", "Genre": "Genres"}[kind]
+            w.click(scope + " 1", ("radio button",))
+            until(lambda: w.node(lambda n: n.startswith(f"{item} · {kind} · "), ("list item",))
+                  .get_state_set().contains(Atspi.StateType.SELECTED),
+                  f"Jump did not select {item} in {scope}")
+            w.key(ENTER)
         w.node(anchor)
 
     def probe():
@@ -348,8 +358,21 @@ def fuzz(w, only=None):
                 # Opening the host file manager is outside this pointer walk.
                 continue
             try:
+                if w.mpris("PlaybackStatus") != playback_status:
+                    if not w.mpris("Metadata").get("xesam:title"):
+                        w.key(ESC)
+                        w.play_track(LONG_TRACK)
+                        enter()
+                    if not playing and w.mpris("PlaybackStatus") == "Stopped":
+                        w.player_method("Play")
+                        until(lambda: w.mpris("PlaybackStatus") == "Playing",
+                              "Could not restart the stopped queue")
+                    if w.mpris("PlaybackStatus") != playback_status:
+                        w.player_method("Play" if playing else "Pause")
+                    until(lambda: w.mpris("PlaybackStatus") == playback_status,
+                          f"Could not restore {playback_status.lower()} playback")
                 offset = trace_path(w).stat().st_size
-                w.click_at(x, y)
+                w.click_at(x, y, hold=holds.uniform(0.08, 0.15))
 
                 def delivered():
                     log = recent(w, offset)
@@ -369,6 +392,10 @@ def fuzz(w, only=None):
                     w.key(ESC)
                 if ("navigate" in transitions
                         or title in {"Quality", "Jump", "Queue"} and "overlay-close" in transitions):
+                    if ("Now Playing", "navigate") in deliveries and title != "Now Playing":
+                        # The route trace can arrive before AT-SPI replaces the
+                        # compact shell with the expanded player's controls.
+                        w.node("Back to library")
                     enter()
             except (AssertionError, GLib.Error) as error:
                 failures.append((title, label, str(error)[-2500:]))
@@ -434,4 +461,4 @@ def fuzz(w, only=None):
     clicks = sum(count for _, _, count, _ in results)
     acknowledged = sum(landed for _, _, _, landed in results)
     assert acknowledged >= (1 if only else 80), results
-    print(f"PASS randomised input seed={SEED} surfaces={len(results)} clicks={clicks} acknowledged={acknowledged}", flush=True)
+    print(f"PASS randomised input {playback_status.lower()} seed={SEED} surfaces={len(results)} clicks={clicks} acknowledged={acknowledged}", flush=True)

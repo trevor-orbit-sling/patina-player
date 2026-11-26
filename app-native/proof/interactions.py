@@ -31,7 +31,11 @@ POINTER = re.compile(
 )
 GEOMETRY = re.compile(r"xdg_surface#\d+\.set_window_geometry\(0, 0, (\d+), (\d+)\)")
 TRACK = "Continuous Sine Part "
+LONG_TRACK = "Shared Voices"
 SERVER = "http://127.0.0.1:4533"
+MPRIS_NAME = "org.mpris.MediaPlayer2.PatinaPlayer"
+MPRIS_PATH = "/org/mpris/MediaPlayer2"
+MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
 ESC = 1
 ENTER = 28
 TAB = 15
@@ -72,6 +76,11 @@ class Walk:
         self.position = None
         self.size = None
         self.popup_origin = None
+        self.seeks = []
+        session.bus.signal_subscribe(
+            MPRIS_NAME, MPRIS_PLAYER, "Seeked", MPRIS_PATH, None, 0,
+            lambda _bus, _sender, _path, _iface, _signal, args: self.seeks.append(args.unpack()[0] / 1_000_000),
+        )
 
     def start(self, binary=None, log="native"):
         if self.trace:
@@ -136,14 +145,16 @@ class Walk:
                 self.calibrate()
         raise AssertionError(f"Pointer at {self.position}, expected {(x, y)}")
 
-    def button(self, command, code=272):
+    def button(self, command, code=272, hold=0.11):
+        if command == "down":
+            self.reset_seeks()
         self.input(f"{command} {code}")
-        time.sleep(0.055)
+        time.sleep(hold if command == "down" else 0.055)
 
-    def click_at(self, x, y, code=272, count=1):
+    def click_at(self, x, y, code=272, count=1, hold=0.11):
         self.point(x, y)
         for _ in range(count):
-            self.button("down", code)
+            self.button("down", code, hold)
             self.button("up", code)
         time.sleep(0.14)
 
@@ -157,6 +168,7 @@ class Walk:
             self.button("up")
 
     def key(self, code):
+        self.reset_seeks()
         self.input(f"key {code}")
         time.sleep(0.15)
 
@@ -244,6 +256,14 @@ class Walk:
         self.read_trace()
         return self.size
 
+    def library_size_is(self, width, height):
+        # Wayland reports the resize before AT-SPI publishes the new layout.
+        # The bottom sidebar row gives both surfaces a common geometry check.
+        settings = lambda r: r.x < 232 and height - 135 < r.y < height - 72
+        until(lambda: self.dimensions() == (width, height)
+              and self.lookup("Settings", ("list item",), settings),
+              f"Library did not settle at {width}×{height}")
+
     def fill(self, name, value):
         self.click(name, ("entry", "password text"))
         self.session.chord(0xFFE3, ord("a"))
@@ -272,20 +292,42 @@ class Walk:
 
     def mpris(self, name):
         return self.session.bus.call_sync(
-            "org.mpris.MediaPlayer2.PatinaPlayer",
-            "/org/mpris/MediaPlayer2",
+            MPRIS_NAME,
+            MPRIS_PATH,
             "org.freedesktop.DBus.Properties",
             "Get",
-            GLib.Variant("(ss)", ("org.mpris.MediaPlayer2.Player", name)),
+            GLib.Variant("(ss)", (MPRIS_PLAYER, name)),
             None,
             0,
             3000,
             None,
         ).unpack()[0]
 
+    def player_method(self, name):
+        self.session.bus.call_sync(
+            MPRIS_NAME, MPRIS_PATH, MPRIS_PLAYER, name, None, None, 0, 3000, None,
+        )
+
+    def read_seek_signals(self):
+        context = GLib.MainContext.default()
+        while context.pending():
+            context.iteration(False)
+
+    def reset_seeks(self):
+        self.read_seek_signals()
+        self.seeks.clear()
+
     def position_is(self, seconds):
+        def seeked():
+            self.read_seek_signals()
+            return any(abs(value - seconds) < 0.18 for value in self.seeks)
+
+        until(seeked, f"No MPRIS Seeked signal at {seconds:.2f}s")
+        # The real clock keeps running after the release. Allow the time
+        # spent delivering the click and reading the first MPRIS update.
+        playing = self.mpris("PlaybackStatus") == "Playing"
         until(
-            lambda: abs(self.mpris("Position") / 1_000_000 - seconds) < 0.18,
+            lambda: -0.18 < self.mpris("Position") / 1_000_000 - seconds < (0.65 if playing else 0.18),
             f"Player position did not reach {seconds:.2f}s (was {self.mpris('Position') / 1_000_000:.2f}s)",
         )
 
@@ -294,6 +336,33 @@ class Walk:
             lambda: self.mpris("Metadata").get("xesam:title") == title,
             f"Current track did not become {title}",
         )
+
+    def playback(self, playing):
+        expected = "Playing" if playing else "Paused"
+        if self.mpris("PlaybackStatus") != expected:
+            self.click("Play" if playing else "Pause")
+        until(lambda: self.mpris("PlaybackStatus") == expected, f"Playback did not become {expected}")
+
+    def play_track(self, title):
+        self.session.ctrl_k()
+        self.fill("Jump search", title)
+        self.click("Tracks 1", ("radio button",))
+        self.node(lambda n: n.startswith(title + " · Track · "), ("list item",))
+        self.session.chord(0xFFE1, 0xFF0D)  # Shift+Enter plays the selected track.
+        self.absent("Jump search", ("entry",))
+        self.playing(title)
+        self.playback(True)
+        position = self.mpris("Position")
+        until(lambda: self.mpris("Position") > position + 100_000, f"{title} never started advancing")
+
+    def loop_mode(self, mode):
+        self.session.bus.call_sync(
+            MPRIS_NAME, MPRIS_PATH,
+            "org.freedesktop.DBus.Properties", "Set",
+            GLib.Variant("(ssv)", (MPRIS_PLAYER, "LoopStatus", GLib.Variant("s", mode))),
+            None, 0, 3000, None,
+        )
+        until(lambda: self.mpris("LoopStatus") == mode, f"Repeat did not become {mode}")
 
 
 def onboard(w):
@@ -310,7 +379,7 @@ def onboard(w):
     print("Onboarding pointer flow reached Home", flush=True)
 
 
-def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=False):
+def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=False, long_first=False):
     mirror = config / "library.sqlite"
 
     def sine_ids():
@@ -330,7 +399,9 @@ def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=Fal
 
     until(mirror_complete, "Navidrome fixture sync did not finish", timeout=480)
     ids = until(sine_ids, "The Sine Suite fixture is missing")
-    w.click("close")
+    # This restart seeds a private fixture. The title-bar proof exercises close
+    # separately, after the compositor and accessibility tree have settled.
+    w.app.terminate()
     w.app.wait(15)
     # Give the local Sine Suite cover art at album size only. Track rows must
     # resolve their album fallback and downsample it through the real cache.
@@ -338,6 +409,13 @@ def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=Fal
         server, album = db.execute("SELECT server,parent FROM items WHERE id=? AND kind='track'", (ids[0],)).fetchone()
         db.execute("UPDATE items SET cover=? WHERE server=? AND kind='album' AND id=?",
                    ("proof-row-cover", server, album))
+        if long_first:
+            long_id, duration = db.execute(
+                "SELECT id,json_extract(data,'$.duration') FROM items WHERE kind='track' AND title=?",
+                (LONG_TRACK,),
+            ).fetchone()
+            assert duration >= 180, "Refresh the long Shared Voices dev fixture"
+            ids.insert(0, long_id)
     covers = config / "cache/covers"
     covers.mkdir(parents=True, exist_ok=True)
     key = hashlib.sha256(b"thumbnail-v1" + server.encode() + (256).to_bytes(4, "big") + b"proof-row-cover").hexdigest()
@@ -369,7 +447,7 @@ def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=Fal
         )
     )
     w.start()
-    w.playing(TRACK + "1")
+    w.playing(LONG_TRACK if long_first else TRACK + "1")
     if check_migration:
         until(
             lambda: (
@@ -381,6 +459,77 @@ def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=Fal
         print(
             "PASS legacy immersive preference migrated in the saved profile", flush=True
         )
+
+
+def playback_clicks(w, playing):
+    from input_fuzz import sidebar
+
+    status = "Playing" if playing else "Paused"
+    title = w.mpris("Metadata")["xesam:title"]
+    assert w.mpris("PlaybackStatus") == status
+    log = w.session.profile / "state/patina-player/logs/patina.log"
+    with log.open() as trace:
+        trace.seek(0, os.SEEK_END)
+        sidebar(w, "Albums")
+        w.click("Grid", ("radio button",))
+        w.fill("Filter albums", "The Sine Suite")
+        for hold in (0.08, 0.11, 0.15):
+            w.node("1 album")
+            w.click(lambda n: n.startswith("The Sine Suite · "), region=lambda r: r.x >= 232, fy=0.3, hold=hold)
+            w.node("Play album")
+            if hold != 0.15:
+                w.click("Back")
+                w.fill("Filter albums", "The Sine Suite")
+        row = lambda n: n.startswith(TRACK + "2 ·")
+        w.click(row, ("list item",), fx=0.2, hold=0.15)
+        until(lambda: w.node(row, ("list item",)).get_state_set().contains(Atspi.StateType.SELECTED),
+              "Single click did not select the track row")
+        w.click("Mute")
+        until(lambda: w.lookup("Unmute"), "Mute did not take effect")
+        w.click("Unmute")
+        until(lambda: w.lookup("Mute"), "Unmute did not take effect")
+        w.click("Open Now Playing", hold=0.13)
+        w.click("Lyrics options", hold=0.15)
+        w.node("Close lyrics options")
+        w.screenshot("playback-clicks-" + status.lower())
+        w.click("Close lyrics options")
+        w.absent("Close lyrics options")
+        w.click("Back to library")
+        sidebar(w, "Settings")
+        w.click("General", ("page tab", "tab"))
+        w.node("Pick up where you stopped")
+        w.point(*w.coordinates(w.node("Now Playing", ("page tab", "tab"))))
+        w.button("down", hold=0.08)
+        try:
+            # History swaps the settings panel while the shared tab stays put.
+            w.session.chord(0xFFE9, 0xFF51)  # Alt+Left
+            w.node("Theme mode")
+        finally:
+            w.button("up")
+        w.node("Now Playing progress style")
+        sidebar(w, "Home")
+        w.node("Recently added")
+        assert w.mpris("PlaybackStatus") == status
+        assert w.mpris("Metadata")["xesam:title"] == title
+        logged = trace.read()
+        assert "state=Buffering" not in logged and 'event="playback-seek"' not in logged, "A non-seek click restarted playback"
+        for target in ("Open Now Playing", "Lyrics options", "Close lyrics options", "Back to library"):
+            assert re.search(rf'{target} · ActionSurface accepted=true +event="click"', logged), target
+    print(f"PASS {status}: sidebar, album tile, track row, transport, Now Playing, lyrics cog, settings; track unchanged", flush=True)
+
+
+def playback_regression(w, config, replay):
+    prepare_queue(w, config, replay=replay)
+    w.playback(True)
+    w.click("Mute")
+    w.click("Unmute")
+    w.play_track(LONG_TRACK)
+    assert w.mpris("Metadata")["mpris:length"] >= 180_000_000, "Refresh the long Shared Voices dev fixture"
+    trace = w.session.profile / "native.log"
+    assert 'event="trace-start"' in trace.read_text(), "PATINA_DEBUG_INPUT=1 did not enable logging"
+    playback_clicks(w, True)
+    w.playback(False)
+    playback_clicks(w, False)
 
 
 def now_playing(w, baseline=False):
@@ -419,10 +568,9 @@ def now_playing(w, baseline=False):
     check("waveform drag and keyboard seek", drag)
 
     def transport():
-        w.click("Play")
-        w.node("Pause", BUTTON_ROLES)
-        w.click("Pause")
-        w.node("Play", BUTTON_ROLES)
+        w.playback(True)
+        w.playback(False)
+        w.playback(True)
         w.click("Next")
         w.playing(TRACK + "2")
         w.click("Previous")
@@ -431,7 +579,7 @@ def now_playing(w, baseline=False):
         until(lambda: w.mpris("Shuffle"), "Shuffle remained off")
         w.click("Shuffle")
         until(lambda: not w.mpris("Shuffle"), "Shuffle remained on")
-        for mode in ("Playlist", "Track", "None"):
+        for mode in ("None", "Playlist", "Track"):
             w.click("Repeat")
             until(
                 lambda: w.mpris("LoopStatus") == mode, f"Repeat did not become {mode}"
@@ -564,9 +712,8 @@ def next_pointer(w):
     for target in (row, "Next"):
         for gesture in ("click", "drag off", "double-click", "replace during press", "remove during press"):
             w.click("Open Now Playing")
-            # Start with the same paused queue and test both a reused and a removed row.
-            if w.mpris("PlaybackStatus") == "Playing":
-                w.click("Pause")
+            # Keep natural rollover from choosing a different test track.
+            w.playback(True)
             w.click("Playback position", ("slider",), fx=0)
             for _ in range(3):
                 if w.mpris("Metadata").get("xesam:title") == TRACK + "1":
@@ -585,10 +732,7 @@ def next_pointer(w):
                 w.point(*start)
                 w.button("down")
                 try:
-                    w.session.bus.call_sync(
-                        "org.mpris.MediaPlayer2.PatinaPlayer", "/org/mpris/MediaPlayer2",
-                        "org.mpris.MediaPlayer2.Player", "Next", None, None, 0, 3000, None,
-                    )
+                    w.player_method("Next")
                     expected = TRACK + ("2" if gesture.startswith("replace") else "3")
                     w.playing(expected)
                     time.sleep(0.25)
@@ -603,11 +747,8 @@ def next_pointer(w):
                 w.click_at(*start, count=2 if gesture == "double-click" else 1)
                 until(lambda: w.mpris("Metadata").get("xesam:title") != TRACK + "1",
                       "Next control did not advance")
-            if w.mpris("PlaybackStatus") == "Playing":
-                w.click("Pause")
-            w.click("Play")
-            w.node("Pause", BUTTON_ROLES)
-            w.click("Pause")
+            w.playback(False)
+            w.playback(True)
             w.click("Playback position", ("slider",), fx=0.4)
             w.position_is(2.4)
             w.click("Back to library")
@@ -671,7 +812,6 @@ def credit_exits(w):
         w.key(ESC)
         w.click(row, ("list item",), count=2, fx=0.18)
         w.playing(TRACK + "2")
-        w.click("Pause", region=lambda r: r.y > 700)
         print(f"PASS {action}: first click selects, arrows, row menu and double-click plays", flush=True)
         # Restore known disc order. Artist "Play all" uses the artist's order,
         # which can differ even when it contains exactly the same tracks.
@@ -679,7 +819,6 @@ def credit_exits(w):
             w.click(lambda name: name.startswith("The Sine Suite · "), fy=0.35)
         w.click("Play album")
         w.playing(TRACK + "1")
-        w.click("Pause", region=lambda r: r.y > 700)
         w.click("Home", ("list item",))
 
 
@@ -790,10 +929,10 @@ def shell(w):
         "Titlebar did not request a window menu",
     )
     w.key(ESC)
-    w.click_at(245, 23, count=2)
-    until(lambda: w.dimensions() == (1744, 921), "Double-click did not maximise")
-    w.click_at(245, 23, count=2)
-    until(lambda: w.dimensions() == (1280, 800), "Double-click did not restore")
+    w.click_at(245, 23, count=2, hold=0.08)
+    w.library_size_is(1744, 921)
+    w.click_at(245, 23, count=2, hold=0.08)
+    w.library_size_is(1280, 800)
     # Configure geometry arrives before the accessible controls reflow.
     w.click("maximize", region=lambda r: r.x < 1280)
     until(lambda: w.dimensions() == (1744, 921), "Maximise button did not maximise")
@@ -854,7 +993,7 @@ def jump(w, config, check_playback=False):
         return until(find, f"No selected Jump album beginning with {prefix!r}")
 
     w.click("maximize")
-    until(lambda: w.dimensions() == (1744, 921), "Jump proof window did not maximise")
+    w.library_size_is(1744, 921)
     prefs = config / "theme.json"
     original_mode = (
         json.loads(prefs.read_text()).get("mode", "system-light-dark")
@@ -960,7 +1099,7 @@ def jump(w, config, check_playback=False):
         }[original_mode]
     )
     w.click("maximize", region=lambda rect: rect.x > 1280)
-    until(lambda: w.dimensions() == (1280, 800), "Jump proof window did not restore")
+    w.library_size_is(1280, 800)
 
     if check_playback:
 
@@ -1041,6 +1180,7 @@ def browse(w):
 
     def detail(name, aria, search):
         w.fill("Filter " + name.lower(), search)
+        w.node("1 " + name.lower().removesuffix("s"))
         w.click(
             lambda n: n == search or n.startswith(search + " · "),
             ("button", "list item"),
@@ -1094,7 +1234,7 @@ def browse(w):
     # Previous walks may have removed or reordered queue entries.
     w.click("Play album")
     w.playing(TRACK + "1")
-    w.click("Pause", region=lambda r: r.y > 700)
+    w.loop_mode("Track")
     w.click("Toggle queue")
     w.node(lambda n: n.startswith("2 tracks up next"))
     w.click("Play next", region=lambda r: r.y < 260)
@@ -1146,12 +1286,10 @@ def browse(w):
     w.node("1 track", timeout=45)
     w.click(row, ("list item",), count=2, fx=0.2)
     w.playing(TRACK + "2")
-    w.click("Pause", region=lambda r: r.y > 720)
     w.click(row, ("list item",), code=273, fx=0.2)
     w.click("Go to album", ("button",))
     w.click("Play album")
     w.playing(TRACK + "1")
-    w.click("Pause", region=lambda r: r.y > 720)
     print(
         "PASS tracks filter, click selection, row menu and double-click playback",
         flush=True,
@@ -1374,6 +1512,8 @@ def settings(w):
 
 def narrow(w, config, baseline):
     prepare_queue(w, config, size=(900, 600), replay=True)
+    w.loop_mode("Track")
+    w.playback(True)
     w.click("Open Now Playing")
     w.node("Back to library")
     w.point(440, 420)
@@ -1488,6 +1628,7 @@ def synced_lyrics(w):
             w.key(106)  # Right
             sought(5, "Keyboard Right")
             w.node("Line 2 of 40")
+            w.click("Play")
         viewport = w.rect(w.node("Lyrics lines"))
         seekbar = w.rect(w.node("Playback position", ("slider",)))
         if i == 0:
@@ -1598,7 +1739,11 @@ def synced_lyrics(w):
     cue = w.node("Line 51 of 400")
     w.point(875, 420)
     w.input("wheel 6")
+    # The outer player view scrolls the deck as well as the lyric viewport.
+    # Give its geometry time to settle before reading the Play hit region.
+    time.sleep(0.35)
     w.click("Play", region=lambda r: 0 < r.x < 900 - r.width and 0 < r.y < 600 - r.height)
+    w.node("Pause", BUTTON_ROLES)
     # Read the stable footer directly. Walking all 400 AT-SPI rows can take
     # longer than one cue under load, missing a line that was actually painted.
     def cue_advanced():
@@ -1661,11 +1806,14 @@ def main():
         "--phase",
         choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit",
                  "next-pointer", "credit-exits", "input", "input-fuzz", "input-replacement",
-                 "input-badge", "input-focus", "input-cover"),
+                 "input-badge", "input-focus", "input-cover", "playback-clicks"),
         default="all",
     )
     parser.add_argument("--fuzz-surface", help="repeat one named screen in the input-fuzz phase")
+    parser.add_argument("--paused", action="store_true", help="run the input-fuzz phase paused")
     args = parser.parse_args()
+    if args.paused and args.phase != "input-fuzz":
+        parser.error("--paused is only for input-fuzz; playback-clicks runs both states")
     profile_name = (
         args.replay or "interaction-" + Path(os.environ["XDG_RUNTIME_DIR"]).name
     )
@@ -1684,9 +1832,9 @@ def main():
     try:
         session.prepare()
         walk = Walk(session, args.binary)
-        if args.phase in ("input", "input-fuzz", "input-replacement", "input-badge", "input-focus"):
+        if args.phase in ("all", "input", "input-fuzz", "input-replacement", "input-badge", "input-focus", "playback-clicks"):
             session.env["PATINA_DEBUG_INPUT"] = "0" if args.phase == "input" else "1"
-        if args.phase == "input" or session.env.get("PATINA_DEBUG_INPUT") == "1":
+        if args.phase == "input" or args.baseline:
             session.env["PATINA_LOG"] += ",input=info"
         if args.phase == "lyrics":
             synced_lyrics(walk)
@@ -1694,6 +1842,14 @@ def main():
         walk.start()
         if not args.replay:
             onboard(walk)
+        replay = bool(args.replay)
+        if args.phase == "all" and not args.baseline:
+            playback_regression(walk, config, replay)
+            replay = True
+        if args.phase in ("input", "input-replacement", "input-badge", "input-focus", "input-cover"):
+            prepare_queue(walk, config, replay=replay, long_first=True)
+            walk.loop_mode("Track")
+            walk.playback(True)
         if args.phase == "input":
             from input_fuzz import round_trip
             round_trip(walk)
@@ -1709,23 +1865,36 @@ def main():
         elif args.phase == "input-cover":
             from input_fuzz import missing_cover
             missing_cover(walk, config)
+        elif args.phase == "playback-clicks":
+            playback_regression(walk, config, replay)
         elif args.phase == "input-fuzz":
             from input_fuzz import fuzz
-            prepare_queue(walk, config, replay=bool(args.replay))
+            prepare_queue(walk, config, replay=replay, long_first=True)
+            walk.loop_mode("Track")
+            walk.playback(not args.paused)
             seed_playlist(walk)
-            fuzz(walk, args.fuzz_surface)
+            fuzz(walk, args.fuzz_surface, playing=not args.paused)
         elif args.phase == "settings":
+            prepare_queue(walk, config, replay=replay, long_first=True)
+            walk.loop_mode("Track")
+            walk.playback(True)
             settings(walk)
         elif args.phase == "jump":
-            prepare_queue(walk, config, replay=bool(args.replay))
+            prepare_queue(walk, config, replay=replay)
+            walk.loop_mode("Track")
+            walk.playback(True)
             jump(walk, config, check_playback=True)
         elif args.phase != "narrow":
-            prepare_queue(walk, config, check_migration=not args.baseline, replay=bool(args.replay))
+            prepare_queue(walk, config, check_migration=not args.baseline, replay=replay)
+            walk.loop_mode("Track")
+            walk.playback(True)
             if args.phase in ("all", "credit-exits") and not args.baseline:
                 credit_exits(walk)
                 if args.phase == "all":
                     # Artist Play all follows its table order. Reinstate the known album order.
                     prepare_queue(walk, config, replay=True)
+                    walk.loop_mode("Track")
+                    walk.playback(True)
             if args.phase in ("all", "next-pointer") and not args.baseline:
                 next_pointer(walk)
             if args.phase == "all":
@@ -1736,9 +1905,11 @@ def main():
                 now_playing_exit(walk)
             if args.phase not in ("now-playing-exit", "next-pointer", "credit-exits") and not args.baseline:
                 shell(walk)
+                walk.play_track(LONG_TRACK)
                 jump(walk, config)
                 browse(walk)
                 queue_and_transport(walk)
+                walk.play_track(LONG_TRACK)
                 settings(walk)
         if args.phase in ("all", "narrow", "now-playing-exit") and (
             not args.baseline or args.phase == "narrow"
@@ -1748,6 +1919,11 @@ def main():
             minimize(walk)
             synced_lyrics(walk)
         else:
+            # The fuzz can enable background playback. Pause before exercising
+            # close so the proof still shuts down after that preference change.
+            if walk.mpris("PlaybackStatus") == "Playing":
+                walk.player_method("Pause")
+                until(lambda: walk.mpris("PlaybackStatus") != "Playing", "Player did not pause for shutdown")
             walk.click("close")
             walk.app.wait(15)
     except Exception:
