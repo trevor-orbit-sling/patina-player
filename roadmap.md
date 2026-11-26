@@ -566,6 +566,21 @@ and history, refreshed daily, each shelf playable in one click and hidden when i
 Done: shelves render from the dev history fixture and Trevor's own library, refresh at most daily,
 play/queue actions work, empty shelves hide. Proof: screenshots + a test fixture of history.
 
+### N.11 Custom top bar (Trevor, 2026-11-26: "all of the above")
+
+- **Restyle:** a compact (~40 px) bar that blends with the page: transparent over content with a
+  surface tint that fades in once the page scrolls under it; no hard divider; window buttons per
+  the desktop layout; drag region everywhere that isn't a control.
+- **Customisable contents:** right-click the bar (or Settings > Appearance > Top bar) to choose and
+  reorder items: back/forward, Jump field (full or icon), server name + status dot, queue toggle,
+  a compact now-playing pill (cover + title + play/pause), For You shortcut, settings. Sensible
+  defaults; reset to defaults.
+- **Now Playing variant:** a floating, translucent bar over the blurred art with only collapse,
+  queue and a menu, fading out after a few seconds without pointer movement and back on movement
+  or keyboard focus.
+Done: all three behaviours work by pointer and keyboard, drag/maximise/resize still work, choices
+persist; covered by `just native-interactions`. Proof: screenshots and the interaction run.
+
 ### Future: AI DJ (idea, Trevor 2026-11-25; not scheduled)
 
 Similarity sources, cheapest first:
