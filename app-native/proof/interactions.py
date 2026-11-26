@@ -164,7 +164,12 @@ class Walk:
             if not pred(label) or (roles and role not in roles):
                 continue
             if region:
-                rect = self.rect(node)
+                try:
+                    rect = self.rect(node)
+                except (GLib.Error, AttributeError):
+                    # A virtual delegate can leave the AT-SPI tree between
+                    # the name query and the component geometry query.
+                    continue
                 if not region(rect):
                     continue
             return node
@@ -186,10 +191,19 @@ class Walk:
         return node.get_component_iface().get_extents(1)  # Window coordinates
 
     def click(self, name, roles=BUTTON_ROLES, region=None, fx=0.5, fy=0.5, **kwargs):
-        node = self.node(name, roles, region)
-        label = node.get_name()
-        assert node.get_state_set().contains(Atspi.StateType.ENABLED), label
-        x, y = self.coordinates(node, fx, fy)
+        def target():
+            node = self.lookup(name, roles, region)
+            if node is None:
+                return None
+            try:
+                label = node.get_name()
+                if not label or not node.get_state_set().contains(Atspi.StateType.ENABLED):
+                    return None
+                return label, self.coordinates(node, fx, fy)
+            except (GLib.Error, AttributeError):
+                return None
+
+        label, (x, y) = until(target, f"Missing available pointer target {name!r} {roles}")
         self.click_at(x, y, **kwargs)
         return label
 
@@ -284,7 +298,7 @@ def onboard(w):
     print("Onboarding pointer flow reached Home", flush=True)
 
 
-def prepare_queue(w, config, size=(1280, 800), check_migration=False):
+def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=False):
     mirror = config / "library.sqlite"
 
     def sine_ids():
@@ -295,14 +309,14 @@ def prepare_queue(w, config, size=(1280, 800), check_migration=False):
             ).fetchall()
             return [row[0] for row in rows] if len(rows) == 3 else None
 
-    until(
-        lambda: (
-            "library sync complete"
-            in (w.session.profile / "native.log").read_text(errors="replace")
-        ),
-        "Navidrome fixture sync did not finish",
-        timeout=480,
-    )
+    def mirror_complete():
+        if replay:
+            with sqlite3.connect(mirror) as db:
+                if db.execute("SELECT count(*) FROM items WHERE kind='track'").fetchone()[0] >= 100_000:
+                    return True
+        return "library sync complete" in (w.session.profile / "native.log").read_text(errors="replace")
+
+    until(mirror_complete, "Navidrome fixture sync did not finish", timeout=480)
     ids = until(sine_ids, "The Sine Suite fixture is missing")
     w.click("close")
     w.app.wait(15)
@@ -589,6 +603,15 @@ def next_pointer(w):
             w.node("Filter albums", ("entry",))
             print(f"PASS {'Next up' if target == row else 'Next'} {gesture}: playback, seek, collapse, sidebar", flush=True)
 
+    # The transport phase starts on the first song. The removal case ends on
+    # the third song by design, so reset both the song and seek position.
+    w.click("Playback position", ("slider",), fx=0)
+    for _ in range(3):
+        if w.mpris("Metadata").get("xesam:title") == TRACK + "1":
+            break
+        w.click("Previous")
+    w.playing(TRACK + "1")
+
 
 def credit_exits(w):
     row = lambda n: n.startswith(TRACK + "2 ·")
@@ -631,8 +654,14 @@ def credit_exits(w):
         w.playing(TRACK + "2")
         w.click("Pause", region=lambda r: r.y > 700)
         print(f"PASS {action}: first click selects, arrows, row menu and double-click plays", flush=True)
-        # Detail row playback replaces the queue. Restore the original three-track album.
-        w.click(detail)
+        # Restore known disc order. Artist "Play all" uses the artist's order,
+        # which can differ even when it contains exactly the same tracks.
+        if action == "Open artist":
+            w.click("Open Now Playing")
+            w.click("About The Sine Suite")
+            w.node("Close information")
+            w.click("Open album")
+        w.click("Play album")
         w.playing(TRACK + "1")
         w.click("Pause", region=lambda r: r.y > 700)
         w.click("Home", ("list item",))
@@ -1045,6 +1074,9 @@ def browse(w):
     w.absent("About this artist")
     w.click("Back")
     w.node("Play album")
+    w.click("Play album")
+    w.playing(TRACK + "1")
+    w.click("Pause", region=lambda r: r.y > 700)
     w.click("Toggle queue")
     w.node(lambda n: n.startswith("2 tracks up next"))
     w.click("Play next", region=lambda r: r.y < 260)
@@ -1543,9 +1575,12 @@ def main():
     )
     parser.add_argument(
         "--phase",
-        choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit", "next-pointer", "credit-exits"),
+        choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit",
+                 "next-pointer", "credit-exits", "input", "input-fuzz", "input-replacement",
+                 "input-badge", "input-focus", "input-cover"),
         default="all",
     )
+    parser.add_argument("--fuzz-surface", help="repeat one named screen in the input-fuzz phase")
     args = parser.parse_args()
     profile_name = (
         args.replay or "interaction-" + Path(os.environ["XDG_RUNTIME_DIR"]).name
@@ -1565,19 +1600,42 @@ def main():
     try:
         session.prepare()
         walk = Walk(session, args.binary)
+        if args.phase in ("input", "input-fuzz", "input-replacement", "input-badge", "input-focus"):
+            session.env["PATINA_LOG"] += ",input=info"
+            session.env["PATINA_DEBUG_INPUT"] = "0" if args.phase == "input" else "1"
         if args.phase == "lyrics":
             synced_lyrics(walk)
             return
         walk.start()
         if not args.replay:
             onboard(walk)
-        if args.phase == "settings":
+        if args.phase == "input":
+            from input_fuzz import round_trip
+            round_trip(walk)
+        elif args.phase == "input-replacement":
+            from input_fuzz import replaced_jump_target
+            replaced_jump_target(walk)
+        elif args.phase == "input-badge":
+            from input_fuzz import hidden_play_badge
+            hidden_play_badge(walk)
+        elif args.phase == "input-focus":
+            from input_fuzz import focus_after_navigation
+            focus_after_navigation(walk)
+        elif args.phase == "input-cover":
+            from input_fuzz import missing_cover
+            missing_cover(walk, config)
+        elif args.phase == "input-fuzz":
+            from input_fuzz import fuzz
+            prepare_queue(walk, config, replay=bool(args.replay))
+            seed_playlist(walk)
+            fuzz(walk, args.fuzz_surface)
+        elif args.phase == "settings":
             settings(walk)
         elif args.phase == "jump":
-            prepare_queue(walk, config)
+            prepare_queue(walk, config, replay=bool(args.replay))
             jump(walk, config, check_playback=True)
         elif args.phase != "narrow":
-            prepare_queue(walk, config, check_migration=not args.baseline)
+            prepare_queue(walk, config, check_migration=not args.baseline, replay=bool(args.replay))
             if args.phase in ("all", "credit-exits") and not args.baseline:
                 credit_exits(walk)
             if args.phase in ("all", "next-pointer") and not args.baseline:
