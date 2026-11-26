@@ -1,4 +1,5 @@
 import { Theme, Icons, Button, Caption, Label, Glyph, LibraryRow, ActionSurface, Cover, Slider, PopoverAnchor, Field, Tooltip as Tip, Keycap, WrappedTooltip, EmptyState, SectionHeader } from "../../crates/pp-ui/ui/patina.slint";
+import { ServerDot, TopBar } from "top_bar.slint";
 import { TraceFocus } from "../../crates/pp-ui/ui/input-debug.slint";
 import { LyricsModel } from "pages/lyrics.slint";
 import { QualityControl } from "pages/quality.slint";
@@ -7,6 +8,12 @@ import { Shell, Playback, WindowChrome } from "state.slint";
 
 export component WindowButton inherits ActionSurface {
     in property <string> action;
+    in property <bool> over-art;
+    changed focused => { if self.focused { WindowChrome.idle = false; } }
+    context-requested(x, y) => {
+        if Shell.step < 0 && Shell.ready { TopBar.customise(self.absolute-position.x + x); }
+        else { WindowChrome.window-menu((self.absolute-position.x + x)/1px, y/1px); }
+    }
     property <string> hint: action == "close" ? "Close" : action == "minimize" ? "Minimise" : WindowChrome.maximised ? "Restore" : "Maximise";
     width: Theme.control; height: self.width; border-radius: self.width / 2; label: action;
     Tooltip { Tip { message: root.hint; } }
@@ -14,13 +21,13 @@ export component WindowButton inherits ActionSurface {
         width: Theme.space-5 * (root.down ? 0.97 : 1); height: self.width; border-radius: self.width / 2;
         animate width { duration: Theme.dur-press; }
         background: root.hot || root.down ? Theme.state-press : Theme.state-hover;
-        Glyph { width: 14px; ink: Theme.roles.on-surface; source: root.action == "close" ? Icons.x : root.action == "minimize" ? Icons.minus : WindowChrome.maximised ? Icons.copy : Icons.square; }
+        Glyph { width: 14px; ink: root.over-art ? Theme.art-ink : Theme.roles.on-surface; source: root.action == "close" ? Icons.x : root.action == "minimize" ? Icons.minus : WindowChrome.maximised ? Icons.copy : Icons.square; }
     }
 }
 export component Sidebar inherits Rectangle {
     width: Theme.sidebar; background: Theme.roles.surface-container-low;
     VerticalLayout {
-        padding: Theme.space-3; spacing: Theme.space-1;
+        padding: Theme.space-3; padding-top: WindowChrome.bar-height + Theme.space-3; spacing: Theme.space-1;
         Rectangle {
             height: Theme.control;
             server := ActionSurface {
@@ -30,12 +37,7 @@ export component Sidebar inherits Rectangle {
                 Tooltip { Tip { message: Shell.account + " · " + Shell.status + (Shell.last-sync == "" ? "" : " · Last synced " + Shell.last-sync); } }
                 HorizontalLayout {
                     padding-left: 8px; padding-right: 8px; spacing: 8px;
-                    Rectangle {
-                        y: (parent.height - self.height)/2; width: 8px; height: 8px;
-                        border-radius: Shell.sync-state == "error" ? 1px : 4px;
-                        background: Shell.sync-state == "error" ? Theme.roles.error : Shell.sync-state == "running" ? Theme.clear : Theme.roles.primary;
-                        border-width: 1.5px; border-color: Shell.sync-state == "error" ? Theme.roles.error : Theme.roles.primary;
-                    }
+                    ServerDot { y: (parent.height - self.height)/2; }
                     Label { horizontal-stretch: 1; text: Shell.server; font-weight: 650; }
                     Glyph { y: (parent.height - self.height)/2; source: Icons.chevron-down; }
                 }

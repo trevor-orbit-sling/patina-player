@@ -52,10 +52,14 @@ import { ShellWindow } from "main.slint";
 export { Shell, Playback, Entry, WindowChrome } from "state.slint";
 import { Developer, DeveloperOverlay } from "pages/developer.slint";
 export { Developer, CallTiming } from "pages/developer.slint";
-export component MainWindow inherits ShellWindow { PageHost {} }
+export component MainWindow inherits ShellWindow {
+    public function window-activity() { root.reveal-top-bar(); }
+    PageHost {}
+}
 export { General } from "pages/general.slint";
 export { PlayingPreferences } from "pages/playing_preferences.slint";
 export { Sound, FilterBand, StreamDefaults } from "pages/playback_settings.slint";
 export { QualityFormat } from "../../crates/pp-ui/ui/patina.slint";
 export { About, DiagnosticRow } from "pages/about.slint";
 export { Styles } from "pages/styles.slint";
+export { TopBar, TopBarItem } from "top_bar.slint";

@@ -127,7 +127,7 @@ Sizes are in rem so the desktop text-scale setting applies.
   All multiply by `--pp-shape-scale`. Nested corners are concentric.
 - **Spacing:** 4, 8, 12, 16, 24, 32, 48.
 - **Density:** rows 32 px, two-line rows 48 px, controls 32 px, transport buttons 40 px,
-  header bar 46 px, transport bar 72 px, sidebar 232 px, queue 320 px.
+  native top bar 40 px, transport bar 72 px, sidebar 232 px, queue 320 px.
 - **Elevation:** tone steps separate fixed panels. No borders between panels. Shadows only on
   things that float: menus, Jump, toasts, the dragged row, the Now Playing cover.
 - **Motion:** press 120 ms to scale 0.97. Menu, tooltip, toast 150 ms fade. Queue panel 220 ms
@@ -149,10 +149,10 @@ Sizes are in rem so the desktop text-scale setting applies.
   across the full width.
 - **Title bar (decided by Trevor 2026-11-24):** our own, integrated with the header bar and themed
   from the same tokens, like GNOME's own apps. Window decorations off in Tauri; the header bar is the
-  drag region (double-click maximises, right-click opens the window menu) and carries minimise,
+  drag region (double-click maximises, right-click opens native top bar preferences, which include the window menu) and carries minimise,
   maximise and close buttons placed per the desktop's button layout setting. Resize edges and
   keyboard window shortcuts must keep working. The master page's "Integrated" sketch becomes the spec.
-- **Header bar (46 px):** Back, Forward, the Jump field with its Ctrl K hint, queue toggle.
+- **Native top bar (40 px):** The sidebar, browser and queue surfaces continue up to the window edge. A surface tint fades in as the active page scrolls. Home and For You shelves scroll beneath the bar. Back/Forward, full Jump and Queue are visible by default. Right-click or Settings → Appearance → Top bar opens the order, visibility and Jump style controls. These choices apply to the library.
 - **Sidebar:** server switcher at the top, Home, For You, Library, Playlists, then Settings and sync status
   at the bottom. Order never changes.
 - **Queue:** docked from 1200 px window width, including in native Now Playing so it leaves the
@@ -170,8 +170,7 @@ Sizes are in rem so the desktop text-scale setting applies.
   48 px apart, centred in the window. The cover's edge is the smaller of the free height and 46% of the
   window's width; the info column is as tall as the cover and 360 to 640 px wide, with the track at the
   cover's top edge, the waveform and controls in the middle, and Next up at its bottom edge. No panel
-  behind the cover; a cover that is not square keeps its shape in the square slot. The context line in
-  the bar sits on the window's centre line. Below 1100 px the cover goes above the info, still one
+  behind the cover; a cover that is not square keeps its shape in the square slot. The native top bar shares the blurred backdrop. Only Collapse, Queue and the desktop window buttons remain, fading after three seconds of inactivity. Pointer movement and keyboard focus reveal them. Hover and open popovers keep them visible. Below 1100 px the cover goes above the info, still one
   centred column. All of it over a blurred copy of the cover under a 78% surface veil; a solid surface
   is the alternative (`data-bg="solid"`).
 - **Cards:** only for settings groups (the GNOME boxed-list look). Everything else is rows, grids

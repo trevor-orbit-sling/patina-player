@@ -120,9 +120,11 @@ async fn bootstrap(view: View) -> Result<(), Box<dyn std::error::Error + Send + 
     });
     let prefs = app.prefs().get();
     let rev = theme.rev;
+    let top_bar = pages::top_bar::Layout::saved(&app);
     view.update(move |ui| {
         pp_ui::install_menu_navigation(&ui.global::<pp_ui::MenuNavigation>());
         let input_debug = input_debug::install(&ui, &ctx);
+        top_bar.display(&ui);
         pages::install(&ui, &ctx);
         navigation::install(&ui);
         transport::install(&ui, &ctx);

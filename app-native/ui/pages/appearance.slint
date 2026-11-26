@@ -1,4 +1,5 @@
 import { Theme, MaterialRoles, Icons, SettingsGroup, SettingsToggle, Cover, Glyph, Label, Caption, Field, Button, Chip, Switch } from "../../../crates/pp-ui/ui/patina.slint";
+import { TopBar } from "../top_bar.slint";
 import { Playback } from "../state.slint";
 export struct Choice { value: string, label: string, enabled: bool }
 export struct Setting { key: string, label: string, value: string, choices: [Choice] }
@@ -72,6 +73,13 @@ export component AppearancePanel inherits HorizontalLayout {
     }
     if !root.compact: VerticalLayout {
         horizontal-stretch: 1; min-width: 0px; spacing: Theme.space-3; alignment: start;
+        SettingsGroup {
+            title: "Top bar";
+            HorizontalLayout {
+                Button { label: "Customise top bar…"; activated => { TopBar.customise(-1px); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
         SettingsGroup {
             title: "Theme and colours";
             for option in Appearance.colour-options: AppearanceOption { setting: option; }

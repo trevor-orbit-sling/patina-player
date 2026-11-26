@@ -200,6 +200,8 @@ export component QueuePanel inherits Rectangle {
 
 // The library reserves the dock width once. Only the panel moves during the slide.
 export component QueueDrawer inherits Rectangle {
+    in property <length> top-inset;
+    background: Theme.roles.surface-container-low;
     private property <float> reveal: Shell.queue-open ? 1 : 0;
     animate reveal { duration: Shell.animate-queue ? (Theme.reduced-motion ? Theme.dur-fade : Theme.dur-panel) : 0ms; easing: Motion.ease-out; }
     width: self.reveal > 0 ? Theme.queue : 0px;
@@ -207,6 +209,7 @@ export component QueueDrawer inherits Rectangle {
     if root.reveal > 0: QueuePanel {
         x: Theme.reduced-motion ? 0px : (1 - root.reveal) * Theme.queue;
         opacity: Theme.reduced-motion ? root.reveal : 1;
-        height: parent.height;
+        y: root.top-inset;
+        height: parent.height - self.y;
     }
 }
