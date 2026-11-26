@@ -59,7 +59,18 @@ fn clear_cover(ui: &MainWindow) {
     shell.set_cover_account("".into());
     shell.set_cover_art(Default::default());
 }
+fn clear_player_flight(ui: &MainWindow) {
+    let shell = ui.global::<Shell>();
+    shell.set_player_flight("".into());
+    shell.set_player_flight_art(Default::default());
+}
 pub fn install(ui: &MainWindow) {
+    let weak = ui.as_weak();
+    ui.global::<Shell>().on_clear_player_flight(move || {
+        if let Some(ui) = weak.upgrade() {
+            clear_player_flight(&ui);
+        }
+    });
     let weak = ui.as_weak();
     ui.global::<Shell>().on_clear_cover(move |id, account| {
         if let Some(ui) = weak.upgrade() {
@@ -82,6 +93,7 @@ pub fn install(ui: &MainWindow) {
                     if ui.global::<pp_ui::Connection>().get_active_id() != account {
                         return;
                     }
+                    clear_player_flight(&ui);
                     let shell = ui.global::<Shell>();
                     shell.set_cover_id(id.clone());
                     shell.set_cover_account(account);
@@ -103,21 +115,21 @@ pub fn install(ui: &MainWindow) {
             let weak = weak.clone();
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                 if let Some(ui) = weak.upgrade() {
-                    if ui.global::<Connection>().get_active_id() != account
-                        || ui.global::<Playback>().get_queue_id() != id
-                    {
-                        return;
-                    }
-                    let shell = ui.global::<Shell>();
+                    let valid = ui.global::<Connection>().get_active_id() == account
+                        && ui.global::<Playback>().get_queue_id() == id;
                     clear_cover(&ui);
-                    shell.set_player_flight_id(id);
-                    shell.set_player_flight_account(account);
-                    shell.set_player_flight_art(art);
-                    shell.set_player_source_x(x);
-                    shell.set_player_source_y(y);
-                    shell.set_player_source_width(width);
-                    shell.set_player_source_height(height);
-                    shell.set_player_flight("open".into());
+                    clear_player_flight(&ui);
+                    let shell = ui.global::<Shell>();
+                    if valid {
+                        shell.set_player_flight_id(id);
+                        shell.set_player_flight_account(account);
+                        shell.set_player_flight_art(art);
+                        shell.set_player_source_x(x);
+                        shell.set_player_source_y(y);
+                        shell.set_player_source_width(width);
+                        shell.set_player_source_height(height);
+                        shell.set_player_flight("open".into());
+                    }
                     let mut h = history.borrow_mut();
                     h.visit("Now Playing".into(), String::new());
                     h.apply(&ui);
@@ -134,7 +146,7 @@ pub fn install(ui: &MainWindow) {
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(ui) = weak.upgrade() {
                 clear_cover(&ui);
-                ui.global::<Shell>().set_player_flight("".into());
+                clear_player_flight(&ui);
                 let mut h = history.borrow_mut();
                 h.visit(page.to_string(), id.to_string());
                 h.apply(&ui);
@@ -168,9 +180,23 @@ pub fn install(ui: &MainWindow) {
                 {
                     shell.get_player_flight_art()
                 } else {
-                    ui.global::<NowPlayingModel>().get_cover()
+                    let cover = ui.global::<NowPlayingModel>().get_cover();
+                    if cover.size().width > 0 {
+                        cover
+                    } else {
+                        playback.get_cover()
+                    }
                 };
-                Some((id, account, art, shell.get_player_pose()))
+                Some((
+                    id,
+                    account,
+                    art,
+                    shell.get_player_pose(),
+                    h.index,
+                    h.entries[h.index].clone(),
+                    target,
+                    h.entries[target].clone(),
+                ))
             } else {
                 None
             }
@@ -181,9 +207,22 @@ pub fn install(ui: &MainWindow) {
             if let Some(ui) = weak.upgrade() {
                 clear_cover(&ui);
                 let shell = ui.global::<Shell>();
-                shell.set_player_flight("".into());
-                if let Some((id, account, art, pose)) = snapshot {
-                    if ui.global::<Connection>().get_active_id() == account
+                clear_player_flight(&ui);
+                let mut h = state.borrow_mut();
+                let target = h
+                    .index
+                    .saturating_add_signed(delta as isize)
+                    .min(h.entries.len() - 1);
+                if let Some((id, account, art, pose, from_index, from, to_index, to)) = snapshot {
+                    if h.index == from_index
+                        && target == to_index
+                        && h.entries[h.index] == from
+                        && h.entries[target] == to
+                        && shell.get_page() == from.0.as_str()
+                        && shell.get_page_id() == from.1.as_str()
+                        && from.0 == "Now Playing"
+                        && to.0 != "Now Playing"
+                        && ui.global::<Connection>().get_active_id() == account
                         && ui.global::<Playback>().get_queue_id() == id
                     {
                         shell.set_player_flight_id(id);
@@ -196,11 +235,7 @@ pub fn install(ui: &MainWindow) {
                         shell.set_player_flight("return".into());
                     }
                 }
-                let mut h = state.borrow_mut();
-                h.index = h
-                    .index
-                    .saturating_add_signed(delta as isize)
-                    .min(h.entries.len() - 1);
+                h.index = target;
                 h.apply(&ui);
             }
         });

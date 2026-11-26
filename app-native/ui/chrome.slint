@@ -132,10 +132,10 @@ export component Transport inherits Rectangle {
     }
     property <bool> returning: Shell.player-flight == "return" && Shell.player-flight-id == Playback.queue-id && Shell.player-flight-account == Connection.active-id && Playback.queue-id != "";
     property <bool> arrived;
-    changed returning => { if self.returning { self.arrived = false; start-flight.start(); finish-flight.start(); } }
+    changed returning => { if self.returning { self.arrived = false; start-flight.start(); finish-flight.start(); } else if Shell.player-flight == "return" { Shell.clear-player-flight(); } }
     init => { if self.returning { start-flight.start(); finish-flight.start(); } }
     start-flight := Timer { interval: 1ms; running: false; triggered => { self.stop(); root.arrived = true; } }
-    finish-flight := Timer { interval: 260ms; running: false; triggered => { self.stop(); if root.returning { Shell.player-flight = ""; } } }
+    finish-flight := Timer { interval: 260ms; running: false; triggered => { self.stop(); if root.returning { Shell.clear-player-flight(); } } }
     HorizontalLayout {
         padding-left: Theme.space-4; padding-right: Theme.space-4; spacing: Theme.space-2;
         thumb := ActionSurface { y: (parent.height - self.height)/2; width: 48px; height: self.width; label: "Open Now Playing";

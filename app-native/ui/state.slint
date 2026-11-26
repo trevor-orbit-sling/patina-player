@@ -47,6 +47,7 @@ export global Shell {
     in-out property <length> player-source-width;
     in-out property <length> player-source-height;
     in-out property <CoverPose> player-pose;
+    callback clear-player-flight();
     callback navigate-player(string, string, image, length, length, length, length);
     callback navigate(string, string);
     callback history(int);

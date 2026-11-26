@@ -29,13 +29,14 @@ component PlayerArt inherits Rectangle {
 
     in property <bool> panel;
     property <bool> flying: Shell.player-flight == "open" && Shell.player-flight-id == Playback.queue-id && Shell.player-flight-account == Connection.active-id && Playback.queue-id != "";
+    property <image> displayed-art: NowPlayingModel.cover.width > 0 ? NowPlayingModel.cover : Playback.cover;
     property <bool> arrived;
-    changed flying => { if self.flying { self.arrived = false; start-flight.start(); finish-flight.start(); } else { Shell.player-pose = art-box.settled-pose; } }
+    changed flying => { if self.flying { self.arrived = false; start-flight.start(); finish-flight.start(); } else { Shell.player-pose = art-box.settled-pose; if Shell.player-flight == "open" { Shell.clear-player-flight(); } } }
     init => { if self.flying { start-flight.start(); finish-flight.start(); } }
     start-flight := Timer { interval: 1ms; running: false; triggered => { self.stop(); root.arrived = true; } }
-    finish-flight := Timer { interval: 260ms; running: false; triggered => { self.stop(); if root.flying { Shell.player-flight = ""; } } }
+    finish-flight := Timer { interval: 260ms; running: false; triggered => { self.stop(); if root.flying { Shell.clear-player-flight(); } } }
     art-box := Rectangle {
-        property <float> ratio: NowPlayingModel.cover.height > 0 ? NowPlayingModel.cover.width / NowPlayingModel.cover.height : 1;
+        property <float> ratio: root.displayed-art.height > 0 ? root.displayed-art.width / root.displayed-art.height : 1;
         width: parent.width * min(1, self.ratio);
         height: parent.height * min(1, 1 / max(0.001,self.ratio));
         border-radius: root.panel ? Theme.radius-s : Theme.radius-l;
@@ -45,7 +46,7 @@ component PlayerArt inherits Rectangle {
         property <CoverPose> settled-pose: { x: self.absolute-position.x, y: self.absolute-position.y, width: self.width, height: self.height };
         changed settled-pose => { if !root.flying { Shell.player-pose = self.settled-pose; } }
         init => { if !root.flying { Shell.player-pose = self.settled-pose; } }
-        if !root.flying: Cover { width: parent.width; height: parent.height; border-radius: parent.border-radius; art: NowPlayingModel.cover; }
+        if !root.flying: Cover { width: parent.width; height: parent.height; border-radius: parent.border-radius; art: root.displayed-art; }
         if root.flying: CoverFlight {
             art: Shell.player-flight-art; radius: art-box.border-radius;
             source-x: Shell.player-source-x; source-y: Shell.player-source-y;
