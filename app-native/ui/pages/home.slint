@@ -1,5 +1,6 @@
 import { Theme, Icons, Label, AlbumTile, SectionHeader, EmptyState, ContextMenu, Banner, Button } from "../../../crates/pp-ui/ui/patina.slint";
 import { Shell } from "../state.slint";
+import { Connection } from "onboarding.slint";
 export struct RecordTile {
     id: string, title: string, artist: string, artist-id: string, art: image, favourite: bool, album: string, album-id: string, duration: string, first-occurrence: bool
 }
@@ -45,7 +46,11 @@ export component AlbumStrip inherits VerticalLayout {
                     if self.x + self.width > -strip.viewport-x + strip.width { root.move-by(-strip.viewport-x + strip.width - self.x - self.width - 5px); }
                 }
             }
-            activated => { Shell.navigate(root.shelf.route, record.id); }
+            activated => {
+                if root.shelf.route == "Album" && self.pointer-activation {
+                    Shell.navigate-cover(record.id, Connection.active-id, record.art, self.absolute-position.x, self.absolute-position.y, self.width);
+                } else { Shell.navigate(root.shelf.route, record.id); }
+            }
             play => { HomeModel.play(root.shelf.route, record.id, 0); }
             context-requested(x,y) => {
                 root.picked = record;

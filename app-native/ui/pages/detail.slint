@@ -1,5 +1,6 @@
 import { Theme, Icons, ButtonKind, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
 import { CatalogItem } from "catalog.slint";
+import { CoverFlight } from "cover_flight.slint";
 import { TrackTable, TracksModel } from "track_table.slint";
 import { Shell } from "../state.slint";
 import { Connection } from "onboarding.slint";
@@ -82,6 +83,11 @@ export component LibraryDetail inherits Rectangle {
     private property <string> account: Connection.active-id;
     private property <int> revision: Shell.library-revision;
     private property <CatalogItem> picked;
+    private property <bool> cover-intent: root.kind == "Album" && Shell.page == "Album" && Shell.page-id == Shell.cover-id && root.account == Shell.cover-account && Shell.cover-size > 0px;
+    private property <bool> cover-arrived;
+    changed cover-intent => { if self.cover-intent { self.cover-arrived = false; cover-start.start(); cover-finish.start(); } }
+    cover-start := Timer { interval: 1ms; running: false; triggered => { self.stop(); root.cover-arrived = true; } }
+    cover-finish := Timer { interval: 260ms; running: false; triggered => { self.stop(); if root.cover-intent { Shell.clear-cover(root.id, root.account); } } }
     function load() {
         TracksModel.mount(root.kind, root.id);
         root.reload();
@@ -91,22 +97,12 @@ export component LibraryDetail inherits Rectangle {
         else if root.kind == "Artist" { Details.load-artist(root.id); }
         else { Details.load-playlist(root.id); }
     }
-    init => { load(); }
+    init => { load(); if root.cover-intent { cover-start.start(); cover-finish.start(); } }
     changed id => { load(); }
     changed account => { load(); }
     changed revision => { load(); }
-    VerticalLayout {
+    layout := VerticalLayout {
         padding: Theme.space-5; spacing: Theme.space-3;
-        if Details.loading: HorizontalLayout {
-            height: 154px; spacing: Theme.space-4;
-            Skeleton { width: 150px; height: 150px; border-radius: root.kind == "Artist" ? 75px : Theme.radius-m; }
-            VerticalLayout {
-                spacing: Theme.space-3; alignment: center;
-                Skeleton { width: 120px; height: 12px; }
-                Skeleton { width: 245px; height: 25px; }
-                Skeleton { width: 180px; height: 12px; }
-            }
-        }
         if Details.error != "": Banner { error: true; message: Details.error; action: "Try again"; action-invoked => { root.reload(); } }
         if !Details.loading && Details.error == "" && Details.header.title == "": EmptyState {
             title: "This " + root.kind.to-lowercase() + " is no longer in your library";
@@ -114,13 +110,29 @@ export component LibraryDetail inherits Rectangle {
             action: "Go to " + root.return-page; icon: root.icon;
             action-invoked => { Shell.navigate(root.return-page, ""); }
         }
-        if !Details.loading && Details.header.title != "": HorizontalLayout {
+        if Details.loading || Details.header.title != "": HorizontalLayout {
             height: 156px; spacing: Theme.space-4;
-            Cover {
-                width: 152px; height: self.width; art: Details.header.art; fallback: root.icon;
-                border-radius: root.kind == "Artist" ? self.width / 2 : Theme.radius-m;
+            cover-slot := Rectangle {
+                width: 152px; height: self.width;
+                if Details.loading && !root.cover-intent: Skeleton { border-radius: root.kind == "Artist" ? self.width / 2 : Theme.radius-m; }
+                if !Details.loading && !root.cover-intent: Cover {
+                    art: Details.header.art; fallback: root.icon;
+                    border-radius: root.kind == "Artist" ? self.width / 2 : Theme.radius-m;
+                }
+                if root.cover-intent: CoverFlight {
+                    art: Shell.cover-art; fallback: root.icon;
+                    source-x: Shell.cover-x; source-y: Shell.cover-y;
+                    source-width: Shell.cover-size; source-height: Shell.cover-size;
+                    arrived: root.cover-arrived;
+                }
             }
-            VerticalLayout {
+            if Details.loading: VerticalLayout {
+                spacing: Theme.space-3; alignment: center;
+                Skeleton { width: 120px; height: 12px; }
+                Skeleton { width: 245px; height: 25px; }
+                Skeleton { width: 180px; height: 12px; }
+            }
+            if !Details.loading: VerticalLayout {
                 alignment: center; spacing: Theme.space-2; horizontal-stretch: 1;
                 Caption { text: root.kind; }
                 Label { text: Details.header.title; font-size: Theme.text-xl; font-weight: 650; Tooltip { WrappedTooltip { message: Details.header.title; } } }
@@ -200,7 +212,10 @@ export component LibraryDetail inherits Rectangle {
                             }
                         }
                     }
-                    activated => { Shell.navigate("Album", record.id); }
+                    activated => {
+                        if self.pointer-activation { Shell.navigate-cover(record.id, Connection.active-id, record.art, self.absolute-position.x, self.absolute-position.y, self.width); }
+                        else { Shell.navigate("Album", record.id); }
+                    }
                     play => { Details.action("Album", record.id, 0); }
                     context-requested(x,y) => {
                         root.picked = record;
@@ -230,4 +245,5 @@ export component LibraryDetail inherits Rectangle {
             empty-message: root.kind == "Playlist" ? "Tracks added on your server appear here." : "The server lists it but has no tracks. Try a rescan on the server.";
         }
     }
+
 }

@@ -1,0 +1,29 @@
+import { Theme, Motion, Cover } from "../../../crates/pp-ui/ui/patina.slint";
+
+// Two opposing scales provide translation without changing layout. At rest the
+// scales cancel; at the start their origin and ratio reproduce the source box.
+export component CoverFlight inherits Rectangle {
+    in property <image> art;
+    in property <image> fallback;
+    in property <length> source-x;
+    in property <length> source-y;
+    in property <length> source-width;
+    in property <length> source-height;
+    in property <bool> arrived;
+    private property <float> progress: Theme.reduced-motion || root.arrived ? 1 : 0;
+    animate progress { duration: Theme.dur-cover; easing: Motion.ease-out; }
+
+    Rectangle {
+        transform-scale: 200%;
+        transform-origin: {
+            x: -(root.source-x - root.absolute-position.x) * (1 - root.progress),
+            y: -(root.source-y - root.absolute-position.y) * (1 - root.progress)
+        };
+        Rectangle {
+            transform-origin: { x: 0px, y: 0px };
+            transform-scale-x: (1 + (root.source-width / root.width - 1) * (1 - root.progress)) * 50%;
+            transform-scale-y: (1 + (root.source-height / root.height - 1) * (1 - root.progress)) * 50%;
+            Cover { art: root.art; fallback: root.fallback; }
+        }
+    }
+}

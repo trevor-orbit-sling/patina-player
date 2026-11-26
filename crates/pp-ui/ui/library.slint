@@ -37,6 +37,9 @@ export component AlbumTile inherits ActionSurface {
     in property <image> fallback: Icons.disc-album;
     in property <bool> playback-action: true;
     out property <bool> contains-keyboard-focus: self.focused || self.badge-focused;
+    // The hidden badge can forward a pointer click without focusing the tile.
+    out property <bool> pointer-activation: self.pointer-focus || self.badge-redirect;
+    private property <bool> badge-redirect;
     private property <bool> badge-focused;
     callback play();
     label: title + " · " + artist;
@@ -97,7 +100,9 @@ export component AlbumTile inherits ActionSurface {
             activated => {
                 if self.pointer-focus && self.opened-on-press {
                     if InputDebug.enabled { InputDebug.delivered("redirect", root.label, "AlbumTile", true); }
+                    root.badge-redirect = true;
                     root.activated();
+                    root.badge-redirect = false;
                 } else {
                     root.play();
                 }

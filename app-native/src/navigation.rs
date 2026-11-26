@@ -50,9 +50,48 @@ impl History {
         shell.set_can_forward(self.index + 1 < self.entries.len());
     }
 }
+fn clear_cover(ui: &MainWindow) {
+    let shell = ui.global::<Shell>();
+    shell.set_cover_id("".into());
+    shell.set_cover_account("".into());
+    shell.set_cover_art(Default::default());
+}
 pub fn install(ui: &MainWindow) {
+    let weak = ui.as_weak();
+    ui.global::<Shell>().on_clear_cover(move |id, account| {
+        if let Some(ui) = weak.upgrade() {
+            let shell = ui.global::<Shell>();
+            if shell.get_cover_id() == id && shell.get_cover_account() == account {
+                clear_cover(&ui);
+            }
+        }
+    });
     let state = Rc::new(RefCell::new(History::default()));
     state.borrow_mut().visit("Home".into(), String::new());
+    let history = state.clone();
+    let weak = ui.as_weak();
+    ui.global::<Shell>()
+        .on_navigate_cover(move |id, account, art, x, y, size| {
+            let history = history.clone();
+            let weak = weak.clone();
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some(ui) = weak.upgrade() {
+                    if ui.global::<pp_ui::Connection>().get_active_id() != account {
+                        return;
+                    }
+                    let shell = ui.global::<Shell>();
+                    shell.set_cover_id(id.clone());
+                    shell.set_cover_account(account);
+                    shell.set_cover_art(art);
+                    shell.set_cover_x(x);
+                    shell.set_cover_y(y);
+                    shell.set_cover_size(size);
+                    let mut h = history.borrow_mut();
+                    h.visit("Album".into(), id.to_string());
+                    h.apply(&ui);
+                }
+            });
+        });
     let history = state.clone();
     let weak = ui.as_weak();
     ui.global::<Shell>().on_navigate(move |page, id| {
@@ -62,6 +101,7 @@ pub fn install(ui: &MainWindow) {
         // release finish before tearing down that popup and its input stack.
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(ui) = weak.upgrade() {
+                clear_cover(&ui);
                 let mut h = history.borrow_mut();
                 h.visit(page.to_string(), id.to_string());
                 h.apply(&ui);
@@ -74,6 +114,7 @@ pub fn install(ui: &MainWindow) {
         let weak = weak.clone();
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(ui) = weak.upgrade() {
+                clear_cover(&ui);
                 let mut h = state.borrow_mut();
                 h.index = h
                     .index
