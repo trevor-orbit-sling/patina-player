@@ -25,6 +25,7 @@ impl Default for BuildInfo {
     }
 }
 
+pub use crate::logging::directory as log_directory;
 pub use crate::logging::init as init_logging;
 
 fn process_memory() -> Vec<Value> {

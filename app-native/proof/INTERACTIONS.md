@@ -66,3 +66,21 @@ The walk uses one local account and exercises the controls available on that fix
 At 900×600 the old route carried the open queue into Albums, and its outside-dismiss surface consumed the first tile click. The regression expects that click to open the album. Navigation now closes the overlay queue, clears the player’s transient state and dismisses outstanding window popups before changing routes. A docked queue keeps its reserved space.
 
 The same first tile click in the isolated 900×600 session [before the fix](interaction-audit/now-playing-exit-before.webp) and [after the fix](interaction-audit/now-playing-exit-after.webp).
+
+## Input tracing and click fuzz
+
+Run `just native-interactions --phase input` to exercise both trace controls, the developer Input panel, hit-area outlines and the About recording. The proof verifies that tracing starts off, checks the ZIP contents and permissions, then reads the trace again after turning it off. The captures show the [live input panel](input-audit/input-overlay.png) and the [window image extracted from the ZIP](input-audit/bug-report-window.png).
+
+`just native-interactions --phase input-fuzz` uses seed `20261126` to shuffle the visible AT-SPI control centres from the library pages, detail pages, Settings tabs, Now Playing, Quality, Queue and Jump. It sends physical presses and releases through Mutter and checks the next known control by opening and closing Jump through the pointer. `--phase input-replacement` holds a Jump result while keyboard input replaces the model. `--phase input-badge` isolates the cold and hovered album-tile presses. All phases can reuse a synced local proof profile with `--replay`.
+
+Two reproduced click paths are covered by dedicated checks. The developer panel formerly let a background click reach **Record a bug** underneath it. Shared floating surfaces now consume input within their face. The album tile's transparent play badge formerly started playback as soon as the pointer entered its corner. The badge keeps ownership of the gesture and forwards it to the tile when it was still hidden at press time.
+
+During fuzzing, opening Jump after an album-to-artist click stopped the app at `winitwindowadapter.rs:1593` with `RefCell already borrowed`. Slint can mount popup items while AccessKit reads its tree. Menus, dialogs, Jump, Quality and credit popovers now defer their initial focus, and the window shortcut opens Jump after the Winit event filter returns. `--phase input-focus` replays the path four times with AT-SPI active.
+
+`--phase input-cover` injects a missing cover ID into the private mirror, visits the album repeatedly through Jump and counts the matching 185-byte response from local Navidrome. The normal credit-exit proof also checks that track rows can reuse a cached larger thumbnail while the network source returns missing art.
+
+The shuffled sweep and `--fuzz-surface Playlist` replay sent 422 presses/releases across 24 named surfaces. The trace acknowledged 385 of those gestures, and every surface passed its follow-up Jump click. The sweep checks the points visible at the start of each surface. A prior action can remove, disable or move a control before its point is sampled. Separate phases verify the trace toggle and the server removal confirmation.
+
+The server switcher replay traced the visible **Close server switcher** click to the popover background. The fallback is now explicitly below forwarded children, so nested anchors keep their visible controls above it.
+
+The Now Playing v3 lyrics fixture exercises keyboard and pointer access to the floating cog, layout and timing changes in its quick menu, outside dismissal and full-list scrolling. It also checks that track changes preserve the reading layout and that cues advance in the narrow CJK fixture.

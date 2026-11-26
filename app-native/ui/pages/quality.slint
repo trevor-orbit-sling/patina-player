@@ -1,3 +1,4 @@
+import { FocusAfterMount, TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
 import { Theme, Icons, Button, Label, Popover, QualityPickerBody } from "../../../crates/pp-ui/ui/patina.slint";
 import { Shell, Playback } from "../state.slint";
 
@@ -45,9 +46,10 @@ export component QualityControl inherits Rectangle {
         x: root.above ? root.width - self.width : 0px;
         y: root.above ? -self.height - Theme.space-1 : root.height + Theme.space-1;
         width: 360px; height: min(Shell.window-height - 32px, 470px); close-policy: close-on-click-outside; forward-focus: keys;
-        keys := FocusScope {
-            init => { self.focus(); }
-            capture-key-pressed(e) => { if e.text == Key.Escape { root.dismiss(); return accept; } return reject; }
+        keys := TraceFocus {
+            debug-name: "Playback quality";
+            FocusAfterMount { requested => { keys.focus(); } }
+            capture-key-down(e) => { if e.text == Key.Escape { root.dismiss(); return accept; } return reject; }
             Popover {
                 scroll := Flickable {
                 viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);

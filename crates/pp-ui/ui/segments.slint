@@ -1,3 +1,4 @@
+import { TraceFocus } from "input-debug.slint";
 import { Theme, Motion } from "theme.slint";
 import { Button } from "buttons.slint";
 import { Label, PreviewState } from "base.slint";
@@ -24,10 +25,11 @@ export component ThreeOptionSegmented inherits Rectangle {
         border-width: 1px; border-color: Theme.roles.outline-variant;
         animate x { duration: root.pointer ? Theme.dur-pop : 0ms; easing: Motion.ease-out; }
     }
-    keys := FocusScope {
+    keys := TraceFocus {
+        debug-name: root.label;
         enabled: root.enabled && root.options.length > 0 && root.preview != PreviewState.disabled;
         focus-changed-event => { if !self.has-focus { root.pointer = false; } }
-        key-pressed(e) => {
+        key-down(e) => {
             if e.text != Key.LeftArrow && e.text != Key.RightArrow { return reject; }
             root.pointer = false;
             if root.options.length == 3 {

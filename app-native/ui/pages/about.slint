@@ -1,6 +1,7 @@
 import { Theme, Icons, SettingsGroup, SettingsRow, SettingsToggle, Label, Caption, Button, Field, Skeleton } from "../../../crates/pp-ui/ui/patina.slint";
 import { Shell } from "../state.slint";
 import { Developer } from "developer.slint";
+import { FocusAfterMount, InputDebug } from "../../../crates/pp-ui/ui/input-debug.slint";
 export struct DiagnosticRow { name: string, value: string }
 export global About {
     in-out property <[DiagnosticRow]> facts;
@@ -11,9 +12,12 @@ export global About {
     in-out property <string> export-path;
     in-out property <bool> busy;
     in-out property <bool> exporting;
+    in-out property <bool> recording;
+    in-out property <string> record-status;
     callback load();
     callback folder();
     callback save(string);
+    callback record-bug();
 }
 export component AboutPanel inherits VerticalLayout {
     init => { About.load(); }
@@ -21,6 +25,11 @@ export component AboutPanel inherits VerticalLayout {
     property <bool> ask;
     SettingsGroup { title: "Report a problem";
         copy-source := TextInput { visible: false; height: 0px; read-only: true; text: About.report; }
+        SettingsToggle { title: "Input tracing"; help: "Log clicks, focus and navigation until you turn tracing off or quit."; checked: InputDebug.enabled; change(v) => { InputDebug.toggle(v); } }
+        SettingsRow { title: "Bug recording"; help: "Save up to two minutes of input history and a screenshot of this window.";
+            Button { label: "Record a bug"; busy: About.recording; activated => { About.record-bug(); } }
+        }
+        if About.record-status != "": Caption { text: About.record-status; wrap: word-wrap; accessible-live-region: polite; }
         SettingsRow { title: "Diagnostics"; help: "Copy the system details and the last 200 log lines.";
             Button { label: "Copy diagnostics"; kind: primary; icon: Icons.copy; enabled: About.report != ""; activated => { copy-source.select-all(); copy-source.copy(); Shell.notice = "Diagnostics copied."; } }
         }
@@ -28,7 +37,11 @@ export component AboutPanel inherits VerticalLayout {
             Button { label: "Export debug bundle…"; activated => { root.ask = !root.ask; } }
         }
         if root.ask: VerticalLayout { spacing: Theme.space-2;
-            path := Field { label: "Save debug bundle as"; init => { self.focus-input(); } value <=> About.export-path; accepted(v) => { if !About.exporting { About.save(v); } } }
+            path := Field {
+                label: "Save debug bundle as"; value <=> About.export-path;
+                FocusAfterMount { requested => { path.focus-input(); } }
+                accepted(v) => { if !About.exporting { About.save(v); } }
+            }
             HorizontalLayout { alignment: end; spacing: Theme.space-2;
                 Button { label: "Cancel"; enabled: !About.exporting; activated => { root.ask = false; } }
                 Button { label: "Export"; enabled: path.value != ""; busy: About.exporting; activated => { About.save(path.value); } }

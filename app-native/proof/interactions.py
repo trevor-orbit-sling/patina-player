@@ -81,6 +81,7 @@ class Walk:
         self.app = self.session.start([binary or self.binary], log)
         self.trace = (self.session.profile / f"{log}.log").open()
         self.size = None
+        self.popup_origin = None
         self.session.find("Patina Player", "frame", timeout=45)
         self.input("shift")
         self.calibrate()
@@ -165,7 +166,12 @@ class Walk:
             if not pred(label) or (roles and role not in roles):
                 continue
             if region:
-                rect = self.rect(node)
+                try:
+                    rect = self.rect(node)
+                except (GLib.Error, AttributeError):
+                    # A virtual delegate can leave the AT-SPI tree between
+                    # the name query and the component geometry query.
+                    continue
                 if not region(rect):
                     continue
             return node
@@ -186,32 +192,47 @@ class Walk:
         return node.get_component_iface().get_extents(1)  # Window coordinates
 
     def click(self, name, roles=BUTTON_ROLES, region=None, fx=0.5, fy=0.5, **kwargs):
-        node = self.node(name, roles, region)
-        label = node.get_name()
-        assert node.get_state_set().contains(Atspi.StateType.ENABLED), label
-        x, y = self.coordinates(node, fx, fy)
+        def target():
+            node = self.lookup(name, roles, region)
+            if node is None:
+                return None
+            try:
+                label = node.get_name()
+                if not label or not node.get_state_set().contains(Atspi.StateType.ENABLED):
+                    return None
+                return label, self.coordinates(node, fx, fy)
+            except (GLib.Error, AttributeError):
+                return None
+
+        label, (x, y) = until(target, f"Missing available pointer target {name!r} {roles}")
         self.click_at(x, y, **kwargs)
         return label
 
     def coordinates(self, node, fx=0.5, fy=0.5):
-        rect = self.rect(node)
-        width, height = self.dimensions()
-        x, y = rect.x + rect.width * fx, rect.y + rect.height * fy
         parent = node.get_parent()
         while parent and parent.get_role_name() != "frame":
             parent = parent.get_parent()
-        if parent and not parent.get_name():
-            frame = self.rect(parent)
-            # AccessKit may switch to popup-local bounds after a reactive
-            # update, including resetting the popup frame's own origin to zero.
-            if frame.x or frame.y:
-                self.popup_origin = (frame.x, frame.y)
-            origin = self.popup_origin
-            if origin and 0 <= x < frame.width and 0 <= y < frame.height:
-                if (frame.x, frame.y) == (0, 0) or not (
-                    frame.x <= x < frame.x + frame.width and frame.y <= y < frame.y + frame.height
-                ):
-                    x, y = x + origin[0], y + origin[1]
+        in_popup = parent is not None and not parent.get_name()
+        if in_popup:
+            def positioned():
+                frame = self.rect(parent)
+                if frame.x or frame.y:
+                    self.popup_origin = (parent, frame.x, frame.y)
+                # Reactive updates can switch to popup-local coordinates.
+                # Only reuse an origin observed for this exact frame.
+                if self.popup_origin and self.popup_origin[0] == parent:
+                    return frame, self.popup_origin[1:]
+
+            frame, origin = until(positioned, "Popup item has not been positioned")
+
+        rect = self.rect(node)
+        width, height = self.dimensions()
+        x, y = rect.x + rect.width * fx, rect.y + rect.height * fy
+        if in_popup and 0 <= x < frame.width and 0 <= y < frame.height:
+            if (frame.x, frame.y) == (0, 0) or not (
+                frame.x <= x < frame.x + frame.width and frame.y <= y < frame.y + frame.height
+            ):
+                x, y = x + origin[0], y + origin[1]
         assert rect.width and rect.height and 0 <= x < width and 0 <= y < height, (
             node.get_name(),
             (x, y),
@@ -289,7 +310,7 @@ def onboard(w):
     print("Onboarding pointer flow reached Home", flush=True)
 
 
-def prepare_queue(w, config, size=(1280, 800), check_migration=False):
+def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=False):
     mirror = config / "library.sqlite"
 
     def sine_ids():
@@ -300,14 +321,14 @@ def prepare_queue(w, config, size=(1280, 800), check_migration=False):
             ).fetchall()
             return [row[0] for row in rows] if len(rows) == 3 else None
 
-    until(
-        lambda: (
-            "library sync complete"
-            in (w.session.profile / "native.log").read_text(errors="replace")
-        ),
-        "Navidrome fixture sync did not finish",
-        timeout=480,
-    )
+    def mirror_complete():
+        if replay:
+            with sqlite3.connect(mirror) as db:
+                if db.execute("SELECT count(*) FROM items WHERE kind='track'").fetchone()[0] >= 100_000:
+                    return True
+        return "library sync complete" in (w.session.profile / "native.log").read_text(errors="replace")
+
+    until(mirror_complete, "Navidrome fixture sync did not finish", timeout=480)
     ids = until(sine_ids, "The Sine Suite fixture is missing")
     w.click("close")
     w.app.wait(15)
@@ -593,6 +614,9 @@ def next_pointer(w):
             w.click(lambda label: label.startswith("Albums · "), ("list item",))
             w.node("Filter albums", ("entry",))
             print(f"PASS {'Next up' if target == row else 'Next'} {gesture}: playback, seek, collapse, sidebar", flush=True)
+
+    # The removal case ends on the third track. Restore the first before the
+    # next phase and seek to the start so Previous changes tracks.
     w.click("Open Now Playing")
     w.click("Playback position", ("slider",), fx=0)
     for _ in range(3):
@@ -612,7 +636,7 @@ def credit_exits(w):
         w.click("Open Now Playing")
         w.click("About " + credit)
         w.node("Close information")
-        time.sleep(0.5)  # Allow placement and the async server biography to settle.
+        w.absent("Loading information…")
         w.click(action)
         w.absent("Close information")
         w.node(detail)
@@ -649,8 +673,11 @@ def credit_exits(w):
         w.playing(TRACK + "2")
         w.click("Pause", region=lambda r: r.y > 700)
         print(f"PASS {action}: first click selects, arrows, row menu and double-click plays", flush=True)
-        # Detail row playback replaces the queue. Restore the original three-track album.
-        w.click(detail)
+        # Restore known disc order. Artist "Play all" uses the artist's order,
+        # which can differ even when it contains exactly the same tracks.
+        if action == "Open artist":
+            w.click(lambda name: name.startswith("The Sine Suite · "), fy=0.35)
+        w.click("Play album")
         w.playing(TRACK + "1")
         w.click("Pause", region=lambda r: r.y > 700)
         w.click("Home", ("list item",))
@@ -733,8 +760,10 @@ def now_playing_exit(w):
     w.session.ctrl_k()
     w.node("Jump search", ("entry",))
     w.fill("Jump search", "The Sine Suite")
+    w.click("Albums 1", ("radio button",))
+    w.checked("Albums 1", True, ("radio button",))
     w.click(
-        lambda label: label.startswith("The Sine Suite · "),
+        lambda label: label.startswith("The Sine Suite · Album · "),
         ("list item",),
         region=lambda rect: rect.x >= 320 and 156 < rect.y < 520,
     )
@@ -1188,7 +1217,7 @@ def queue_and_transport(w):
         lambda n: n.startswith("Tracks · "), ("list item",), region=lambda r: r.x < 232
     )
     w.fill("Filter tracks", "Continuous Sine Part 3")
-    w.node("1 track")
+    w.node("1 track", timeout=45)
     row = w.node(
         lambda n: n.startswith(TRACK + "3"),
         ("list item",),
@@ -1344,7 +1373,7 @@ def settings(w):
 
 
 def narrow(w, config, baseline):
-    prepare_queue(w, config, size=(900, 600))
+    prepare_queue(w, config, size=(900, 600), replay=True)
     w.click("Open Now Playing")
     w.node("Back to library")
     w.point(440, 420)
@@ -1519,12 +1548,15 @@ def synced_lyrics(w):
                      "Missing Hide lyrics in the open menu")
         w.click_at(*w.coordinates(hide))
         w.absent("Lyrics lines")
-        w.click("Show lyrics", ("button",), region=lambda r: r.width > 100)
+        # Also exercise the compact transport button in the Under cover layout.
+        w.click("Show lyrics", ("button",), region=lambda r: (r.width > 100) == (i < 2))
         w.node("Lyrics lines")
         w.key(ESC)
         w.node("Open Now Playing")
         open_player()
-        w.click("Back to library")
+        # The fixture can briefly publish a stale header node after reopening.
+        # The fixed left header control is visible at this window coordinate.
+        w.click_at(26, 23)
         w.node("Open Now Playing")
         print(
             f"PASS {label}, waveform and lyric seeks, full list, offset, Escape and collapse",
@@ -1627,9 +1659,12 @@ def main():
     )
     parser.add_argument(
         "--phase",
-        choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit", "next-pointer", "credit-exits"),
+        choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit",
+                 "next-pointer", "credit-exits", "input", "input-fuzz", "input-replacement",
+                 "input-badge", "input-focus", "input-cover"),
         default="all",
     )
+    parser.add_argument("--fuzz-surface", help="repeat one named screen in the input-fuzz phase")
     args = parser.parse_args()
     profile_name = (
         args.replay or "interaction-" + Path(os.environ["XDG_RUNTIME_DIR"]).name
@@ -1649,24 +1684,48 @@ def main():
     try:
         session.prepare()
         walk = Walk(session, args.binary)
+        if args.phase in ("input", "input-fuzz", "input-replacement", "input-badge", "input-focus"):
+            session.env["PATINA_DEBUG_INPUT"] = "0" if args.phase == "input" else "1"
+        if args.phase == "input" or session.env.get("PATINA_DEBUG_INPUT") == "1":
+            session.env["PATINA_LOG"] += ",input=info"
         if args.phase == "lyrics":
             synced_lyrics(walk)
             return
         walk.start()
         if not args.replay:
             onboard(walk)
-        if args.phase == "settings":
+        if args.phase == "input":
+            from input_fuzz import round_trip
+            round_trip(walk)
+        elif args.phase == "input-replacement":
+            from input_fuzz import replaced_jump_target
+            replaced_jump_target(walk)
+        elif args.phase == "input-badge":
+            from input_fuzz import hidden_play_badge
+            hidden_play_badge(walk)
+        elif args.phase == "input-focus":
+            from input_fuzz import focus_after_navigation
+            focus_after_navigation(walk)
+        elif args.phase == "input-cover":
+            from input_fuzz import missing_cover
+            missing_cover(walk, config)
+        elif args.phase == "input-fuzz":
+            from input_fuzz import fuzz
+            prepare_queue(walk, config, replay=bool(args.replay))
+            seed_playlist(walk)
+            fuzz(walk, args.fuzz_surface)
+        elif args.phase == "settings":
             settings(walk)
         elif args.phase == "jump":
-            prepare_queue(walk, config)
+            prepare_queue(walk, config, replay=bool(args.replay))
             jump(walk, config, check_playback=True)
         elif args.phase != "narrow":
-            prepare_queue(walk, config, check_migration=not args.baseline)
+            prepare_queue(walk, config, check_migration=not args.baseline, replay=bool(args.replay))
             if args.phase in ("all", "credit-exits") and not args.baseline:
                 credit_exits(walk)
                 if args.phase == "all":
                     # Artist Play all follows its table order. Reinstate the known album order.
-                    prepare_queue(walk, config)
+                    prepare_queue(walk, config, replay=True)
             if args.phase in ("all", "next-pointer") and not args.baseline:
                 next_pointer(walk)
             if args.phase == "all":

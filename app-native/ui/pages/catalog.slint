@@ -1,3 +1,4 @@
+import { TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
 import { PointerInput } from "../../../crates/pp-ui/ui/base.slint";
 import { Theme, Icons, ButtonKind, Label, Caption, SectionHeader, Button, Field, Segmented, Slider, AlbumTile, LibraryRow, Skeleton, Banner, EmptyState, ContextMenu, MenuAction, FocusRing } from "../../../crates/pp-ui/ui/patina.slint";
 import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
@@ -75,7 +76,9 @@ export component CatalogPage inherits Rectangle {
     }
     init => { reload(); }
     changed active-account => { reload(); }
-    changed revision => { reload(); }
+    // Refresh the same query without clearing its mounted delegates. A sync
+    // can finish while a listener is pointing at, or pressing, a result.
+    changed revision => { Catalog.retry(); root.request(); }
     changed fixed-genre => { reload(); }
     VerticalLayout {
         padding: Theme.space-5; spacing: Theme.space-3;
@@ -145,10 +148,11 @@ export component CatalogPage inherits Rectangle {
                 icon: root.narrowed ? Icons.list-filter : root.icon; action: root.narrowed ? "Clear filters" : "";
                 action-invoked => { text.value = ""; Catalog.favourite = false; Catalog.lossless = false; root.update-filter(); text.focus-input(); }
             }
-            keys := FocusScope {
+            keys := TraceFocus {
+                debug-name: root.title;
                 enabled: Catalog.total > 0;
                 accessible-role: list; accessible-label: root.title;
-                key-pressed(e) => {
+                key-down(e) => {
                     let item = Catalog.rows[root.active-index - Catalog.offset];
                     if e.text == Key.Return || e.text == Key.Space { root.open(item); }
                     else if e.text == Key.Home { root.cursor(0); }
@@ -184,6 +188,7 @@ export component CatalogPage inherits Rectangle {
                         if Catalog.grid: AlbumTile {
                             x: 2px; y: 2px; width: max(1px, parent.width - 4px); height: self.width + 46px;
                             tab-stop: false; busy: parent.missing;
+                            debug-model: parent.record.id;
                             title: parent.record.title; artist: parent.record.subtitle; art: parent.record.art;
                             favourite: parent.record.favourite; fallback: root.icon; rounded-art: root.round-art;
                             opens-on-activate: true; playback-action: root.play-badge;
@@ -199,6 +204,7 @@ export component CatalogPage inherits Rectangle {
                         if !Catalog.grid && !slot.missing: LibraryRow {
                             x: 2px; y: 2px; width: max(1px, parent.width - 4px); height: Theme.row-2 - 4px;
                             tab-stop: false; kind: two-line;
+                            debug-model: parent.record.id;
                             title: parent.record.title; artist: parent.record.subtitle; art: parent.record.art; time: parent.record.metadata;
                             art-fallback: root.icon; rounded-art: root.round-art;
                             preview: PointerInput.keyboard && keys.has-focus && parent.index == root.active-index ? focus : rest;

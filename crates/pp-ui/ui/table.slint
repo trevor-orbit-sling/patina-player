@@ -1,3 +1,4 @@
+import { TraceTouch } from "input-debug.slint";
 import { Theme } from "theme.slint";
 import { ActionSurface, Label, Caption, Glyph, PreviewState } from "base.slint";
 import { Cover } from "library.slint";
@@ -55,13 +56,14 @@ export component TableHeading inherits ActionSurface {
         if e.modifiers.alt { root.move-column(step); return accept; }
         return reject;
     }
-    grip := TouchArea {
+    grip := TraceTouch {
+        debug-name: "Resize " + root.label;
         x: root.width - self.width; width: 9px; height: root.height;
         mouse-cursor: col-resize;
         property <length> down-x;
         property <float> start-width;
         property <float> live-width;
-        pointer-event(e) => {
+        pointer(e) => {
             if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
                 self.down-x = self.absolute-position.x + self.mouse-x;
                 self.start-width = root.column.width;

@@ -22,6 +22,7 @@ fn main() {
         .collect();
     fs::write(&entry, imports).unwrap();
     let config = slint_build::CompilerConfiguration::new()
+        .with_debug_info(env::var_os("CARGO_FEATURE_SHELL").is_some())
         .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
     slint_build::compile_with_config(entry, config).expect("compile Patina windows");
 }

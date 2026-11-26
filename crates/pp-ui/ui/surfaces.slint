@@ -1,3 +1,4 @@
+import { FocusAfterMount, TraceFocus, TraceTouch } from "input-debug.slint";
 import { Theme } from "theme.slint";
 import { ActionSurface, Label, Caption, Glyph, PreviewState, FocusRing } from "base.slint";
 import { Button, ButtonKind } from "buttons.slint";
@@ -5,11 +6,21 @@ import { Icons } from "icons.slint";
 import { Keycap } from "inputs.slint";
 
 export component Popover inherits Rectangle {
+    in property <string> debug-name: "Popover background";
     border-radius: Theme.radius-m; background: Theme.roles.surface-container-high;
     border-width: 1px; border-color: Theme.roles.outline-variant;
     drop-shadow-color: Theme.shadow-float.ink;
     drop-shadow-blur: Theme.shadow-float.blur;
     drop-shadow-offset-y: Theme.shadow-float.y;
+    // A floating surface owns its full visible face. A press in its blank
+    // space must not reach the page beneath the painted surface.
+    TraceTouch {
+        // PopoverAnchor forwards a second @children slot into this one.
+        // Keep the fallback behind those children after Slint inlines them.
+        z: -1;
+        debug-name: root.debug-name;
+        wheel(_) => { return accept; }
+    }
     @children
 }
 export component Tooltip inherits Rectangle {
@@ -76,8 +87,9 @@ export component Menu inherits Popover {
     callback dismissed();
     forward-focus: keys;
     accessible-role: list; accessible-label: label;
-    keys := FocusScope {
-        key-pressed(e) => {
+    keys := TraceFocus {
+        debug-name: root.label;
+        key-down(e) => {
             if e.text == Key.Escape { root.dismissed(); return accept; }
             if e.text == Key.Return || e.text == Key.Space {
                 if root.current >= 0 && !root.actions[root.current].disabled { root.invoked(root.current); }
@@ -109,10 +121,11 @@ export component Menu inherits Popover {
                         Label { text: item.title; color: item.disabled ? Theme.ink-disabled : Theme.roles.on-surface; horizontal-stretch: 1; }
                         Caption { text: item.hint; font-size: Theme.text-xs; }
                     }
-                    hit := TouchArea {
+                    hit := TraceTouch {
+                        debug-name: item.title;
                         enabled: !item.disabled;
                         moved => { root.current = i; }
-                        clicked => { root.invoked(i); }
+                        landed => { root.invoked(i); }
                     }
                 }
             }
@@ -135,7 +148,8 @@ export component ContextMenu inherits Rectangle {
         forward-focus: contents;
         contents := Menu {
             actions: root.actions; label: root.label;
-            init => { self.current = MenuNavigation.next(root.actions, -1, 1, ""); self.focus(); }
+            init => { self.current = MenuNavigation.next(root.actions, -1, 1, ""); }
+            FocusAfterMount { requested => { contents.focus(); } }
             dismissed => { popup.close(); }
             invoked(i) => { popup.close(); root.invoked(i); }
         }
@@ -195,9 +209,10 @@ export component Scrollbar inherits Rectangle {
         border-radius: min(self.width,self.height) / 2;
         background: !root.enabled ? Theme.ink-disabled : touch.pressed || root.preview == PreviewState.pressed ? Theme.roles.primary : Theme.roles.outline;
     }
-    keys := FocusScope {
+    keys := TraceFocus {
+        debug-name: "Scroll position";
         enabled: root.enabled;
-        key-pressed(e) => {
+        key-down(e) => {
             if e.text == Key.UpArrow { root.move-to(root.position - 0.1); }
             else if e.text == Key.DownArrow { root.move-to(root.position + 0.1); }
             else if e.text == Key.Home { root.move-to(0); }
@@ -205,10 +220,11 @@ export component Scrollbar inherits Rectangle {
             else { return reject; } return accept;
         }
     }
-    touch := TouchArea {
+    touch := TraceTouch {
+        debug-name: "Scroll position";
         enabled: root.enabled;
         property <length> grab;
-        pointer-event(e) => {
+        pointer(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 keys.focus();
                 self.grab = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height ? self.mouse-y - thumb.y : thumb.height / 2;
@@ -231,9 +247,10 @@ export component PopoverAnchor inherits Rectangle {
         x: 0px; y: root.height + Theme.space-1;
         width: root.popup-width; height: root.popup-height;
         close-policy: close-on-click-outside; forward-focus: keys;
-        keys := FocusScope {
-            init => { self.focus(); }
-            key-pressed(e) => { if e.text == Key.Escape { popup.close(); return accept; } return reject; }
+        keys := TraceFocus {
+            debug-name: "Popover";
+            FocusAfterMount { requested => { keys.focus(); } }
+            key-down(e) => { if e.text == Key.Escape { popup.close(); return accept; } return reject; }
             Popover { @children }
         }
     }
@@ -254,14 +271,15 @@ export component ConfirmDialog inherits Rectangle {
         x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
         width: min(420px, root.width - 2 * Theme.space-5); height: max(150px, body.preferred-height);
         close-policy: no-auto-close; forward-focus: body;
-        FocusScope {
-            capture-key-pressed(e) => {
+        TraceFocus {
+            debug-name: root.title;
+            capture-key-down(e) => {
                 if e.text == Key.Escape { popup.close(); root.dismissed(); return accept; }
                 return reject;
             }
             body := DialogBody {
                 title: root.title; message: root.message; confirm: root.confirm; destructive: root.destructive;
-                init => { self.focus(); }
+                FocusAfterMount { requested => { body.focus(); } }
                 dismissed => { popup.close(); root.dismissed(); }
                 confirmed => { popup.close(); root.confirmed(); }
             }
