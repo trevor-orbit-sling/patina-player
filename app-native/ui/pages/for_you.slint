@@ -75,6 +75,7 @@ export component ForYouPage inherits Rectangle {
                     }
                     strip := AlbumStrip {
                         visible: shelf.albums;
+                        height: shelf.albums ? Theme.tile + 54px : 0px;
                         shelf: {title: shelf.title, route: "Album", albums: shelf.rows};
                         reveal => { root.reveal(self.absolute-position.y,self.height); }
                     }

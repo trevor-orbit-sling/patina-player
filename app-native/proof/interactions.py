@@ -1806,7 +1806,7 @@ def main():
         "--phase",
         choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit",
                  "next-pointer", "credit-exits", "input", "input-fuzz", "input-replacement",
-                 "input-badge", "input-focus", "input-cover", "playback-clicks"),
+                 "input-badge", "input-focus", "input-cover", "playback-clicks", "for-you"),
         default="all",
     )
     parser.add_argument("--fuzz-surface", help="repeat one named screen in the input-fuzz phase")
@@ -1843,6 +1843,13 @@ def main():
         if not args.replay:
             onboard(walk)
         replay = bool(args.replay)
+        if args.phase in ("all", "for-you") and not args.baseline:
+            from for_you import exercise
+            # Give the app and gsettings the same private reduced-motion preference.
+            session.env["GSETTINGS_BACKEND"] = "keyfile"
+            prepare_queue(walk, config, size=(1744, 921), replay=replay, long_first=True)
+            exercise(walk, config)
+            replay = True
         if args.phase == "all" and not args.baseline:
             playback_regression(walk, config, replay)
             replay = True
@@ -1884,7 +1891,7 @@ def main():
             walk.loop_mode("Track")
             walk.playback(True)
             jump(walk, config, check_playback=True)
-        elif args.phase != "narrow":
+        elif args.phase not in ("narrow", "for-you"):
             prepare_queue(walk, config, check_migration=not args.baseline, replay=replay)
             walk.loop_mode("Track")
             walk.playback(True)
