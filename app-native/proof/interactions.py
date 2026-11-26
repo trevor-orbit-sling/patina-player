@@ -1059,7 +1059,10 @@ def browse(w):
     w.key(ESC)
     w.absent("About this artist")
     w.click("Back")
-    w.node("Play album")
+    # Previous walks may have removed or reordered queue entries.
+    w.click("Play album")
+    w.playing(TRACK + "1")
+    w.click("Pause", region=lambda r: r.y > 700)
     w.click("Toggle queue")
     w.node(lambda n: n.startswith("2 tracks up next"))
     w.click("Play next", region=lambda r: r.y < 260)
