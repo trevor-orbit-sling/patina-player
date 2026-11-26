@@ -25,7 +25,17 @@ export global JumpModel {
 export component Jump inherits Rectangle {
     private property <bool> open: WindowChrome.jump-open;
     private property <bool> popup-open: popup.is-open;
-    changed open => { if open { popup.show(); } else { popup.close(); } }
+    // Opening and closing a PopupWindow can change focus. A binding can be
+    // evaluated during AccessKit's tree rebuild, so defer the popup itself.
+    update-popup := Timer {
+        interval: 1ms; running: false;
+        triggered => {
+            self.stop();
+            if root.open && !root.popup-open { popup.show(); }
+            if !root.open && root.popup-open { popup.close(); }
+        }
+    }
+    changed open => { update-popup.start(); }
     changed popup-open => {
         if !popup-open { JumpModel.dismiss(); WindowChrome.jump-open = false; }
     }
