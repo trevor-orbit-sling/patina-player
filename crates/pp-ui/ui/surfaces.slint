@@ -1,6 +1,6 @@
 import { FocusAfterMount, TraceFocus, TraceTouch } from "input-debug.slint";
-import { Theme } from "theme.slint";
-import { ActionSurface, Label, Caption, Glyph, PreviewState, FocusRing } from "base.slint";
+import { Theme, Motion } from "theme.slint";
+import { ActionSurface, Label, Caption, Glyph, PreviewState, FocusRing, PointerInput } from "base.slint";
 import { Button, ButtonKind } from "buttons.slint";
 import { Icons } from "icons.slint";
 import { Keycap } from "inputs.slint";
@@ -148,7 +148,9 @@ export component ContextMenu inherits Rectangle {
         forward-focus: contents;
         contents := Menu {
             actions: root.actions; label: root.label;
-            init => { self.current = MenuNavigation.next(root.actions, -1, 1, ""); }
+            opacity: PointerInput.keyboard ? 1 : 0;
+            animate opacity { duration: Theme.dur-pop; easing: Motion.ease-out; }
+            init => { self.current = MenuNavigation.next(root.actions, -1, 1, ""); self.opacity = 1; }
             FocusAfterMount { requested => { contents.focus(); } }
             dismissed => { popup.close(); }
             invoked(i) => { popup.close(); root.invoked(i); }
@@ -251,7 +253,12 @@ export component PopoverAnchor inherits Rectangle {
             debug-name: "Popover";
             FocusAfterMount { requested => { keys.focus(); } }
             key-down(e) => { if e.text == Key.Escape { popup.close(); return accept; } return reject; }
-            Popover { @children }
+            Popover {
+                opacity: PointerInput.keyboard ? 1 : 0;
+                animate opacity { duration: Theme.dur-pop; easing: Motion.ease-out; }
+                init => { self.opacity = 1; }
+                @children
+            }
         }
     }
 }

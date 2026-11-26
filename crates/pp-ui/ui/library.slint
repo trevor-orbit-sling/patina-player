@@ -54,6 +54,14 @@ export component AlbumTile inherits ActionSurface {
     }
     if !root.working: Rectangle {
         opacity: root.available ? 1 : 0.4;
+        Rectangle {
+            y: 0px; width: parent.width; height: self.width;
+            background: Theme.roles.surface-container-highest;
+            border-radius: root.rounded-art ? self.width / 2 : Theme.radius-m;
+            drop-shadow-color: root.hot && !Theme.reduced-motion ? Theme.shadow-float.ink : Theme.clear;
+            drop-shadow-blur: Theme.shadow-float.blur;
+            drop-shadow-offset-y: Theme.shadow-float.y;
+        }
         art := Cover {
             y: 0px; height: self.width; art: root.art; fallback: root.fallback;
             border-radius: root.rounded-art ? self.width / 2 : Theme.radius-m;
