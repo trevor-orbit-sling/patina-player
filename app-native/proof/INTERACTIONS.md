@@ -8,6 +8,8 @@ The walkthrough runs through `app/proof/tools/headless.sh` with a private Mutter
 
 The default run covers:
 
+- N.11 custom top bar. `just native-interactions --phase topbar` checks the 40 px header, scroll tint, Now Playing fade and reveal, hover, keyboard, open lyrics menu, window drag and double-click. It edits the seven controls from both entry points, checks button actions, reorders, restarts and resets in light and dark at 1744×921. The four-minute dev track uses a bundled cover in the isolated cache. [Light and dark captures](top-bar/).
+
 - For You shelves from a dated history fixture, tile navigation during playback and while paused, shelf play/shuffle/queue, and the playing equaliser, keyboard focus and neutral multi-selection fill. Run this group with `just native-interactions --phase for-you`.
 - The Next up preview plays its displayed track. The server switcher shows recent dev-server traffic and updates as the requests expire. Run `just native-interactions --phase server-activity`.
 - Onboarding, the title bar's drag and window menu, maximise and restore, and the navigation history.

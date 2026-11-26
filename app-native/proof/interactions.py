@@ -429,6 +429,8 @@ def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=Fal
             (covers / key).write_bytes((ROOT / "app/src/lib/api/mock/covers/plantasia.png").read_bytes())
     path = config / "views.json"
     views = json.loads(path.read_text()) if path.exists() else {}
+    if topbar_art:
+        views.pop("native.topBar", None)
     views["session.queue"] = {"ids": ids, "index": 0, "positionSecs": 0}
     if check_migration:
         # Exercise startup migration on the isolated account and keep unrelated fields.
@@ -931,6 +933,7 @@ def shell(w):
         "Titlebar did not request a window move",
     )
     w.click_at(245, 23, code=273)
+    w.click("Window menu…")
     until(
         lambda: ".show_window_menu(" in log.read_text(),
         "Titlebar did not request a window menu",

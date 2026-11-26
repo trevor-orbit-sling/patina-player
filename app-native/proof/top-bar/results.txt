@@ -1,0 +1,55 @@
+N.11 native top bar verification
+Fedora, private Mutter/XDG/PipeWire, dev Navidrome at 127.0.0.1:4533.
+Window size 1744×921 for the light and dark captures.
+
+$ just native-interactions --phase topbar --replay <private-dev-profile>
+PASS light Now Playing hover, idle fade, movement, keyboard, popover, queue and collapse
+PASS light 40 px library bar and scroll tint in both directions
+PASS light keyboard and pointer customisation, all seven items, Jump styles, reorder, real restart and reset
+PASS dark Now Playing hover, idle fade, movement, keyboard, popover, queue and collapse
+PASS dark 40 px library bar and scroll tint in both directions
+PASS dark keyboard and pointer customisation, all seven items, Jump styles, reorder, real restart and reset
+
+Existing titlebar and refocus phases
+PASS Playing after title drag: Artists received the first press
+PASS Playing after click-to-focus on title bar: Albums received the first press
+PASS Playing after Alt+Tab away and click-to-focus: Artists received the first press
+PASS Playing after Alt+Tab and stationary title click: Albums received the first press
+PASS Paused after title drag: Artists received the first press
+PASS Paused after click-to-focus on title bar: Albums received the first press
+PASS Paused after Alt+Tab away and click-to-focus: Artists received the first press
+PASS Paused after Alt+Tab and stationary title click: Albums received the first press
+PASS normal pointer enter: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS normal Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+PASS normal Alt+Tab then motion: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS normal paused Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+PASS maximised pointer enter: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS maximised Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+PASS maximised Alt+Tab then motion: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS maximised paused Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+PASS Playing after edge resize: Artists received the first click
+PASS resized pointer enter: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS resized Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+PASS resized Alt+Tab then motion: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS resized paused Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+
+$ just check
+Formatting and workspace Clippy passed. rustc received SIGKILL during the pp-ui test build.
+$ just cargo test --workspace
+127 passed, 0 failed, 13 ignored.
+
+$ just cargo deny check
+advisories ok, bans ok, licenses ok, sources ok
+
+$ cd app && pnpm check && pnpm build
+svelte-check found 0 errors and 0 warnings
+Wrote site to "build"
+
+$ just quick patina-player-native
+Clippy passed. 11 tests passed, 1 ignored.
+
+$ just native-interactions
+Fresh private profile. Exit 0. 78 passing interaction groups.
+PASS Jump navigation clears a live Now Playing popup
+PASS titlebar drag, window menu and double-click maximise/restore
+PASS narrow long CJK lyrics and reduced-motion cue advance and exit

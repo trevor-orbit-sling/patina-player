@@ -1,0 +1,170 @@
+import { Theme, Icons, ActionSurface, Button, Caption, Cover, Glyph, Keycap, Label, Popover, Switch, Segmented, WrappedTooltip } from "../../crates/pp-ui/ui/patina.slint";
+import { FocusAfterMount, TraceFocus } from "../../crates/pp-ui/ui/input-debug.slint";
+import { Shell, Playback, WindowChrome } from "state.slint";
+
+export struct TopBarItem { key: string, title: string, shown: bool }
+export global TopBar {
+    in-out property <[TopBarItem]> items;
+    in-out property <[string]> visible-items: ["history", "jump", "queue"];
+    in-out property <bool> jump-icon;
+    in-out property <bool> jump-shown: true;
+    in-out property <bool> editor-open;
+    in-out property <length> anchor: -1px;
+    callback edit(string, string);
+    public function customise(x: length) {
+        self.anchor = x;
+        self.editor-open = true;
+    }
+}
+
+export component HeaderButton inherits Button {
+    kind: icon;
+    context-requested(x, y) => { TopBar.customise(self.absolute-position.x + x); }
+}
+
+export component ServerDot inherits Rectangle {
+    width: 8px; height: self.width;
+    border-radius: Shell.sync-state == "error" ? 1px : self.width / 2;
+    background: Shell.sync-state == "error" ? Theme.roles.error : Shell.sync-state == "running" ? Theme.clear : Theme.roles.primary;
+    border-width: 1.5px; border-color: Shell.sync-state == "error" ? Theme.roles.error : Theme.roles.primary;
+}
+
+component HeaderAction inherits ActionSurface {
+    height: Theme.control; border-radius: Theme.radius-s;
+    background: self.hot ? Theme.roles.surface-container-highest : Theme.roles.surface-container-high;
+    context-requested(x, y) => { TopBar.customise(self.absolute-position.x + x); }
+}
+
+export component LibraryBar inherits HorizontalLayout {
+    spacing: 0px;
+    for key in TopBar.visible-items: slot := HorizontalLayout {
+        spacing: Theme.space-1;
+        padding-right: Theme.space-1;
+        horizontal-stretch: key == "jump" ? 1 : 0;
+        if key == "history": HorizontalLayout {
+            spacing: Theme.space-1;
+            HeaderButton { y: (parent.height - self.height)/2; icon: Icons.chevron-left; enabled: Shell.can-back; label: "Back"; activated => { Shell.history(-1); } }
+            HeaderButton { y: (parent.height - self.height)/2; icon: Icons.chevron-right; enabled: Shell.can-forward; label: "Forward"; activated => { Shell.history(1); } }
+        }
+        if key == "jump": HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            if TopBar.jump-icon: HeaderButton { y: (parent.height - self.height)/2; icon: Icons.search; label: "Jump"; activated => { WindowChrome.jump-open = true; } }
+            if !TopBar.jump-icon: HeaderAction {
+                y: (parent.height - self.height)/2; width: clamp(Shell.window-width * 0.20, 168px, 300px);
+                label: "Jump"; activated => { WindowChrome.jump-open = true; }
+                HorizontalLayout { padding-left: 10px; padding-right: 8px; spacing: 6px;
+                    Glyph { y: (parent.height - self.height)/2; source: Icons.search; }
+                    Caption { horizontal-stretch: 1; text: "Jump to…"; }
+                    Keycap { y: (parent.height - self.height)/2; keys: "Ctrl"; }
+                    Keycap { y: (parent.height - self.height)/2; keys: "K"; }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if key == "server": root-server := HeaderAction {
+            y: (parent.height - self.height)/2; width: clamp(name.preferred-width + 32px, 70px, Shell.window-width * 0.12);
+            label: Shell.server + " · " + Shell.status; background: self.hot ? Theme.state-hover : Theme.clear;
+            Tooltip { WrappedTooltip { message: root-server.label; } }
+            activated => { Shell.navigate("Settings", "Server"); }
+            HorizontalLayout { padding: Theme.space-1; spacing: Theme.space-2;
+                Rectangle { width: 8px; ServerDot {} }
+                name := Caption { min-width: 0px; text: Shell.server; }
+            }
+        }
+        if key == "queue": HeaderButton {
+            y: (parent.height - self.height)/2; icon: Icons.panel-right; label: "Toggle queue"; selected: Shell.queue-open;
+            activated => { Shell.show-queue(!Shell.queue-open, self.pointer-focus); }
+        }
+        if key == "player": Rectangle {
+            y: (parent.height - self.height)/2; width: clamp(Shell.window-width * 0.15, 118px, 224px); height: Theme.control;
+            background: Theme.roles.surface-container-high; border-radius: Theme.radius-s;
+            HorizontalLayout {
+                HeaderAction { horizontal-stretch: 1; label: "Now playing · " + title.text; activated => { Shell.navigate("Now Playing",""); }
+                    Tooltip { WrappedTooltip { message: title.text; } }
+                    HorizontalLayout { padding: Theme.space-1; spacing: Theme.space-2;
+                        Cover { width: parent.height - 2 * Theme.space-1; height: self.width; y: Theme.space-1; art: Playback.cover; }
+                        title := Caption { min-width: 0px; text: Playback.title == "" ? "Nothing playing" : Playback.title; }
+                    }
+                }
+                HeaderButton { icon: Playback.playing ? Icons.pause : Icons.play; label: Playback.playing ? "Pause from top bar" : "Play from top bar";
+                    enabled: Playback.queue-id != ""; activated => { Playback.command("Play"); } }
+            }
+        }
+        if key == "for-you": HeaderButton { y: (parent.height - self.height)/2; icon: Icons.heart; label: "Open For You"; activated => { Shell.navigate("For You",""); } }
+        if key == "settings": HeaderButton { y: (parent.height - self.height)/2; icon: Icons.settings; label: "Open settings"; activated => { Shell.navigate("Settings","Appearance"); } }
+    }
+    // With Jump hidden this absorbs the unused space before the desktop buttons.
+    if !TopBar.jump-shown: Rectangle { horizontal-stretch: 1; }
+}
+
+export component TopBarEditor inherits Rectangle {
+    private property <string> move-focus-key;
+    private property <bool> move-earlier;
+    property <bool> requested: TopBar.editor-open;
+    property <bool> opened: popup.is-open;
+    changed requested => { if self.requested { mount.start(); } }
+    changed opened => { if !self.opened { TopBar.editor-open = false; } }
+    mount := Timer { running: false; interval: 1ms; triggered => { self.stop(); popup.show(); } }
+    popup := PopupWindow {
+        width: 388px; height: body.preferred-height;
+        x: TopBar.anchor < 0px ? (root.width - self.width)/2 : clamp(TopBar.anchor, Theme.space-2, root.width - self.width - Theme.space-2);
+        y: WindowChrome.bar-height + Theme.space-1;
+        close-policy: close-on-click-outside; forward-focus: keys;
+        keys := TraceFocus {
+            debug-name: "Top bar preferences";
+            capture-key-down(e) => { if e.text == Key.Escape { popup.close(); return accept; } return reject; }
+            Popover {
+                body := VerticalLayout {
+                    padding: Theme.space-4; spacing: Theme.space-2;
+                    HorizontalLayout {
+                        Label { text: "Top bar"; font-size: Theme.text-l; font-weight: 650; horizontal-stretch: 1; }
+                        close := Button { kind: icon; icon: Icons.x; label: "Close top bar settings"; activated => { popup.close(); } }
+                    }
+                    for item[i] in TopBar.items: row := HorizontalLayout {
+                        property <string> key: item.key;
+                        changed key => {
+                            if self.key == root.move-focus-key { restore-focus.start(); }
+                        }
+                        restore-focus := Timer {
+                            running: false; interval: 1ms;
+                            triggered => {
+                                self.stop();
+                                if row.key == root.move-focus-key {
+                                    root.move-focus-key = "";
+                                    if earlier.enabled && (root.move-earlier || !later.enabled) { earlier.focus(); }
+                                    else { later.focus(); }
+                                }
+                            }
+                        }
+                        height: Theme.control; spacing: Theme.space-1;
+                        Switch { label: "Show " + item.title; selected: item.shown; activated => { TopBar.edit(item.key, "toggle"); } }
+                        Label { text: item.title; horizontal-stretch: 1; }
+                        earlier := Button { kind: icon; icon: Icons.arrow-up; label: "Move " + item.title + " earlier"; enabled: i > 0;
+                            activated => {
+                                root.move-focus-key = self.pointer-focus ? "" : item.key; root.move-earlier = true;
+                                TopBar.edit(item.key, "earlier");
+                            } }
+                        later := Button { kind: icon; icon: Icons.arrow-down; label: "Move " + item.title + " later"; enabled: i + 1 < TopBar.items.length;
+                            activated => {
+                                root.move-focus-key = self.pointer-focus ? "" : item.key; root.move-earlier = false;
+                                TopBar.edit(item.key, "later");
+                            } }
+                    }
+                    HorizontalLayout { spacing: Theme.space-2;
+                        Caption { text: "Jump style"; horizontal-stretch: 1; }
+                        Segmented { width: 160px; label: "Jump style"; options: ["Full field", "Icon"]; current: TopBar.jump-icon ? 1 : 0;
+                            changed(i) => { TopBar.edit("jump", i == 1 ? "icon" : "field"); } }
+                    }
+                    HorizontalLayout {
+                        if TopBar.anchor >= 0px: Button { kind: text; label: "Window menu…"; activated => {
+                            popup.close(); WindowChrome.window-menu(TopBar.anchor / 1px, WindowChrome.bar-height / 1px);
+                        } }
+                        Rectangle { horizontal-stretch: 1; }
+                        Button { kind: text; label: "Reset to defaults"; activated => { TopBar.edit("", "reset"); } }
+                    }
+                }
+                FocusAfterMount { requested => { close.focus(); } }
+            }
+        }
+    }
+}

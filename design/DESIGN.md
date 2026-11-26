@@ -149,10 +149,10 @@ Sizes are in rem so the desktop text-scale setting applies.
   across the full width.
 - **Title bar (decided by Trevor 2026-11-24):** our own, integrated with the header bar and themed
   from the same tokens, like GNOME's own apps. Window decorations off in Tauri; the header bar is the
-  drag region (double-click maximises, right-click opens the window menu) and carries minimise,
+  drag region (double-click maximises, right-click opens native top bar preferences, which include the window menu) and carries minimise,
   maximise and close buttons placed per the desktop's button layout setting. Resize edges and
   keyboard window shortcuts must keep working. The master page's "Integrated" sketch becomes the spec.
-- **Native top bar (40 px):** The sidebar, browser and queue surfaces continue up to the window edge. A surface tint fades in as the active page scrolls. Home and For You shelves scroll beneath the bar.
+- **Native top bar (40 px):** The sidebar, browser and queue surfaces continue up to the window edge. A surface tint fades in as the active page scrolls. Home and For You shelves scroll beneath the bar. Back/Forward, full Jump and Queue are visible by default. Right-click or Settings → Appearance → Top bar opens the order, visibility and Jump style controls. These choices apply to the library.
 - **Sidebar:** server switcher at the top, Home, For You, Library, Playlists, then Settings and sync status
   at the bottom. Order never changes.
 - **Queue:** docked from 1200 px window width, including in native Now Playing so it leaves the
