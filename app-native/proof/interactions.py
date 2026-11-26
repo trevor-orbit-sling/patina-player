@@ -619,6 +619,9 @@ def credit_exits(w):
         w.click(row, ("list item",), fx=0.18)
         until(lambda: w.node(row, ("list item",)).get_state_set().contains(Atspi.StateType.SELECTED),
               "First track-row click after " + action + " failed")
+        # Move off the row before photographing it. A delayed tooltip may
+        # otherwise cover the thumbnail while the compositor starts the capture.
+        w.point(430, 620)
         w.screenshot("album-pointer" if action == "Open album" else "artist-pointer")
         selection = w.rect(w.node(row, ("list item",)))
         w.key(108)  # Down, actual keyboard navigation should paint its ring.
