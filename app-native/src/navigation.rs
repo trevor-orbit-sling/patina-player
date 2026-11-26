@@ -25,8 +25,11 @@ impl History {
         let (page, id) = &self.entries[self.index];
         let current = shell.get_page();
         let lyrics = ui.global::<LyricsModel>();
-        if current != page.as_str() || shell.get_page_id() != id.as_str() {
+        let replacing_page = current != page.as_str();
+        if replacing_page || shell.get_page_id() != id.as_str() {
             WindowInner::from_pub(ui.window()).close_all_popups();
+        }
+        if replacing_page {
             pp_ui::cancel_pointer(ui);
         }
         if current == "Now Playing" && page != "Now Playing" {
