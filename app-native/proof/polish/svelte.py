@@ -33,7 +33,7 @@ routes = {
 try:
     for w, h in [(1280, 800), (1744, 921)]:
         for m in ["light", "dark", "black"]:
-            goto_url("http://127.0.0.1:1420/mini?mock=demo")
+            goto_url("http://127.0.0.1:1420/?mock=demo")
             js("sessionStorage.clear();localStorage.clear()")
             cdp(
                 "Emulation.setDeviceMetricsOverride",
@@ -153,24 +153,6 @@ try:
                 "Array.from(document.querySelectorAll('.pp-np__layout button')).find(x=>x.textContent.trim()==='Immersive')?.click()"
             )
             snap("lyrics-immersive")
-            cdp(
-                "Emulation.setDeviceMetricsOverride",
-                width=400,
-                height=160,
-                deviceScaleFactor=1,
-                mobile=False,
-            )
-            goto_url("http://127.0.0.1:1420/mini?mock=demo")
-            wait("!!document.querySelector('.pp-miniplayer')")
-            theme()
-            snap("mini")
-            cdp(
-                "Emulation.setDeviceMetricsOverride",
-                width=w,
-                height=h,
-                deviceScaleFactor=1,
-                mobile=False,
-            )
             goto_url("http://127.0.0.1:1420/?mock=demo")
             js("sessionStorage.clear();localStorage.clear()")
             goto_url("http://127.0.0.1:1420/?mock=firstrun")

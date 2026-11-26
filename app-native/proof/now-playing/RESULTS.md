@@ -9,7 +9,7 @@ profile's mirror/cache. It does not alter the server.
 - `just quick patina-player-native`: clippy and four tests passed after the shared preference fix.
 - `merged-1280.log` and `merged-1744.log`: screen, quality, artist and album info, split and
   immersive captures in light, dark and black at the requested sizes. The driver also walks
-  the quality trigger and Escape focus return, L toggle, queue and mini player. The dark large
+  the quality trigger and Escape focus return, L toggle and queue. The dark large
   screenshot has equal 134 px outer margins for the cover/info group.
 - `matrix-1280.log`, `matrix-1744.log` and `matrix/`: fixture captures of loading, empty,
   error, unsynced and 400-line synced lyrics in each theme at both sizes. For the large

@@ -987,26 +987,6 @@ def queue_and_transport(w):
     )
     w.click("Close queue")
     w.absent("Close queue")
-    w.click("Open mini player")
-    until(lambda: w.dimensions() == (400, 160), "Mini player did not resize")
-    w.screenshot("mini")
-    w.click("Playback position", ("slider",), fx=0.32)
-    w.position_is(6 * 0.32)
-    w.click("Next")
-    w.playing(TRACK + "2")
-    w.click("Previous")
-    w.playing(TRACK + "1")
-    w.click("Play")
-    w.click("Pause")
-    w.click("Return to main window")
-    until(lambda: w.dimensions() == (1280, 800), "Main window did not restore")
-    w.click("Open mini player")
-    until(lambda: w.dimensions() == (400, 160), "Mini player did not reopen")
-    w.session.chord(0xFFE3, ord("n"))
-    w.node("Back to library")
-    until(
-        lambda: w.dimensions() == (1280, 800), "Ctrl+N did not restore the main window"
-    )
     w.click("Back to library")
     w.node("Open Now Playing")
 
@@ -1047,7 +1027,7 @@ def queue_and_transport(w):
     w.node("The queue is empty")
     w.click("Close queue")
     print(
-        "PASS queue menu/clear, compact transport and mini-player resize, seek and playback",
+        "PASS queue menu/clear, compact transport, seek and playback",
         flush=True,
     )
 
@@ -1339,16 +1319,6 @@ def synced_lyrics(w):
             f"PASS {label}, waveform and lyric seeks, full list, offset, Escape and collapse",
             flush=True,
         )
-
-    # The fixture uses Slint's size limits for Mini. Returning can leave it
-    # at the minimum window size, so verify the reading mode after the layout walk.
-    open_player()
-    w.click("Full list", ("radio button",))
-    w.checked("Full list", True, ("radio button",))
-    w.click("Open mini player")
-    w.click("Return to main window")
-    w.checked("Full list", True, ("radio button",))
-    print("PASS Mini returns to the active lyrics view", flush=True)
 
     # Exercise the long-title and CJK data independently of the mockup fixture.
     w.app.terminate()

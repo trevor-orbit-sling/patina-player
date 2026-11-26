@@ -25,9 +25,7 @@ try:
                     if(images.length!==3 || images.some(im=>!im.naturalWidth))
                         throw Error(option.value+' missing image');
                     const [w,h]=document.querySelector('#size').value.split('x').map(Number);
-                    if(option.value==='mini'){
-                        if(after.naturalWidth!==400 || after.naturalHeight!==160) throw Error('Mini geometry');
-                    } else if([native,after].some(im=>im.naturalWidth!==w || im.naturalHeight!==(option.value==='transport'?72:h))) throw Error('Unexpected native size '+option.value);
+                    if([native,after].some(im=>im.naturalWidth!==w || im.naturalHeight!==(option.value==='transport'?72:h))) throw Error('Unexpected native size '+option.value);
                     checked+=3;
                 }
                 return checked;

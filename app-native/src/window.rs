@@ -27,35 +27,16 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
     buttons(ui, layout);
     ui.global::<Theme>().set_sidebar(state.sidebar_width as f32);
     ui.global::<Theme>().set_queue(state.queue_width as f32);
-    ui.window()
-        .set_size(LogicalSize::new(state.width as f32, state.height as f32));
+    ui.window().set_size(LogicalSize::new(
+        state.width.max(900) as f32,
+        state.height.max(600) as f32,
+    ));
     if let (Some(x), Some(y)) = (state.x, state.y) {
         ui.window()
             .set_position(LogicalPosition::new(x as f32, y as f32));
     }
     ui.window().set_maximized(state.maximised);
     ui.global::<WindowChrome>().set_maximised(state.maximised);
-    let weak = ui.as_weak();
-    let previous = Cell::new(None::<(slint::PhysicalSize, bool)>);
-    let mini_pending = std::rc::Rc::new(Cell::new(false));
-    let wait_for_restore = mini_pending.clone();
-    ui.global::<WindowChrome>().on_mini(move |mini| {
-        if let Some(ui) = weak.upgrade() {
-            if mini {
-                previous.set(Some((ui.window().size(), ui.window().is_maximized())));
-                // Wayland accepts a client size only after the unmaximize configure.
-                wait_for_restore.set(ui.window().is_maximized());
-                ui.window().set_maximized(false);
-                if !wait_for_restore.get() {
-                    ui.window().set_size(LogicalSize::new(400., 160.));
-                }
-            } else if let Some((size, maximized)) = previous.take() {
-                wait_for_restore.set(false);
-                ui.window().set_size(size);
-                ui.window().set_maximized(maximized);
-            }
-        }
-    });
     let weak = ui.as_weak();
     let last = Cell::new(None::<(Instant, f32, f32)>);
     ui.global::<WindowChrome>().on_drag(move |x, y| {
@@ -114,17 +95,6 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
             }
         }
         match event {
-            WindowEvent::Resized(_) if mini_pending.get() && !window.is_maximized() => {
-                mini_pending.set(false);
-                let weak = weak.clone();
-                slint::Timer::single_shot(Duration::ZERO, move || {
-                    if let Some(ui) = weak.upgrade()
-                        && ui.global::<pp_ui::Shell>().get_page() == "Mini"
-                    {
-                        ui.window().set_size(LogicalSize::new(400., 160.));
-                    }
-                });
-            }
             WindowEvent::ModifiersChanged(value) => modifiers = value.state(),
             WindowEvent::Focused(false) => modifiers = Default::default(),
             WindowEvent::Occluded(occluded) => {
@@ -168,11 +138,7 @@ pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str)
             }
             _ => {}
         }
-        if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_))
-            && weak
-                .upgrade()
-                .is_some_and(|ui| ui.global::<pp_ui::Shell>().get_page() != "Mini")
-        {
+        if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
             window.with_winit_window(|w| {
                 let scale = w.scale_factor();
                 let size = w.inner_size().to_logical::<u32>(scale);

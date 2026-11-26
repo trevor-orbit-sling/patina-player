@@ -22,7 +22,7 @@ export component PlayingPreferencesPanel inherits VerticalLayout {
     }
     if PlayingPreferences.loaded: SettingsGroup {
         title: "Progress bars";
-        for title[i] in ["Transport and mini-player","Now Playing"]: SettingsRow { title: title;
+        for title[i] in ["Transport","Now Playing"]: SettingsRow { title: title;
             Segmented { width: 190px; label: title + " progress style"; options: ["Waveform","Bar"]; current: (i == 0 ? PlayingPreferences.transport-bar : PlayingPreferences.expanded-bar) ? 1 : 0;
                 changed(v) => { PlayingPreferences.change(i == 0 ? "transport" : "expanded",v); } }
         }
