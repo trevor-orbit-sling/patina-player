@@ -5453,8 +5453,6 @@ dependencies = [
 name = "patina-player-native"
 version = "0.1.0"
 dependencies = [
- "i-slint-core",
- "image",
  "pp-app",
  "pp-audio",
  "pp-styles",
@@ -5467,7 +5465,6 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
- "zip",
 ]
 
 [[package]]

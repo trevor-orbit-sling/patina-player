@@ -1,4 +1,3 @@
-import { FocusAfterMount, TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
 import { Theme, Icons, Button, Caption, Label, Popover, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
 import { Shell } from "../state.slint";
 export struct NPInfoLink { label: string, url: string }
@@ -41,9 +40,8 @@ export component InfoControl inherits Rectangle {
     credits := PopupWindow {
         width: 320px; height: min(Shell.window-height * 0.6, 72px + root.artists.length * Theme.control);
         x: 0px; y: root.height + Theme.space-1; close-policy: close-on-click-outside; forward-focus: credit-keys;
-        credit-keys := TraceFocus {
-            debug-name: "Artist credits";
-            capture-key-down(e) => { if e.text == Key.Escape { credits.close(); button.focus(); return accept; } return reject; }
+        credit-keys := FocusScope {
+            capture-key-pressed(e) => { if e.text == Key.Escape { credits.close(); button.focus(); return accept; } return reject; }
             Popover {
                 Flickable {
                     viewport-width: self.width; viewport-height: max(self.height, credit-list.preferred-height);
@@ -52,11 +50,7 @@ export component InfoControl inherits Rectangle {
                             Label { text: "Artists"; horizontal-stretch: 1; }
                             Button { kind: icon; icon: Icons.x; label: "Close artist credits"; activated => { credits.close(); button.focus(); } }
                         }
-                        for artist[i] in root.artists: credit := Button {
-                            kind: text; label: artist.name; accessible-label: "About " + artist.name;
-                            if i == 0: FocusAfterMount { requested => { credit.focus(); } }
-                            activated => { root.choose-credit(artist.id, artist.name); }
-                        }
+                        for artist[i] in root.artists: Button { kind: text; label: artist.name; accessible-label: "About " + artist.name; init => { if i == 0 { self.focus(); } } activated => { root.choose-credit(artist.id, artist.name); } }
                     }
                 }
             }
@@ -66,10 +60,9 @@ export component InfoControl inherits Rectangle {
         width: 400px;
         height: min(Shell.window-height * 0.7, 230px + (InfoModel.text == "" ? 0px : (root.expanded ? 230px : 110px)) + (InfoModel.similar.length > 0 ? 64px : 0px) + (InfoModel.links.length > 0 ? 40px : 0px)); x: 0px; y: root.height + Theme.space-1;
         close-policy: close-on-click-outside; forward-focus: keys;
-        keys := TraceFocus {
-            debug-name: "Music information";
-            FocusAfterMount { requested => { open-action.focus(); } }
-            capture-key-down(e) => { if e.text == Key.Escape { popup.close(); button.focus(); return accept; } return reject; }
+        keys := FocusScope {
+            init => { open-action.focus(); }
+            capture-key-pressed(e) => { if e.text == Key.Escape { popup.close(); button.focus(); return accept; } return reject; }
             Popover {
                 scroll := Flickable {
                     viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);

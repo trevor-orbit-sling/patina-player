@@ -32,9 +32,7 @@ export component VirtualViewport inherits Rectangle {
         if top + row-height > scroll-y + view.height { scroll-to(top + row-height - view.height); }
     }
     view := Flickable {
-        // A Flickable delays the press while testing for a pan. Keep the
-        // direct click path when the viewport has no room to pan.
-        interactive: root.drag-scroll && (root.extent > 0px || root.horizontal-extent > 0px);
+        interactive: root.drag-scroll;
         width: max(0px, root.width - 14px); height: max(0px, root.height - root.horizontal-gutter);
         viewport-width: max(self.width, root.content-width);
         viewport-height: max(self.height, root.leading + ceil(root.count / max(1, root.columns)) * root.row-height);

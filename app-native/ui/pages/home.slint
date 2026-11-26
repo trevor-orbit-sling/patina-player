@@ -40,7 +40,6 @@ component Shelf inherits VerticalLayout {
             property <RecordTile> record: root.shelf.albums[i];
             x: 5px + i * root.stride; y: 5px;
             title: record.title; artist: record.artist; art: record.art; favourite: record.favourite;
-            debug-model: record.id;
             fallback: root.mixes ? Icons.list-music : Icons.disc-album;
             opens-on-activate: true; busy: root.loading;
             changed focused => {

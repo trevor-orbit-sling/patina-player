@@ -1,4 +1,3 @@
-import { TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
 import { PointerInput } from "../../../crates/pp-ui/ui/base.slint";
 import { Theme, Icons, Label, Caption, Button, Banner, EmptyState, ContextMenu, Skeleton } from "../../../crates/pp-ui/ui/patina.slint";
 import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
@@ -91,12 +90,11 @@ export component TrackTable inherits Rectangle {
         }
         Rectangle {
             vertical-stretch: 1;
-            keys := TraceFocus {
-                debug-name: "Track table";
+            keys := FocusScope {
                 visible: TracksModel.total != 0;
                 enabled: TracksModel.total > 0;
                 accessible-role: table; accessible-label: root.label;
-                key-down(e) => {
+                key-pressed(e) => {
                     if e.text == Key.DownArrow { root.move-to(root.active + 1, e.modifiers.shift, e.modifiers.control); }
                     else if e.text == Key.UpArrow { root.move-to(root.active - 1, e.modifiers.shift, e.modifiers.control); }
                     else if e.text == Key.Home { root.move-to(0, e.modifiers.shift, e.modifiers.control); }

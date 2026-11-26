@@ -1,5 +1,4 @@
 import { WrappedTooltip } from "surfaces.slint";
-import { InputDebug } from "input-debug.slint";
 import { Theme } from "theme.slint";
 import { ActionSurface, Caption, Glyph, Label, PreviewState } from "base.slint";
 import { Icons } from "icons.slint";
@@ -65,40 +64,15 @@ export component AlbumTile inherits ActionSurface {
             border-radius: self.height / 2; background: Theme.roles.surface;
             Glyph { source: Icons.heart-filled; width: 12px; ink: Theme.roles.primary; }
         }
-        // Keep the hit region mounted across the hover handoff and throughout
-        // the press. A press on a still-hidden badge belongs to the tile.
+        // Always mounted: creating it only while the tile is hovered made it flicker, because
+        // pointing at the button itself ends the tile's hover (Trevor, 2026-11-25).
         play-badge := Button {
-            private property <bool> opened-on-press;
-            private property <bool> hover-intent: root.hot || self.hot;
-            private property <bool> hover-ready;
-            changed hover-intent => { if !self.hover-intent { self.hover-ready = false; } }
             x: Theme.space-2; y: art.height - self.height - Theme.space-2;
             width: Theme.control; height: self.width; kind: ButtonKind.play; icon: Icons.play; label: "Play " + root.title;
             visible: root.playback-action;
-            debug-model: root.debug-model;
-            opacity: (root.focused || self.focused || self.hover-ready) ? 1 : 0;
+            opacity: (root.hot || root.focused || root.down || self.hot || self.focused) ? 1 : 0;
             animate opacity { duration: 120ms; easing: ease; }
-            // Flickable can defer delivering a press for 100ms. The badge
-            // appears after a deliberate hover, so an arrival click still
-            // belongs to the tile when that deferred press is delivered.
-            Timer {
-                interval: 180ms;
-                running: play-badge.hover-intent && !play-badge.hover-ready;
-                triggered => { play-badge.hover-ready = true; }
-            }
-            pointer-input(e, _, _) => {
-                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                    self.opened-on-press = self.opacity < 0.5;
-                }
-            }
-            activated => {
-                if self.pointer-focus && self.opened-on-press {
-                    if InputDebug.enabled { InputDebug.delivered("redirect", root.label, "AlbumTile", true); }
-                    root.activated();
-                } else {
-                    root.play();
-                }
-            }
+            activated => { root.play(); }
         }
         Label { x: 0px; width: parent.width; horizontal-alignment: left; y: art.height + 4px; height: 21px; text: root.title; font-weight: 600; }
         Caption { x: 0px; width: parent.width; horizontal-alignment: left; y: art.height + 25px; height: 18px; text: root.artist; }

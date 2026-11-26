@@ -1,4 +1,3 @@
-import { FocusAfterMount, TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
 import { Theme, Icons, Caption, Field, Keycap, Button, Banner, Popover, LibraryRow, EmptyState } from "../../../crates/pp-ui/ui/patina.slint";
 import { WindowChrome } from "../state.slint";
 
@@ -34,11 +33,10 @@ export component Jump inherits Rectangle {
         x: (root.width - self.width) / 2; y: Theme.headerbar + 24px;
         close-policy: close-on-click-outside;
         forward-focus: keys;
-        keys := TraceFocus {
-            debug-name: "Jump";
+        keys := FocusScope {
             accessible-role: search; accessible-label: "Jump";
             forward-focus: query;
-            capture-key-down(e) => {
+            capture-key-pressed(e) => {
                 if e.text == Key.Escape { popup.close(); return accept; }
                 if e.text == Key.Return {
                     if JumpModel.active >= 0 && !JumpModel.waiting && JumpModel.error == "" {
@@ -74,8 +72,7 @@ export component Jump inherits Rectangle {
                             y: (parent.height - self.height) / 2; height: 40px;
                             horizontal-stretch: 1; label: "Jump search"; icon: Icons.search;
                             placeholder: "Jump to an artist, album, track or action";
-                            init => { JumpModel.search("", true); }
-                            FocusAfterMount { requested => { query.focus-input(); } }
+                            init => { JumpModel.search("", true); self.focus-input(); }
                             edited(v) => { JumpModel.search(v, false); }
                         }
                         Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.x; label: "Close Jump"; activated => { popup.close(); } }
@@ -113,7 +110,6 @@ export component Jump inherits Rectangle {
                                 }
                                 line := LibraryRow {
                                     kind: two-line; height: Theme.row-2;
-                                    debug-model: row.id;
                                     title: row.title; artist: row.detail; art: row.art;
                                     art-fallback: row.kind == "Artist" ? Icons.mic-vocal : row.kind == "Album" ? Icons.disc-3 : row.kind == "Track" ? Icons.music : row.kind == "Playlist" ? Icons.list-music : row.kind == "Genre" ? Icons.tags : Icons.zap;
                                     rounded-art: row.kind == "Artist"; tab-stop: false;

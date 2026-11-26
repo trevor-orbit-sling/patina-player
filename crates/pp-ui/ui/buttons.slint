@@ -1,4 +1,3 @@
-import { TraceFocus } from "input-debug.slint";
 import { Theme, Motion } from "theme.slint";
 import { ActionSurface, PreviewState, Glyph, Label } from "base.slint";
 import { Icons } from "icons.slint";
@@ -81,11 +80,10 @@ export component Segmented inherits Rectangle {
         border-width: 1px; border-color: Theme.roles.outline-variant;
         animate x { duration: root.pointer ? Theme.dur-pop : 0ms; easing: Motion.ease-out; }
     }
-    keys := TraceFocus {
-        debug-name: root.label;
+    keys := FocusScope {
         enabled: root.enabled && root.preview != PreviewState.disabled;
         focus-changed-event => { if !self.has-focus { root.pointer = false; } }
-        key-down(e) => {
+        key-pressed(e) => {
             root.pointer = false;
             if root.options.length == 0 { return reject; }
             if e.text == Key.RightArrow || e.text == Key.LeftArrow {

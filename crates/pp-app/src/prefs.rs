@@ -308,7 +308,6 @@ impl crate::PrefsApi<'_> {
             Ok(())
         })
         .await?;
-        app.core.covers.clear_missing();
         let audio = &app.core.audio_cache;
         audio.set_limit(0).await?;
         audio

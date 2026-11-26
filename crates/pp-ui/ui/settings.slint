@@ -1,4 +1,3 @@
-import { TraceFocus } from "input-debug.slint";
 import { Theme } from "theme.slint";
 import { Label, Caption, ActionSurface, FocusRing } from "base.slint";
 import { Switch } from "buttons.slint";
@@ -41,10 +40,9 @@ export component SettingsTabs inherits Rectangle {
     forward-focus: keys;
     property <bool> keyboard-focus;
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.roles.outline-variant; }
-    keys := TraceFocus {
-        debug-name: "Settings tabs";
+    keys := FocusScope {
         focus-changed-event => { if self.has-focus { root.keyboard-focus = true; } }
-        key-down(e) => {
+        key-pressed(e) => {
             root.keyboard-focus = true;
             if e.text == Key.Home { root.change(root.options[0]); return accept; }
             if e.text == Key.End { root.change(root.options[root.options.length - 1]); return accept; }

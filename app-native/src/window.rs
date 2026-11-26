@@ -23,13 +23,7 @@ pub fn buttons(ui: &MainWindow, layout: &str) {
     ui.global::<WindowChrome>().set_left_buttons(side(left));
     ui.global::<WindowChrome>().set_right_buttons(side(right));
 }
-pub fn install(
-    ui: &MainWindow,
-    ctx: &Context,
-    state: WindowState,
-    layout: &str,
-    input: crate::input_debug::Monitor,
-) {
+pub fn install(ui: &MainWindow, ctx: &Context, state: WindowState, layout: &str) {
     buttons(ui, layout);
     ui.global::<Theme>().set_sidebar(state.sidebar_width as f32);
     ui.global::<Theme>().set_queue(state.queue_width as f32);
@@ -90,9 +84,6 @@ pub fn install(
     ui.window().on_winit_window_event(move |window, event| {
         use slint::winit_030::{EventResult, winit::event::WindowEvent};
         if let Some(ui) = weak.upgrade() {
-            if ui.global::<pp_ui::InputDebug>().get_enabled() {
-                input.observe(&ui, event);
-            }
             match event {
                 WindowEvent::MouseInput { state, .. } if state.is_pressed() => {
                     ui.global::<pp_ui::PointerInput>().set_keyboard(false)
@@ -125,7 +116,6 @@ pub fn install(
                 if let Some(ui) = weak.upgrade() {
                     let dev = ui.global::<pp_ui::Developer>();
                     if dev.get_enabled() || dev.get_development() {
-                        input.shortcut("Developer overlay");
                         dev.invoke_toggle();
                         return EventResult::PreventDefault;
                     }
@@ -142,13 +132,7 @@ pub fn install(
                 if let Some(ui) = weak.upgrade()
                     && ui.global::<pp_ui::Shell>().get_step() < 0
                 {
-                    input.shortcut("Jump");
-                    let weak = ui.as_weak();
-                    slint::Timer::single_shot(Duration::ZERO, move || {
-                        if let Some(ui) = weak.upgrade() {
-                            ui.global::<WindowChrome>().set_jump_open(true);
-                        }
-                    });
+                    ui.global::<WindowChrome>().set_jump_open(true);
                     return EventResult::PreventDefault;
                 }
             }

@@ -1,4 +1,3 @@
-import { TraceFocus, TraceTouch } from "../../../crates/pp-ui/ui/input-debug.slint";
 import { PointerInput } from "../../../crates/pp-ui/ui/base.slint";
 import { Theme, Motion, Icons, Label, Caption, Button, SectionHeader, Banner, EmptyState, LibraryRow, ContextMenu } from "../../../crates/pp-ui/ui/patina.slint";
 import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
@@ -23,7 +22,7 @@ export component QueuePanel inherits Rectangle {
     width: Theme.queue; background: Theme.roles.surface-container-low;
     // The panel owns its empty space as well as its rows. In overlay mode a
     // click on that space must not reach the outside-dismiss area beneath it.
-    TraceTouch { debug-name: "Queue scroll shield"; wheel(_) => { return accept; } }
+    TouchArea { scroll-event(_) => { return accept; } }
     private property <[Entry]> revision: Playback.queue;
     private property <string> current-id: Playback.queue-id;
     private property <string> account: Connection.active-id;
@@ -99,11 +98,10 @@ export component QueuePanel inherits Rectangle {
             message: QueueModel.loading ? "" : "Play an album or add tracks to the queue.";
             icon: Icons.list-music;
         }
-        keys := TraceFocus {
-            debug-name: "Queue shortcuts";
+        keys := FocusScope {
             vertical-stretch: 1; visible: QueueModel.current.id != "" || QueueModel.next.length > 0;
             accessible-role: AccessibleRole.list; accessible-label: "Queue tracks";
-            key-down(e) => {
+            key-pressed(e) => {
                 let item = root.active < 0 ? QueueModel.current : QueueModel.next[root.active];
                 if e.modifiers.alt && e.text == Key.UpArrow { root.nudge(root.active, -1); }
                 else if e.modifiers.alt && e.text == Key.DownArrow { root.nudge(root.active, 1); }
@@ -124,7 +122,6 @@ export component QueuePanel inherits Rectangle {
                 if QueueModel.current.id != "": LibraryRow {
                     kind: two-line; height: Theme.row-2; tab-stop: false; current: true;
                     title: QueueModel.current.title; artist: QueueModel.current.artist; art: Playback.cover; time: QueueModel.current.time;
-                    debug-model: QueueModel.current.id;
                     preview: PointerInput.keyboard && keys.has-focus && root.active < 0 ? focus : rest;
                     activated => { root.active = -1; keys.focus(); }
                     context-requested(x,y) => {
@@ -155,7 +152,6 @@ export component QueuePanel inherits Rectangle {
                                 x: 2px; width: max(1px, parent.width - 4px); height: Theme.row-2 - 4px;
                                 kind: two-line; tab-stop: false;
                                 title: slot.item.title; art: slot.item.art; artist: slot.item.artist; time: slot.item.time;
-                                debug-model: slot.item.id;
                                 dragging: drag.dragging; drop-target: slot.marker;
                                 preview: PointerInput.keyboard && keys.has-focus && root.active == slot.index ? focus : rest;
                                 activated => { root.active = slot.index; keys.focus(); }

@@ -9,9 +9,6 @@ repository.workspace = true
 build = "build.rs"
 
 [dependencies]
-i-slint-core = { version = "=1.17.1", default-features = false }
-image = { version = "0.25", default-features = false, features = ["png"] }
-zip = { version = "9", default-features = false, features = ["deflate"] }
 pp-ui = { version = "0.1.0", path = "../crates/pp-ui", features = ["shell"] }
 pp-audio = { version = "0.1.0", path = "../crates/pp-audio" }
 pp-styles = { version = "0.1.0", path = "../crates/pp-styles" }
