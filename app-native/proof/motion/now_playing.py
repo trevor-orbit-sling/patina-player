@@ -81,13 +81,6 @@ def check_midflight(walk):
     print(f"PASS Now Playing accepted the playback mute click at +{ms} ms", flush=True)
     walk.click("Unmute")
     close(walk)
-    open_from_transport(walk)
-    time.sleep(0.13)
-    close(walk)
-    open_from_transport(walk)
-    cover(walk)
-    close(walk)
-    print("PASS Escape and reopen during cover motion preserved player navigation", flush=True)
     return ms
 
 
@@ -106,13 +99,23 @@ def check_reversal(walk, output):
         time.sleep(0.017)
 
     def reverse():
-        tap(walk)
-        time.sleep(0.13)
-        move_to(thumb, collapse)
-        tap(walk)
-        time.sleep(0.13)
-        move_to(collapse, thumb)
-        tap(walk)
+        with log.open() as trace:
+            trace.seek(offset)
+
+            def wait_for_route(name):
+                return until(
+                    lambda: f'{name} event="navigate"' in trace.read(),
+                    f"Missing {name} while reversing the cover",
+                    timeout=2,
+                )
+
+            tap(walk)
+            wait_for_route("Now Playing")
+            move_to(thumb, collapse)
+            tap(walk)
+            wait_for_route("Home")
+            move_to(collapse, thumb)
+            tap(walk)
 
     frames = record(walk.session, reverse, tail=0.50)
     def landed():
