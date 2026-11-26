@@ -52,6 +52,7 @@ export component QualityControl inherits Rectangle {
             capture-key-down(e) => { if e.text == Key.Escape { root.dismiss(); return accept; } return reject; }
             Popover {
                 motion-entry: true; origin-bottom: root.above;
+                origin-x: root.above ? self.width - trigger.width / 2 : trigger.width / 2;
                 scroll := Flickable {
                 viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);
                 content := VerticalLayout { width: scroll.width; padding: Theme.space-4; spacing: Theme.space-2;

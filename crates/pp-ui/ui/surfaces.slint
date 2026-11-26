@@ -9,9 +9,10 @@ export component Popover inherits Rectangle {
     in property <string> debug-name: "Popover background";
     in property <bool> motion-entry: false;
     in property <bool> origin-bottom: false;
+    in property <length> origin-x: self.width / 2;
     private property <float> entrance: motion-entry && !PointerInput.keyboard ? 0 : 1;
     opacity: entrance;
-    transform-origin: { x: self.width / 2, y: root.origin-bottom ? self.height : 0px };
+    transform-origin: { x: root.origin-x, y: root.origin-bottom ? self.height : 0px };
     transform-scale: Theme.reduced-motion ? 100% : 95% + entrance * 5%;
     animate entrance { duration: Theme.dur-fade; easing: Motion.ease-out; }
     init => { root.entrance = 1; }
@@ -157,7 +158,7 @@ export component ContextMenu inherits Rectangle {
         forward-focus: contents;
         contents := Menu {
             actions: root.actions; label: root.label;
-            motion-entry: true;
+            motion-entry: true; origin-x: 0px;
             init => { self.current = MenuNavigation.next(root.actions, -1, 1, ""); }
             FocusAfterMount { requested => { contents.focus(); } }
             dismissed => { popup.close(); }
@@ -262,9 +263,7 @@ export component PopoverAnchor inherits Rectangle {
             FocusAfterMount { requested => { keys.focus(); } }
             key-down(e) => { if e.text == Key.Escape { popup.close(); return accept; } return reject; }
             Popover {
-                opacity: PointerInput.keyboard ? 1 : 0;
-                animate opacity { duration: Theme.dur-fade; easing: Motion.ease-out; }
-                init => { self.opacity = 1; }
+                motion-entry: true; origin-x: root.width / 2;
                 @children
             }
         }

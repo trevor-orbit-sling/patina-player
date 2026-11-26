@@ -122,6 +122,7 @@ component PlayerControls inherits VerticalLayout {
                 debug-model: i == 1 || i == 3 ? Playback.queue-id : "";
                 y: (parent.height - self.height) / 2; kind: i == 2 ? play : icon; large: true;
                 play-motion: i == 2;
+                playing: Playback.playing;
                 height: i == 2 ? 48px : 36px;
                 icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Icons.repeat;
                 label: i == 2 && Playback.playing ? "Pause" : action;

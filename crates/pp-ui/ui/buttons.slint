@@ -16,12 +16,20 @@ export component Button inherits ActionSurface {
     in property <bool> shared-thumb;
     in property <bool> pop-icon;
     in property <bool> play-motion;
+    in property <bool> playing;
+    private property <bool> play-armed;
+    private property <bool> play-expected;
+    private property <string> play-model;
+    private property <float> play-progress: root.playing ? 1 : 0;
+    animate play-progress { duration: root.play-armed && root.playing == root.play-expected && root.debug-model == root.play-model ? Theme.dur-pop : 0ms; easing: Motion.ease-out; }
+    changed keyboard-actions => { root.play-armed = false; }
+    changed debug-model => { root.play-armed = false; }
     private property <bool> icon-popped;
     private property <bool> pop-pending;
     private property <bool> pop-expected;
     private property <string> pop-model;
     changed pointer-activations => {
-        if root.play-motion && !Theme.reduced-motion { root.icon-popped = true; pop-timer.restart(); }
+        if root.play-motion && !Theme.reduced-motion { root.play-armed = true; root.play-expected = !root.playing; root.play-model = root.debug-model; play-timer.restart(); }
         if root.pop-icon && !Theme.reduced-motion {
             root.pop-pending = true; root.pop-expected = !root.selected;
             root.pop-model = root.debug-model; pending-timer.restart();
@@ -35,6 +43,7 @@ export component Button inherits ActionSurface {
     }
     pop-timer := Timer { interval: 100ms; running: root.icon-popped; triggered => { root.icon-popped = false; } }
     pending-timer := Timer { interval: 1000ms; running: root.pop-pending; triggered => { root.pop-pending = false; } }
+    play-timer := Timer { interval: 1000ms; running: root.play-armed; triggered => { root.play-armed = false; } }
     in property <color> ink: !root.available ? Theme.ink-disabled :
         accent ? Theme.roles.on-primary : tonal ? Theme.roles.on-secondary-container :
         kind == ButtonKind.danger ? Theme.roles.on-error-container :
@@ -69,11 +78,16 @@ export component Button inherits ActionSurface {
         body := HorizontalLayout {
             alignment: root.inline-label ? start : center; spacing: Theme.space-2;
             visible: !root.working;
-            if root.face-icon.width > 0: Glyph { y: (parent.height - self.height) / 2; source: root.face-icon; ink: root.ink; width: root.icon-size;
+            if root.face-icon.width > 0 && !root.play-motion: Glyph { y: (parent.height - self.height) / 2; source: root.face-icon; ink: root.ink; width: root.icon-size;
                 transform-scale: root.icon-popped ? 120% : 100%;
                 animate transform-scale { duration: Theme.dur-press; easing: Motion.ease-out; }
             }
             if !root.icon-only: Label { text: root.label; color: root.ink; font-size: root.label-size; font-weight: root.label-weight; }
+        }
+        if root.play-motion: Rectangle {
+            width: root.icon-size; height: self.width;
+            Glyph { source: Icons.play; ink: root.ink; width: parent.width; opacity: 1 - root.play-progress; transform-scale: 100% - root.play-progress * 20%; }
+            Glyph { source: Icons.pause; ink: root.ink; width: parent.width; opacity: root.play-progress; transform-scale: 80% + root.play-progress * 20%; }
         }
         if root.working: Glyph {
             source: Icons.refresh-cw; ink: root.ink;
