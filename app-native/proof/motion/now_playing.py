@@ -1,8 +1,9 @@
-"""Capture the live transport-to-cover transition with private playback active."""
+"""Capture the cover grow, reverse and interruption with private playback active."""
 
 import argparse
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from frames import monitor_refresh, record, strip, timing
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE.parent / "now-playing")]
-from interactions import GLib, SERVER, Session, Walk, onboard, prepare_queue
+from interactions import GLib, SERVER, Session, Walk, onboard, prepare_queue, until
 from performance_fixture import seed
 
 
@@ -43,6 +44,11 @@ def open_from_transport(walk):
 def close(walk):
     walk.input("key 1")  # Escape
     thumbnail(walk)
+
+
+def collapse_button(walk):
+    return walk.node("Back to library", ("button",), region=lambda r: r.y < 40)
+
 
 
 def select_theme(walk, mode):
@@ -85,6 +91,47 @@ def check_midflight(walk):
     return ms
 
 
+def check_reversal(walk, output):
+    thumb = walk.coordinates(thumbnail(walk))
+    open_from_transport(walk)
+    cover(walk)
+    collapse = walk.coordinates(collapse_button(walk))
+    close(walk)
+    walk.point(*thumb)
+    log = walk.session.profile / "state/patina-player/logs/patina.log"
+    offset = log.stat().st_size
+
+    def move_to(start, end):
+        walk.input(f"move {end[0] - start[0]} {end[1] - start[1]}")
+        time.sleep(0.017)
+
+    def reverse():
+        tap(walk)
+        time.sleep(0.13)
+        move_to(thumb, collapse)
+        tap(walk)
+        time.sleep(0.13)
+        move_to(collapse, thumb)
+        tap(walk)
+
+    frames = record(walk.session, reverse, tail=0.50)
+    def landed():
+        with log.open("rb") as trace:
+            trace.seek(offset)
+            events = re.findall(
+                r'(Open Now Playing|Back to library) · ActionSurface accepted=true +event="click"',
+                trace.read().decode(errors="replace"),
+            )
+        return events == ["Open Now Playing", "Back to library", "Open Now Playing"]
+
+    until(landed, "Pointer open → collapse → reopen did not reach all three controls")
+    cover(walk)
+    assert walk.mpris("PlaybackStatus") == "Playing"
+    strip(frames, output / "now-playing-reversal.webp", (-12, 80, 145, 230, 300, 390, frames[-1][0]))
+    close(walk)
+    print("PASS Pointer collapse and reopen dispatched during active cover motion", flush=True)
+
+
 def keyboard_open(session):
     for sym, down in ((0xFFE3, True), (ord("n"), True), (ord("n"), False), (0xFFE3, False)):
         session.key(sym, down)
@@ -116,6 +163,21 @@ def quiet_a11y():
     GLib.log_set_handler("atspi", GLib.LogLevelFlags.LEVEL_WARNING, a11y_warning)
 
 
+def capture(walk, trigger, path):
+    load_before = os.getloadavg()[0]
+    frames = record(walk.session, trigger, tail=0.55)
+    load_after = os.getloadavg()[0]
+    strip(frames, path, (-20, 52, 103, 165, 242, frames[-1][0]))
+    sample = {
+        **timing(frames, 250),
+        "oneMinuteLoad": [load_before, load_after],
+        "timingAccepted": max(load_before, load_after) < 8,
+        "rawSampleTimesMs": [round(frame[0], 1) for frame in frames],
+    }
+    print(path.name, sample, flush=True)
+    return sample
+
+
 def main():
     quiet_a11y()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -129,6 +191,7 @@ def main():
         with sqlite3.connect(config / "library.sqlite") as db:
             assert {row[0].rstrip("/") for row in db.execute("SELECT address FROM servers")} == {SERVER}
     session.env["GSETTINGS_BACKEND"] = "keyfile"
+    session.env["PATINA_DEBUG_INPUT"] = "1"
     try:
         session.prepare()
         walk = Walk(session, args.binary.resolve())
@@ -160,32 +223,34 @@ def main():
             time.sleep(0.2)
             if name != "keyboard":
                 walk.input("down 272")
-            load_before = os.getloadavg()[0]
-            frames = record(
-                session,
+            opened = capture(
+                walk,
                 lambda: keyboard_open(session) if name == "keyboard" else walk.input("up 272"),
+                args.output / f"now-playing-{name}.webp",
             )
-            load_after = os.getloadavg()[0]
-            art = walk.rect(cover(walk))
+            cover(walk)
             assert walk.mpris("PlaybackStatus") == "Playing"
             assert walk.mpris("Metadata")["xesam:title"] == "Spectrum proof noise"
             if name == "reduced":
                 walk.node("Spectrum is off because reduced motion is enabled", ("button",))
-            strip(frames, args.output / f"now-playing-{name}.webp", (-20, 28, 66, 118, 176, 280))
-            art_box = (art.x, art.y, art.x + art.width, art.y + art.height)
-            result["trials"][name] = {
-                **timing(frames, 250, box=art_box),
-                "oneMinuteLoad": [load_before, load_after],
-                "timingAccepted": max(load_before, load_after) < 8,
-                "rawSampleTimesMs": [round(frame[0], 1) for frame in frames],
-            }
-            print(name, result["trials"][name], flush=True)
-            close(walk)
+            wait_for_low_load()
+            if name != "keyboard":
+                walk.point(*walk.coordinates(collapse_button(walk)))
+                walk.input("down 272")
+            collapsed = capture(
+                walk,
+                lambda: walk.input("key 1") if name == "keyboard" else walk.input("up 272"),
+                args.output / f"now-playing-collapse-{name}.webp",
+            )
+            thumbnail(walk)
+            result["trials"][name] = {"open": opened, "collapse": collapsed}
         reduced_motion(session, False)
         wait_for_low_load()
         load_before = os.getloadavg()[0]
         result["midFlightInputMs"] = check_midflight(walk)
         result["midFlightOneMinuteLoad"] = [load_before, os.getloadavg()[0]]
+        wait_for_low_load()
+        check_reversal(walk, args.output)
         output = args.output / "now-playing-timing.json"
         output.write_text(json.dumps(result, indent=2) + "\n")
     finally:
