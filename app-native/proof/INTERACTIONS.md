@@ -78,7 +78,7 @@ During fuzzing, opening Jump after an album-to-artist click stopped the app at `
 
 `--phase input-cover` injects a missing cover ID into the private mirror, visits the album repeatedly through Jump and counts the matching 185-byte response from local Navidrome. The normal credit-exit proof also checks that track rows can reuse a cached larger thumbnail while the network source returns missing art.
 
-The shuffled sweep and `--fuzz-surface Playlist` replay sent 419 presses/releases across 24 named surfaces. The trace acknowledged 366 of those gestures, and every surface passed its follow-up Jump click. The sweep checks the points visible at the start of each surface. A prior action can remove, disable or move a control before its point is sampled. Separate phases verify the trace toggle and the server removal confirmation.
+The shuffled sweep and `--fuzz-surface Playlist` replay sent 422 presses/releases across 24 named surfaces. The trace acknowledged 385 of those gestures, and every surface passed its follow-up Jump click. The sweep checks the points visible at the start of each surface. A prior action can remove, disable or move a control before its point is sampled. Separate phases verify the trace toggle and the server removal confirmation.
 
 The server switcher replay traced the visible **Close server switcher** click to the popover background. The fallback is now explicitly below forwarded children, so nested anchors keep their visible controls above it.
 
