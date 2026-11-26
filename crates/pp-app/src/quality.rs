@@ -12,7 +12,7 @@ use std::{collections::HashMap, sync::Mutex};
 
 /// In the order the picker shows them.
 const FORMATS: [&str; 3] = ["opus", "mp3", "aac"];
-const LOSSLESS: [&str; 9] = [
+pub(crate) const LOSSLESS: [&str; 9] = [
     "flac", "alac", "wav", "aif", "aiff", "dsf", "dff", "ape", "wv",
 ];
 

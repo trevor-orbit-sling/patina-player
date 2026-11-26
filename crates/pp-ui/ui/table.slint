@@ -90,13 +90,14 @@ export component TrackLine inherits ActionSurface {
     in property <TableTrack> track;
     in property <[TableColumn]> columns;
     in property <bool> current;
+    in property <bool> multiple-selection;
     in property <bool> dragging;
     height: Theme.row;
     debug-model: track.id;
     label: track.title + " · " + track.artist + " · " + track.album + " · " + track.time;
     accessible-role: list-item; accessible-item-selectable: true; accessible-item-selected: root.selected;
     border-radius: Theme.radius-s;
-    background: dragging ? Theme.roles.surface-container-highest : root.on || root.current ? Theme.roles.secondary-container : root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
+    background: dragging ? Theme.roles.surface-container-highest : root.current ? Theme.playing-row : root.focused || (root.on && root.multiple-selection) ? Theme.state-hover : root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
     for column in columns: Rectangle {
         clip: true; x: column.start * 1px; width: column.width * 1px;
         if column.key == "index" && root.current: Glyph { source: Icons.play; ink: Theme.roles.primary; }
@@ -106,7 +107,7 @@ export component TrackLine inherits ActionSurface {
             Cover { y: (parent.height - self.height) / 2; width: 24px; height: self.width; border-radius: Theme.radius-xs; art: root.track.art; }
             Label {
                 horizontal-stretch: 1; text: root.track.title; font-weight: 600;
-                color: root.current ? Theme.roles.primary : root.on ? Theme.roles.on-secondary-container : Theme.roles.on-surface;
+                color: root.current ? Theme.roles.primary : Theme.roles.on-surface;
             }
         }
         if column.key == "favourite" && root.track.favourite: Glyph { source: Icons.heart-filled; ink: Theme.roles.primary; width: 12px; }
@@ -115,7 +116,7 @@ export component TrackLine inherits ActionSurface {
             text: column.key == "artist" ? root.track.artist : column.key == "album" ? root.track.album :
                 column.key == "year" ? root.track.year : column.key == "playCount" ? root.track.plays :
                 column.key == "quality" ? root.track.quality : root.track.time;
-            color: root.on ? Theme.roles.on-secondary-container : Theme.roles.on-surface-variant;
+            color: Theme.roles.on-surface-variant;
             horizontal-alignment: column.key == "durationSecs" || column.key == "year" || column.key == "playCount" ? right : left;
         }
     }

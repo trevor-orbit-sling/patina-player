@@ -187,7 +187,7 @@ Each is on the master page with its states pinned (`#components`) and in use in 
 | Icon button, play | 32 px square; transport 40 px round; play is a filled `primary` circle. A toggle that is on turns primary and gains a dot | `#components` | Colour as the only "on" cue |
 | Chip | 32 px, radius s, 1 px `outline`. On: filled `secondary-container` plus a check | `#settings` | Pills. Symfonium's chips are rounded rectangles |
 | Album tile | Cover radius m, title 14/600, artist 13. Play button appears bottom-left on hover and focus | `#albums` | Making the hover play button the only way to play. Double-click, Enter and the menu also play |
-| Track table | ARIA grid, 32 px rows, 24 px cover thumb, sticky header, sort arrow on the sorted column only. Selected rows use `secondary-container`; the current track is primary and bold | `#tracks` | Zebra stripes, or row actions that only show on hover |
+| Track table | ARIA grid, 32 px rows, 24 px cover thumb, sticky header, sort arrow on the sorted column only. The playing row has a subtle tonal fill, a play glyph and a primary title. Keyboard focus and explicit multi-selection use a faint neutral fill. A plain pointer click leaves no selection fill | `#tracks` | Zebra stripes, or row actions that only show on hover |
 | Menu | Radius m, 32 px rows, shortcut on the right, opens at the pointer | `#tracks` | Letting the browser's own menu show |
 | Jump | 640 px wide, 52 px input, grouped rows with art, key hints on the highlighted row and in the footer | `#jump` | Moving real focus into the rows, or animating it |
 | Waveform | 2 px bars, 2 px gaps, played part `primary`. It is a slider | `#transport` | A spinner while it loads. Use the plain bar |

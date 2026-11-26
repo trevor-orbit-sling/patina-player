@@ -260,11 +260,17 @@ fn quality(track: &pp_subsonic::Track) -> Option<String> {
         .as_deref()
         .filter(|suffix| !suffix.is_empty())?
         .to_uppercase();
-    match (track.bit_depth, track.sampling_rate, track.bit_rate) {
-        (Some(bits), Some(rate), _) => Some(format!("{suffix} {bits}/{}", rate as f64 / 1000.0)),
-        (_, _, Some(rate)) if rate > 0 => Some(format!("{suffix} {rate} kbps")),
-        _ => Some(suffix),
+    if crate::quality::LOSSLESS.contains(&suffix.to_ascii_lowercase().as_str()) {
+        if let (Some(bits), Some(rate)) = (
+            track.bit_depth.filter(|n| *n > 0),
+            track.sampling_rate.filter(|n| *n > 0),
+        ) {
+            return Some(format!("{suffix} {bits}/{}", rate as f64 / 1000.0));
+        }
+    } else if let Some(rate) = track.bit_rate.filter(|n| *n > 0) {
+        return Some(format!("{suffix} {rate}"));
     }
+    Some(suffix)
 }
 
 fn track_row(row: &Row<'_>) -> rusqlite::Result<(Track, pp_subsonic::Track)> {
@@ -955,6 +961,24 @@ impl crate::LibraryApi<'_> {
 mod tests {
     use super::*;
     use pp_subsonic::{AuthMode, Client, ConnectionOptions, Secret, ServerInfo};
+
+    #[test]
+    fn quality_uses_bitrate_for_lossy_sources() {
+        let mut track = pp_subsonic::Track {
+            suffix: Some("mp3".into()),
+            bit_depth: Some(0),
+            sampling_rate: Some(44100),
+            bit_rate: Some(320),
+            ..Default::default()
+        };
+        assert_eq!(quality(&track).as_deref(), Some("MP3 320"));
+        track.bit_depth = Some(16);
+        assert_eq!(quality(&track).as_deref(), Some("MP3 320"));
+        track.suffix = Some("flac".into());
+        assert_eq!(quality(&track).as_deref(), Some("FLAC 16/44.1"));
+        track.bit_depth = None;
+        assert_eq!(quality(&track).as_deref(), Some("FLAC"));
+    }
 
     #[test]
     fn track_credits_keep_server_order_and_fall_back_to_legacy_artist() {
