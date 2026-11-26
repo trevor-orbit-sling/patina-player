@@ -60,6 +60,30 @@ def expanded(w, mode):
     print(f"PASS {mode} Now Playing hover, idle fade, movement, keyboard, popover, queue and collapse", flush=True)
 
 
+def library(w, mode):
+    def sample():
+        path = w.session.profile / "tint-sample.png"
+        w.session.capture(path)
+        with Image.open(path) as shot:
+            return shot.getpixel((218, 20))
+
+    w.click(lambda n: n == "Albums" or n.startswith("Albums ·"), ("list item",),
+            region=lambda r: r.x < 232)
+    w.node("Filter albums", ("entry",))
+    back = w.rect(w.node("Back", BUTTON_ROLES))
+    assert back.y * 2 + back.height == 40, (back.y, back.height)
+    time.sleep(0.3)
+    clear = sample()
+    w.screenshot(f"topbar-{mode}-library-1744x921")
+    w.point(860, 520)
+    w.input("wheel 15")
+    until(lambda: sample() != clear, "Scrolling the album grid did not tint the header")
+    w.screenshot(f"topbar-{mode}-scrolled-1744x921")
+    w.input("wheel -120")
+    until(lambda: sample() == clear, "Returning to the top did not clear the header")
+    print(f"PASS {mode} 40 px library bar and scroll tint in both directions", flush=True)
+
+
 def exercise(w):
     w.loop_mode("Track")
     for mode, playing in (("Light", False), ("Dark", True)):
@@ -71,4 +95,5 @@ def exercise(w):
         w.library_size_is(1744, 921)
         w.playback(playing)
         expanded(w, mode.lower())
+        library(w, mode.lower())
         assert w.mpris("PlaybackStatus") == ("Playing" if playing else "Paused")

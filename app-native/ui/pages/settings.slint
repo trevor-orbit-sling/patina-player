@@ -21,6 +21,7 @@ export component SettingsPage inherits Rectangle {
             change(name) => { Shell.navigate("Settings",name); }
         }
         view := Flickable { accessible-role: tab-panel; accessible-label: Shell.page-id + " settings";
+            changed viewport-y => { Shell.page-scrolled = self.viewport-y < -1px; }
             // Wheel and scrollbar scrolling leave pointer drags with child sliders.
             interactive: false;
             vertical-stretch: 1; viewport-width: self.width; viewport-height: max(self.height, sheet.preferred-height);

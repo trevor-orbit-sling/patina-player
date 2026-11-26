@@ -3,10 +3,13 @@ export global Shell {
     in-out property <length> window-width: 1280px;
     in-out property <length> window-height: 800px;
     out property <bool> queue-docked: root.window-width >= 1200px;
+    in-out property <bool> page-scrolled;
     in-out property <bool> ready;
     in-out property <int> step: -1;
     in-out property <string> page: "Home";
     in-out property <string> page-id;
+    changed page => { root.page-scrolled = false; }
+    changed page-id => { root.page-scrolled = false; }
     in-out property <bool> can-back;
     in-out property <bool> can-forward;
     in-out property <string> server;
@@ -55,7 +58,7 @@ export global Playback {
 
 import { Theme } from "../../crates/pp-ui/ui/patina.slint";
 export global WindowChrome {
-    out property <length> bar-height: Theme.headerbar;
+    out property <length> bar-height: Theme.control + 2 * Theme.space-1;
     in-out property <bool> pointer-over-bar;
     in-out property <bool> idle;
     callback keep-bar-visible() -> bool;

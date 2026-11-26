@@ -146,6 +146,7 @@ export component TrackTable inherits Rectangle {
                     }
                 }
                 viewport := VirtualViewport {
+                    changed scroll-y => { Shell.page-scrolled = self.scroll-y > 1px; }
                     drag-scroll: false;
                     y: Theme.control + Theme.space-1; height: parent.height - self.y;
                     content-width: TracksModel.table-width * 1px;

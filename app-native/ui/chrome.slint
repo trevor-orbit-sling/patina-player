@@ -22,7 +22,7 @@ export component WindowButton inherits ActionSurface {
 export component Sidebar inherits Rectangle {
     width: Theme.sidebar; background: Theme.roles.surface-container-low;
     VerticalLayout {
-        padding: Theme.space-3; spacing: Theme.space-1;
+        padding: Theme.space-3; padding-top: WindowChrome.bar-height + Theme.space-3; spacing: Theme.space-1;
         Rectangle {
             height: Theme.control;
             server := ActionSurface {

@@ -170,6 +170,7 @@ export component CatalogPage inherits Rectangle {
                     return accept;
                 }
                 grid := VirtualViewport {
+                    changed scroll-y => { Shell.page-scrolled = self.scroll-y > 1px; }
                     property <length> gap: Theme.space-3;
                     property <length> usable: max(1px, self.width - 14px);
                     property <length> cell-width: (usable + gap) / self.columns - gap;

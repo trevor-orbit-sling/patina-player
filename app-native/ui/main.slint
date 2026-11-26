@@ -74,84 +74,100 @@ export component ShellWindow inherits PatinaWindow {
             return reject;
         }
         if root.over-art: ArtBackground { blur: NowPlayingModel.blur; direction: NowPlayingModel.direction; }
-        VerticalLayout {
-            spacing: 0px;
-            header := Rectangle {
-                height: WindowChrome.bar-height; background: root.expanded-player ? Theme.clear : Theme.roles.surface-container;
-                TraceTouch {
-                    debug-name: "Title bar drag";
-                    private property <bool> handed-off;
-                    pointer(e) => {
-                        if e.kind == PointerEventKind.down {
-                            if e.button == PointerEventButton.left {
-                                self.handed-off = false;
-                                WindowChrome.title-pressed = true;
-                            }
-                            if e.button == PointerEventButton.right { WindowChrome.window-menu(self.mouse-x/1px,self.mouse-y/1px); }
+        header := Rectangle {
+            x: 0px; y: 0px; z: 1; width: parent.width; height: WindowChrome.bar-height;
+            Rectangle {
+                background: Theme.roles.surface-container;
+                opacity: !root.expanded-player && Shell.page-scrolled ? 0.94 : 0;
+                animate opacity { duration: Theme.dur-pop; }
+            }
+            TraceTouch {
+                debug-name: "Title bar drag";
+                private property <bool> handed-off;
+                pointer(e) => {
+                    if e.kind == PointerEventKind.down {
+                        if e.button == PointerEventButton.left {
+                            self.handed-off = false;
+                            WindowChrome.title-pressed = true;
                         }
-                        if e.kind == PointerEventKind.cancel || (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
-                            WindowChrome.title-pressed = false;
-                        }
+                        if e.button == PointerEventButton.right { WindowChrome.window-menu(self.mouse-x/1px,self.mouse-y/1px); }
                     }
-                    moved => {
-                        if self.pressed && !self.handed-off &&
-                            max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y)) >= 5px {
-                            self.handed-off = true;
-                            WindowChrome.drag();
-                        }
-                    }
-                    landed => {
-                        if !self.handed-off { WindowChrome.title-click(self.mouse-x/1px, self.mouse-y/1px); }
+                    if e.kind == PointerEventKind.cancel || (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                        WindowChrome.title-pressed = false;
                     }
                 }
-                HorizontalLayout {
-                    opacity: root.expanded-player && WindowChrome.idle ? 0 : 1;
-                    animate opacity { duration: Theme.dur-pop; }
-                    padding-left: 10px; padding-right: 8px; spacing: Theme.space-1;
-                    for b in WindowChrome.left-buttons: WindowButton { y: (parent.height - self.height)/2; action: b; over-art: root.over-art; activated => { WindowChrome.window-action(b); } }
-                    if root.expanded-player: Button {
-                        y: (parent.height - self.height)/2; kind: icon; icon: Icons.chevron-down;
-                        label: "Back to library"; ink: root.over-art ? Theme.art-ink : Theme.roles.on-surface-variant;
-                        changed focused => { if self.focused { root.reveal-top-bar(); } } activated => { Shell.history(-1); }
+                moved => {
+                    if self.pressed && !self.handed-off &&
+                        max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y)) >= 5px {
+                        self.handed-off = true;
+                        WindowChrome.drag();
                     }
-                    if Shell.step < 0 && Shell.ready && !root.expanded-player: HorizontalLayout {
-                        spacing: 4px;
-                        Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.chevron-left; enabled: Shell.can-back; label: "Back"; activated => { Shell.history(-1); } }
-                        Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.chevron-right; enabled: Shell.can-forward; label: "Forward"; activated => { Shell.history(1); } }
-                    }
-                    if Shell.step >= 0: Caption { text: "Patina Player"; }
-                    Rectangle { horizontal-stretch: 1; }
-                    if Shell.step < 0 && Shell.ready && !root.expanded-player: ActionSurface {
-                        y: (parent.height - self.height)/2; width: 300px; height: Theme.control;
-                        label: "Jump"; border-radius: Theme.radius-s; background: self.hot ? Theme.roles.surface-container-highest : Theme.roles.surface-container-high;
-                        activated => { root.jump-open = true; }
-                        HorizontalLayout { padding-left: 10px; padding-right: 8px; spacing: 6px;
-                            Glyph { y: (parent.height - self.height)/2; source: Icons.search; }
-                            Caption { horizontal-stretch: 1; text: "Jump to…"; }
-                            Keycap { y: (parent.height - self.height)/2; keys: "Ctrl"; }
-                            Keycap { y: (parent.height - self.height)/2; keys: "K"; }
-                        }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    if Shell.step < 0 && Shell.ready: Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.panel-right; label: "Toggle queue"; ink: root.over-art ? Theme.art-ink : self.selected ? Theme.roles.primary : Theme.roles.on-surface-variant; changed focused => { if self.focused { root.reveal-top-bar(); } } selected: Shell.queue-open; activated => { Shell.show-queue(!Shell.queue-open, self.pointer-focus); } }
-                    for b in WindowChrome.right-buttons: WindowButton { y: (parent.height - self.height)/2; action: b; over-art: root.over-art; activated => { WindowChrome.window-action(b); } }
+                }
+                landed => {
+                    if !self.handed-off { WindowChrome.title-click(self.mouse-x/1px, self.mouse-y/1px); }
                 }
             }
+            HorizontalLayout {
+                opacity: root.expanded-player && WindowChrome.idle ? 0 : 1;
+                animate opacity { duration: Theme.dur-pop; }
+                padding-left: 10px; padding-right: 8px; spacing: Theme.space-1;
+                for b in WindowChrome.left-buttons: WindowButton { y: (parent.height - self.height)/2; action: b; over-art: root.over-art; activated => { WindowChrome.window-action(b); } }
+                if root.expanded-player: Button {
+                    y: (parent.height - self.height)/2; kind: icon; icon: Icons.chevron-down;
+                    label: "Back to library"; ink: root.over-art ? Theme.art-ink : Theme.roles.on-surface-variant;
+                    changed focused => { if self.focused { root.reveal-top-bar(); } } activated => { Shell.history(-1); }
+                }
+                if Shell.step < 0 && Shell.ready && !root.expanded-player: HorizontalLayout {
+                    spacing: 4px;
+                    Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.chevron-left; enabled: Shell.can-back; label: "Back"; activated => { Shell.history(-1); } }
+                    Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.chevron-right; enabled: Shell.can-forward; label: "Forward"; activated => { Shell.history(1); } }
+                }
+                if Shell.step >= 0: Caption { text: "Patina Player"; }
+                Rectangle { horizontal-stretch: 1; }
+                if Shell.step < 0 && Shell.ready && !root.expanded-player: ActionSurface {
+                    y: (parent.height - self.height)/2; width: 300px; height: Theme.control;
+                    label: "Jump"; border-radius: Theme.radius-s; background: self.hot ? Theme.roles.surface-container-highest : Theme.roles.surface-container-high;
+                    activated => { root.jump-open = true; }
+                    HorizontalLayout { padding-left: 10px; padding-right: 8px; spacing: 6px;
+                        Glyph { y: (parent.height - self.height)/2; source: Icons.search; }
+                        Caption { horizontal-stretch: 1; text: "Jump to…"; }
+                        Keycap { y: (parent.height - self.height)/2; keys: "Ctrl"; }
+                        Keycap { y: (parent.height - self.height)/2; keys: "K"; }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if Shell.step < 0 && Shell.ready: Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.panel-right; label: "Toggle queue"; ink: root.over-art ? Theme.art-ink : self.selected ? Theme.roles.primary : Theme.roles.on-surface-variant; changed focused => { if self.focused { root.reveal-top-bar(); } } selected: Shell.queue-open; activated => { Shell.show-queue(!Shell.queue-open, self.pointer-focus); } }
+                for b in WindowChrome.right-buttons: WindowButton { y: (parent.height - self.height)/2; action: b; over-art: root.over-art; activated => { WindowChrome.window-action(b); } }
+            }
+        }
+        VerticalLayout {
+            y: root.expanded-player || Shell.step >= 0 || !Shell.ready ? WindowChrome.bar-height : 0px;
+            height: parent.height - self.y;
             Rectangle { vertical-stretch: 1;
             if Shell.step >= 0: Onboarding {}
             HorizontalLayout { visible: Shell.ready && Shell.step < 0;
                 vertical-stretch: 1;
-                if Shell.page != "Now Playing": Sidebar {}
+                // Keep the navigation delegates mounted across player popups. Recreating
+                // them during a Jump exit can drop their nodes from the AT-SPI tree.
+                Rectangle {
+                    visible: !root.expanded-player;
+                    width: self.visible ? Theme.sidebar : 0px;
+                    Sidebar { x: 0px; }
+                }
                 Rectangle { horizontal-stretch: 1; clip: true;
-                    @children
+                    Rectangle {
+                        y: root.expanded-player || Shell.page == "Home" || Shell.page == "For You" ? 0px : WindowChrome.bar-height;
+                        height: parent.height - self.y; width: parent.width;
+                        @children
+                    }
                     if Shell.page != "Now Playing" && Shell.queue-open && !Shell.queue-docked: TraceTouch {
                         debug-name: "Dismiss queue";
                         landed => { Shell.show-queue(false, true); }
                         wheel(_) => { return accept; }
                     }
-                    if Shell.page != "Now Playing" && !Shell.queue-docked: QueueDrawer { x: parent.width - self.width; }
+                    if Shell.page != "Now Playing" && !Shell.queue-docked: QueueDrawer { top-inset: WindowChrome.bar-height; x: parent.width - self.width; }
                 }
-                if Shell.page != "Now Playing" && Shell.queue-docked: QueueDrawer {}
+                if Shell.page != "Now Playing" && Shell.queue-docked: QueueDrawer { top-inset: WindowChrome.bar-height; }
             }
             if !Shell.ready: EmptyState { title: "Opening your library…"; icon: Icons.disc-album; }
             }
