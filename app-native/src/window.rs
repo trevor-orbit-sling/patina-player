@@ -143,7 +143,12 @@ pub fn install(
                     && ui.global::<pp_ui::Shell>().get_step() < 0
                 {
                     input.shortcut("Jump");
-                    ui.global::<WindowChrome>().set_jump_open(true);
+                    let weak = ui.as_weak();
+                    slint::Timer::single_shot(Duration::ZERO, move || {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.global::<WindowChrome>().set_jump_open(true);
+                        }
+                    });
                     return EventResult::PreventDefault;
                 }
             }

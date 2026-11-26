@@ -1,4 +1,4 @@
-import { TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
+import { FocusAfterMount, TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
 import { Theme, Icons, Caption, Field, Keycap, Button, Banner, Popover, LibraryRow, EmptyState } from "../../../crates/pp-ui/ui/patina.slint";
 import { WindowChrome } from "../state.slint";
 
@@ -74,7 +74,8 @@ export component Jump inherits Rectangle {
                             y: (parent.height - self.height) / 2; height: 40px;
                             horizontal-stretch: 1; label: "Jump search"; icon: Icons.search;
                             placeholder: "Jump to an artist, album, track or action";
-                            init => { JumpModel.search("", true); self.focus-input(); }
+                            init => { JumpModel.search("", true); }
+                            FocusAfterMount { requested => { query.focus-input(); } }
                             edited(v) => { JumpModel.search(v, false); }
                         }
                         Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.x; label: "Close Jump"; activated => { popup.close(); } }

@@ -36,7 +36,7 @@ export component ShellWindow inherits PatinaWindow {
         debug-name: "Window shortcuts";
         width: root.width; height: root.height;
         focus-on-tab-navigation: false;
-        init => { self.focus(); }
+        init => { route-focus.start(); }
         capture-key-down(e) => {
             if Shell.step < 0 && Shell.queue-open && e.text == Key.Escape { Shell.show-queue(false, false); return accept; }
             if Shell.step < 0 && Shell.page == "Now Playing" && e.text == Key.Escape { Shell.history(-1); return accept; }

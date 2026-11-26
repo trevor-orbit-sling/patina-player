@@ -15,6 +15,17 @@ export global InputDebug {
     callback delivered(string, string, string, bool);
 }
 
+// Item init can run inside an AccessKit tree rebuild. Focus may re-enter
+// that adapter, so request it after the rebuild has returned.
+export component FocusAfterMount inherits Rectangle {
+    width: 0px; height: 0px;
+    callback requested();
+    Timer {
+        interval: 1ms; running: true;
+        triggered => { self.stop(); root.requested(); }
+    }
+}
+
 // Keep the built-in dispatch, geometry and capture behaviour. The callbacks
 // expose the result at the point where Slint actually delivers the input.
 export component TraceTouch inherits TouchArea {
