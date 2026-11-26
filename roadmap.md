@@ -520,6 +520,37 @@ Settings (each with a one-line explanation in the UI):
 
 Done: settings persist and take effect on the next shuffle; a property test over 10,000 shuffles of a skewed library shows no back-to-back same artist when avoidable, near-even spacing per artist (max gap / ideal gap within bounds), albums spread, every track used once, duplicates collapsed, recency and exclusions honoured; Shuffle all refills before the end. Proof: test output + screenshots of the Settings section.
 
+### N.8 Scrobbling: Last.fm and ListenBrainz (Trevor, 2026-11-25)
+
+Goal: full, reliable scrobbling to Last.fm and ListenBrainz, opt-in per service.
+- ListenBrainz: user token pasted in Settings (validated with /1/validate-token), playing_now on start,
+  single listen at the threshold, MusicBrainz recording/release IDs attached when tagged.
+- Last.fm: desktop auth flow (auth.getToken -> user approves in the browser -> auth.getSession),
+  session key in the keyring; track.updateNowPlaying and track.scrobble with the standard rules
+  (track > 30 s; at 50% or 4 min, whichever first). App API key/secret: see decision below.
+- Offline/failed scrobbles queue on disk and retry with backoff; batch submit (LB up to the API max,
+  Last.fm up to 50); never double-submit (idempotent queue with ids).
+- Avoid double scrobbles with Navidrome: Settings explains "Patina sends scrobbles itself" vs
+  "Let my server do it" (Subsonic scrobble with the Plays write permission), choose one.
+- Settings > Accounts (or Scrobbling): connect/disconnect, status, last sent, queue length, test.
+Done: listens appear on both services from a test account, offline queue survives restart and
+flushes, no duplicates in a 100-track replay test. Proof: API readbacks + test logs.
+
+### N.9 Play similar / song radio (Trevor, 2026-11-25)
+
+Goal: "Play similar" on any track, album or artist builds a radio from your own library that
+flows well.
+- Candidate sources (merged, weighted): ListenBrainz similar recordings and artists, Last.fm
+  track.getSimilar / artist.getSimilar, Subsonic getSimilarSongs2 / getTopSongs from the server,
+  same-genre and same-era neighbours from the mirror, your history (plays, skips, stars).
+- Only tracks you have (resolved by MusicBrainz IDs, else normalised artist + title).
+- Ordering: reuse the balanced spread (no artist/album clumps), keep energy/tempo continuity once
+  local audio features exist (BPM, key, loudness, energy, computed from the audio cache), avoid
+  recently played, endless refill.
+- Results cached per seed; works offline from cache plus the mirror.
+Done: radio from a seed gives >= 50 tracks with no back-to-back artist, measurable relatedness
+(share of candidates from similarity sources vs filler) and a listening check by Trevor.
+
 ### Future: AI DJ (idea, Trevor 2026-11-25; not scheduled)
 
 Similarity sources, cheapest first:
