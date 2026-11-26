@@ -150,6 +150,42 @@ mod tests {
     use HistoryKind::*;
 
     #[test]
+    fn syncing_again_only_imports_new_dated_observations() {
+        let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
+        let library = Library::open(dir.path().join("mirror")).unwrap();
+        let mut db = library.writer().unwrap();
+        db.execute(
+            "INSERT INTO servers(id,address,username,info,options) VALUES('a','','','','')",
+            [],
+        )
+        .unwrap();
+        let tx = db.transaction().unwrap();
+        let mut batch = crate::store::Batch::new(&tx, "a");
+        for date in ["2026-11-10", "2026-11-10", "2026-11-12"] {
+            let album = crate::Album {
+                id: "album".into(),
+                name: "Album".into(),
+                song: vec![crate::Track {
+                    id: "song".into(),
+                    title: "Song".into(),
+                    play_count: Some(50),
+                    played: Some(date.into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            batch.album(album, &[]).unwrap();
+        }
+        tx.commit().unwrap();
+        assert_eq!(
+            db.query_row("SELECT sum(plays) FROM play_history", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+    }
+
+    #[test]
     fn migrated_history_and_daily_shelves() {
         let dir = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
         let path = dir.path().join("library.sqlite");
