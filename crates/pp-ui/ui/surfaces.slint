@@ -15,6 +15,9 @@ export component Popover inherits Rectangle {
     // A floating surface owns its full visible face. A press in its blank
     // space must not reach the page beneath the painted surface.
     TraceTouch {
+        // PopoverAnchor forwards a second @children slot into this one.
+        // Keep the fallback behind those children after Slint inlines them.
+        z: -1;
         debug-name: root.debug-name;
         wheel(_) => { return accept; }
     }
