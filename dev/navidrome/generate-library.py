@@ -31,12 +31,12 @@ def write_real_audio() -> None:
             "-metadata", f"track={index}/3", "-metadata", "genre=Test Tone", "-metadata", "REPLAYGAIN_TRACK_GAIN=-3.20 dB",
             str(gapless / f"{index:02d} - part.flac"))
     examples = [
-        ("01 - Café au lait.flac", "Björk Example", "Accented & CJK", "Été à 東京", "Alternative", 1),
-        ("02 - 東京の夜.flac", "山下 達郎", "Accented & CJK", "Été à 東京", "City Pop", 2),
-        ("03 - Shared Voices.flac", "Artist One;Artist Two", "Various Artists", "Shared Voices", "Jazz;Soul", 1),
+        ("01 - Café au lait.flac", "Björk Example", "Accented & CJK", "Été à 東京", "Alternative", 1, 3),
+        ("02 - 東京の夜.flac", "山下 達郎", "Accented & CJK", "Été à 東京", "City Pop", 2, 3),
+        ("03 - Shared Voices.flac", "Artist One;Artist Two", "Various Artists", "Shared Voices", "Jazz;Soul", 1, 240),
     ]
-    for filename, artist, album_artist, album, genre, track in examples:
-        run("ffmpeg", "-y", "-f", "lavfi", "-i", f"sine=frequency={220 + 55 * track}:duration=3", "-c:a", "flac",
+    for filename, artist, album_artist, album, genre, track, duration in examples:
+        run("ffmpeg", "-y", "-f", "lavfi", "-i", f"sine=frequency={220 + 55 * track}:duration={duration}", "-c:a", "flac",
             "-metadata", f"title={Path(filename).stem[5:]}", "-metadata", f"artist={artist}", "-metadata", f"album_artist={album_artist}",
             "-metadata", f"album={album}", "-metadata", f"genre={genre}", "-metadata", f"track={track}/3",
             "-metadata", "REPLAYGAIN_TRACK_GAIN=-5.00 dB", str(other / filename))
