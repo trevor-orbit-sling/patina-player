@@ -1739,7 +1739,11 @@ def synced_lyrics(w):
     cue = w.node("Line 51 of 400")
     w.point(875, 420)
     w.input("wheel 6")
+    # The outer player view scrolls the deck as well as the lyric viewport.
+    # Give its geometry time to settle before reading the Play hit region.
+    time.sleep(0.35)
     w.click("Play", region=lambda r: 0 < r.x < 900 - r.width and 0 < r.y < 600 - r.height)
+    w.node("Pause", BUTTON_ROLES)
     # Read the stable footer directly. Walking all 400 AT-SPI rows can take
     # longer than one cue under load, missing a line that was actually painted.
     def cue_advanced():
