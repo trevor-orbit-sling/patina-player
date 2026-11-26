@@ -7,6 +7,14 @@ import { Keycap } from "inputs.slint";
 
 export component Popover inherits Rectangle {
     in property <string> debug-name: "Popover background";
+    in property <bool> motion-entry: false;
+    in property <bool> origin-bottom: false;
+    private property <float> entrance: motion-entry && !PointerInput.keyboard ? 0 : 1;
+    opacity: entrance;
+    transform-origin: { x: self.width / 2, y: root.origin-bottom ? self.height : 0px };
+    transform-scale: Theme.reduced-motion ? 100% : 95% + entrance * 5%;
+    animate entrance { duration: Theme.dur-fade; easing: Motion.ease-out; }
+    init => { root.entrance = 1; }
     border-radius: Theme.radius-m; background: Theme.roles.surface-container-high;
     border-width: 1px; border-color: Theme.roles.outline-variant;
     drop-shadow-color: Theme.shadow-float.ink;
@@ -44,6 +52,7 @@ export component WrappedTooltip inherits Rectangle {
         text: root.message; color: Theme.roles.inverse-on-surface; wrap: word-wrap; overflow: clip; }
 }
 export component Toast inherits Popover {
+    motion-entry: true; origin-bottom: true;
     in property <string> message;
     in property <string> action;
     callback action-invoked();
@@ -148,9 +157,8 @@ export component ContextMenu inherits Rectangle {
         forward-focus: contents;
         contents := Menu {
             actions: root.actions; label: root.label;
-            opacity: PointerInput.keyboard ? 1 : 0;
-            animate opacity { duration: Theme.dur-fade; easing: Motion.ease-out; }
-            init => { self.current = MenuNavigation.next(root.actions, -1, 1, ""); self.opacity = 1; }
+            motion-entry: true;
+            init => { self.current = MenuNavigation.next(root.actions, -1, 1, ""); }
             FocusAfterMount { requested => { contents.focus(); } }
             dismissed => { popup.close(); }
             invoked(i) => { popup.close(); root.invoked(i); }

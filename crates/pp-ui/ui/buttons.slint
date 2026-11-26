@@ -15,11 +15,13 @@ export component Button inherits ActionSurface {
     in property <bool> compact-face;
     in property <bool> shared-thumb;
     in property <bool> pop-icon;
+    in property <bool> play-motion;
     private property <bool> icon-popped;
     private property <bool> pop-pending;
     private property <bool> pop-expected;
     private property <string> pop-model;
     changed pointer-activations => {
+        if root.play-motion && !Theme.reduced-motion { root.icon-popped = true; pop-timer.restart(); }
         if root.pop-icon && !Theme.reduced-motion {
             root.pop-pending = true; root.pop-expected = !root.selected;
             root.pop-model = root.debug-model; pending-timer.restart();
