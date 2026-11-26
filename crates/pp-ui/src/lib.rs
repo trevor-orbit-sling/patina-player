@@ -18,4 +18,4 @@ pub use lyrics::install_lyrics_cue;
 #[cfg(feature = "shell")]
 mod pointer;
 #[cfg(feature = "shell")]
-pub use pointer::{cancel_pointer, replacing_pointer_model};
+pub use pointer::cancel_pointer;

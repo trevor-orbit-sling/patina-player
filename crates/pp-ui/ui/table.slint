@@ -92,6 +92,7 @@ export component TrackLine inherits ActionSurface {
     in property <bool> current;
     in property <bool> dragging;
     height: Theme.row;
+    debug-model: track.id;
     label: track.title + " · " + track.artist + " · " + track.album + " · " + track.time;
     accessible-role: list-item; accessible-item-selectable: true; accessible-item-selected: root.selected;
     border-radius: Theme.radius-s;

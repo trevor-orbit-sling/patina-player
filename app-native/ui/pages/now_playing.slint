@@ -97,10 +97,15 @@ component PlayerControls inherits VerticalLayout {
                 label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration);
                 value: Playback.position; maximum: Playback.duration; step: 5; page-step: 30;
                 waveform: NowPlayingModel.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0; commit-on-release: true;
+                target-id: Playback.queue-id;
                 changed(v) => { Playback.seek(v, Playback.queue-id); }
             }
             HorizontalLayout {
-                Caption { text: root.clock(Playback.position); font-family: Theme.font-mono; font-size: Theme.text-xs; color: root.panel ? Theme.roles.on-surface : Theme.art-quiet; }
+                height: Theme.text-xs + Theme.space-1;
+                Rectangle {
+                    width: 40px;
+                    Caption { text: root.clock(Playback.position); font-family: Theme.font-mono; font-size: Theme.text-xs; color: root.panel ? Theme.roles.on-surface : Theme.art-quiet; }
+                }
                 Rectangle { horizontal-stretch: 1; }
                 Caption { text: root.clock(Playback.duration); color: root.panel ? Theme.roles.on-surface-variant : Theme.art-quiet; font-family: Theme.font-mono; font-size: Theme.text-xs; }
             }
@@ -111,7 +116,7 @@ component PlayerControls inherits VerticalLayout {
             width: root.inline-controls ? root.buttons-width : parent.width;
             height: 48px; spacing: Theme.space-1; alignment: center;
             for action[i] in ["Shuffle", "Previous", "Play", "Next", "Repeat"]: DeckButton { over-art: !root.panel;
-                pointer-model: Playback.queue-id;
+                debug-model: i == 1 || i == 3 ? Playback.queue-id : "";
                 y: (parent.height - self.height) / 2; kind: i == 2 ? play : icon; large: true;
                 height: i == 2 ? 48px : 36px;
                 icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Icons.repeat;
@@ -123,7 +128,7 @@ component PlayerControls inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: Theme.space-2;
-        DeckButton { over-art: !root.panel; kind: icon; icon: Icons.heart; label: NowPlayingModel.favourite ? "Remove from favourites" : "Add to favourites"; selected: NowPlayingModel.favourite; activated => { NowPlayingModel.toggle-favourite(Playback.queue-id, !NowPlayingModel.favourite); } }
+        DeckButton { over-art: !root.panel; kind: icon; icon: Icons.heart; label: NowPlayingModel.favourite ? "Remove from favourites" : "Add to favourites"; debug-model: Playback.queue-id; selected: NowPlayingModel.favourite; activated => { NowPlayingModel.toggle-favourite(Playback.queue-id, !NowPlayingModel.favourite); } }
         DeckButton { over-art: !root.panel; kind: icon; icon: Icons.audio-lines; label: Theme.reduced-motion ? "Spectrum is off because reduced motion is enabled" : (SpectrumModel.on ? "Turn spectrum off" : "Turn spectrum on"); selected: SpectrumModel.on && !Theme.reduced-motion; enabled: !Theme.reduced-motion;
             Tooltip { WrappedTooltip { message: Theme.reduced-motion ? "Spectrum is off because reduced motion is enabled" : (SpectrumModel.on ? "Turn spectrum off" : "Turn spectrum on"); } }
             activated => { SpectrumModel.explicit-choice = true; SpectrumModel.on = !SpectrumModel.on; SpectrumModel.choose(SpectrumModel.on); }
@@ -139,7 +144,7 @@ component PlayerControls inherits VerticalLayout {
         if Playback.playing: SpectrumView {}
     }
     if Playback.queue-index >= 0 && Playback.queue-index + 1 < Playback.queue.length: next-row := ActionSurface {
-        pointer-model: Playback.queue-id;
+        debug-model: Playback.queue-id + ":" + Playback.queue[Playback.queue-index + 1].id;
         height: root.layout < 0 ? Theme.row-2 : Theme.control; border-radius: Theme.radius-s;
         background: self.down || self.hot ? Theme.state-press : Theme.state-hover;
         property <string> next-title: Playback.queue[Playback.queue-index + 1].title;

@@ -32,8 +32,11 @@ export component TraceTouch inherits TouchArea {
     in property <string> debug-name;
     in property <string> debug-kind: "TouchArea";
     in property <string> debug-model;
-    private property <string> watched-model: InputDebug.enabled ? root.debug-model : "";
-    changed watched-model => {
+    private property <string> pressed-model;
+    private property <bool> replaced-during-press;
+    out property <bool> press-target-current: !replaced-during-press && pressed-model == debug-model;
+    changed debug-model => {
+        if root.pressed && root.pressed-model != root.debug-model { root.replaced-during-press = true; }
         if InputDebug.enabled && (root.has-hover || root.pressed) {
             InputDebug.delivered("model-replaced", root.debug-name, root.debug-kind, true);
         }
@@ -45,14 +48,23 @@ export component TraceTouch inherits TouchArea {
     wheel(_) => { return reject; }
 
     clicked => {
+        if !root.press-target-current {
+            if InputDebug.enabled { InputDebug.delivered("cancel", root.debug-name, root.debug-kind, true); }
+            return;
+        }
         if InputDebug.enabled { InputDebug.delivered("click", root.debug-name, root.debug-kind, true); }
         root.landed();
     }
     double-clicked => {
+        if !root.press-target-current { return; }
         if InputDebug.enabled { InputDebug.delivered("double-click", root.debug-name, root.debug-kind, true); }
         root.double-landed();
     }
     pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            root.pressed-model = root.debug-model;
+            root.replaced-during-press = false;
+        }
         if InputDebug.enabled && e.kind != PointerEventKind.move {
             InputDebug.delivered(
                 e.kind == PointerEventKind.down ? "press" : e.kind == PointerEventKind.up ? "release" : "cancel",

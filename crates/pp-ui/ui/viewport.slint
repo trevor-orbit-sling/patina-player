@@ -13,7 +13,12 @@ export component VirtualViewport inherits Rectangle {
     out property <length> scroll-y: -view.viewport-y;
     out property <length> scroll-x: -view.viewport-x;
     out property <int> first: max(0, floor((scroll-y - leading) / max(1px, row-height)) - 1) * columns;
-    out property <int> slot-count: max(0, min(count - first, (ceil(view.height / max(1px, row-height)) + 3) * columns));
+    // Slint allocates a new model when an integer repeater binding is
+    // reevaluated. Keep its input stable across equivalent layout passes.
+    out property <int> slot-count;
+    private property <int> measured-slots: max(0, min(count - first, (ceil(view.height / max(1px, row-height)) + 3) * columns));
+    init => { root.slot-count = root.measured-slots; }
+    changed measured-slots => { root.slot-count = root.measured-slots; }
     private property <length> horizontal-extent: max(0px, view.viewport-width - view.width);
     private property <length> horizontal-gutter: horizontal-extent > 0px ? 14px : 0px;
     private property <length> extent: max(0px, view.viewport-height - view.height);
