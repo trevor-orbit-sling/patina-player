@@ -46,7 +46,9 @@ def frames(walk, path, trigger, box=None, times=(-12, 28, 66, 118, 176, 255), ta
     before = os.getloadavg()[0]
     samples = record(walk.session, trigger, tail)
     after = os.getloadavg()[0]
-    strip(samples, path, times, box)
+    settled_at = samples[-1][0]
+    late_sample = max(times[-2], settled_at - (times[-1] - times[-2]))
+    strip(samples, path, (*times[:-2], late_sample, settled_at), box)
     print(f"{path.name}: {len(samples)} original frames, one-minute load {before:.2f}–{after:.2f}", flush=True)
 
 
