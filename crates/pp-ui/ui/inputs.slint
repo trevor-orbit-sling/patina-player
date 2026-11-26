@@ -105,7 +105,7 @@ export component Slider inherits Rectangle {
             height: max(2px, (parent.height - 4px) * clamp(root.peaks[floor(i * root.peaks.length / parent.bars)], 0, 1));
             background: i < root.fraction * parent.bars ? root.active : Theme.wave-rest;
         }
-        if root.hot: Rectangle { x: (parent.width - 2px) * root.fraction; width: 2px; background: root.active; }
+        Rectangle { opacity: root.hot ? 1 : 0; x: (parent.width - 2px) * root.fraction; width: 2px; background: root.active; }
     }
     forward-focus: keys;
     keys := FocusScope {

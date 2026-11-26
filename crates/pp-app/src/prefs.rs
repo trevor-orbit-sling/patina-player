@@ -97,7 +97,7 @@ pub struct Document {
     pub gain_prevent_clipping: bool,
     /// Per server id.
     pub transcode: BTreeMap<String, Transcode>,
-    /// The transport bar's progress bar (also the mini-player's).
+    /// The transport bar's progress bar.
     pub progress_transport: ProgressStyle,
     pub progress_now_playing: ProgressStyle,
     pub shuffle: ShuffleSettings,

@@ -119,19 +119,22 @@ fn disk_cover(path: &Path) -> Option<Cover> {
     })
 }
 
+fn cache_path(dir: &Path, account: &str, cover_id: &str, size: u32) -> PathBuf {
+    let mut digest = Sha256::new();
+    digest.update(b"thumbnail-v1");
+    digest.update(account.as_bytes());
+    digest.update(size.to_be_bytes());
+    digest.update(cover_id.as_bytes());
+    dir.join(format!("{:x}", digest.finalize()))
+}
+
 pub(crate) async fn get(app: &App, cover_id: &str, size: u32) -> Result<Cover, Failure> {
     let accounts = &app.core.accounts;
     let account = accounts
         .id()
         .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
     let cache = &app.core.covers;
-    let mut digest = Sha256::new();
-    // Version the key so older, potentially full-sized cached files are not reused.
-    digest.update(b"thumbnail-v1");
-    digest.update(account.as_bytes());
-    digest.update(size.to_be_bytes());
-    digest.update(cover_id.as_bytes());
-    let path = cache.dir.join(format!("{:x}", digest.finalize()));
+    let path = cache_path(&cache.dir, &account, cover_id, size);
     let _permit = cache
         .fetches
         .acquire()
@@ -142,11 +145,24 @@ pub(crate) async fn get(app: &App, cover_id: &str, size: u32) -> Result<Cover, F
         return Ok(cover);
     }
 
-    let (current, client) = accounts.client().await?;
-    if current != account {
-        return Err(Failure::new("cover", "The music server changed."));
-    }
-    let bytes = client.get_cover_art(cover_id, size).await?;
+    // Small track rows can reuse art the album page or transport already fetched.
+    // Decode and store the bounded thumbnail off the UI thread, including offline.
+    let larger = if size <= 48 {
+        let paths =
+            [96, 144, 256, SIZE, 1024].map(|edge| cache_path(&cache.dir, &account, cover_id, edge));
+        blocking(move || Ok(paths.iter().find_map(|p| disk_cover(p).map(|c| c.bytes)))).await?
+    } else {
+        None
+    };
+    let bytes = if let Some(bytes) = larger {
+        bytes
+    } else {
+        let (current, client) = accounts.client().await?;
+        if current != account {
+            return Err(Failure::new("cover", "The music server changed."));
+        }
+        client.get_cover_art(cover_id, size).await?
+    };
     blocking(move || {
         let (bytes, mime) = thumbnail(bytes, size)?;
         let write = || -> std::io::Result<()> {

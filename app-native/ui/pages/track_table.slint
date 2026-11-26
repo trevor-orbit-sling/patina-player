@@ -1,3 +1,4 @@
+import { PointerInput } from "../../../crates/pp-ui/ui/base.slint";
 import { Theme, Icons, Label, Caption, Button, Banner, EmptyState, ContextMenu, Skeleton } from "../../../crates/pp-ui/ui/patina.slint";
 import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
 import { TableHeading, TableTrack, TableColumn, TrackLine } from "../../../crates/pp-ui/ui/table.slint";
@@ -160,7 +161,7 @@ export component TrackTable inherits Rectangle {
                             drag-image: slot.record.art;
                             TrackLine {
                                 track: slot.record; columns: TracksModel.columns; tab-stop: false;
-                                preview: keys.has-focus && root.active == slot.index ? focus : rest;
+                                preview: PointerInput.keyboard && keys.has-focus && root.active == slot.index ? focus : rest;
                                 selected: TracksModel.selected(slot.index, TracksModel.selection-revision);
                                 current: self.track.id == TracksModel.current-track;
                                 dragging: drag.dragging;

@@ -5,6 +5,7 @@ import argparse
 import ast
 import base64
 import json
+import hashlib
 import os
 import re
 import sqlite3
@@ -12,7 +13,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
 from session import Atspi, GLib, ROOT, WORK, Session
 
@@ -181,6 +182,7 @@ class Walk:
 
     @staticmethod
     def rect(node):
+        node.clear_cache()
         return node.get_component_iface().get_extents(1)  # Window coordinates
 
     def click(self, name, roles=BUTTON_ROLES, region=None, fx=0.5, fy=0.5, **kwargs):
@@ -192,6 +194,16 @@ class Walk:
         return label
 
     def coordinates(self, node, fx=0.5, fy=0.5):
+        parent = node.get_parent()
+        while parent and parent.get_role_name() != "frame":
+            parent = parent.get_parent()
+        if parent and not parent.get_name():
+            # Embedded Slint popups briefly publish their rows at (0,0) before
+            # the frame is placed at its anchor. Wait for window coordinates.
+            def placed():
+                frame, item = self.rect(parent), self.rect(node)
+                return (frame.x or frame.y) and frame.x <= item.x < frame.x + frame.width and frame.y <= item.y < frame.y + frame.height
+            until(placed, "Popup item has not been positioned")
         rect = self.rect(node)
         width, height = self.dimensions()
         x, y = rect.x + rect.width * fx, rect.y + rect.height * fy
@@ -294,6 +306,16 @@ def prepare_queue(w, config, size=(1280, 800), check_migration=False):
     ids = until(sine_ids, "The Sine Suite fixture is missing")
     w.click("close")
     w.app.wait(15)
+    # Give the local Sine Suite cover art at album size only. Track rows must
+    # resolve their album fallback and downsample it through the real cache.
+    with sqlite3.connect(mirror) as db:
+        server, album = db.execute("SELECT server,parent FROM items WHERE id=? AND kind='track'", (ids[0],)).fetchone()
+        db.execute("UPDATE items SET cover=? WHERE server=? AND kind='album' AND id=?",
+                   ("proof-row-cover", server, album))
+    covers = config / "cache/covers"
+    covers.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(b"thumbnail-v1" + server.encode() + (256).to_bytes(4, "big") + b"proof-row-cover").hexdigest()
+    (covers / key).write_bytes((ROOT / "app/src/lib/api/mock/covers/plantasia.png").read_bytes())
     path = config / "views.json"
     views = json.loads(path.read_text()) if path.exists() else {}
     views["session.queue"] = {"ids": ids, "index": 0, "positionSecs": 0}
@@ -510,6 +532,112 @@ def now_playing_edges(w, baseline):
     w.node("Open Now Playing")
 
 
+def next_pointer(w):
+    """Real press/release sequences, including queue model turnover during a press."""
+    row = lambda label: label.startswith("Next up · ")
+    for target in (row, "Next"):
+        for gesture in ("click", "drag off", "double-click", "replace during press", "remove during press"):
+            w.click("Open Now Playing")
+            # Start with the same paused queue and test both a reused and a removed row.
+            if w.mpris("PlaybackStatus") == "Playing":
+                w.click("Pause")
+            w.click("Playback position", ("slider",), fx=0)
+            for _ in range(3):
+                if w.mpris("Metadata").get("xesam:title") == TRACK + "1":
+                    break
+                w.click("Previous")
+            w.playing(TRACK + "1")
+            if gesture == "remove during press":
+                w.click("Next")
+                w.playing(TRACK + "2")
+            node = w.node(target, BUTTON_ROLES)
+            start = w.coordinates(node)
+            if gesture == "drag off":
+                w.drag_at(start, (start[0], start[1] - w.rect(node).height - 18))
+                w.playing(TRACK + "1")
+            elif gesture.endswith("during press"):
+                w.point(*start)
+                w.button("down")
+                try:
+                    w.session.bus.call_sync(
+                        "org.mpris.MediaPlayer2.PatinaPlayer", "/org/mpris/MediaPlayer2",
+                        "org.mpris.MediaPlayer2.Player", "Next", None, None, 0, 3000, None,
+                    )
+                    expected = TRACK + ("2" if gesture.startswith("replace") else "3")
+                    w.playing(expected)
+                    time.sleep(0.25)
+                finally:
+                    w.button("up")
+                time.sleep(0.25)
+                assert w.mpris("Metadata").get("xesam:title") == expected, (
+                    "Released a press against a different track", gesture, expected,
+                    w.mpris("Metadata").get("xesam:title"),
+                )
+            else:
+                w.click_at(*start, count=2 if gesture == "double-click" else 1)
+                until(lambda: w.mpris("Metadata").get("xesam:title") != TRACK + "1",
+                      "Next control did not advance")
+            if w.mpris("PlaybackStatus") == "Playing":
+                w.click("Pause")
+            w.click("Play")
+            w.node("Pause", BUTTON_ROLES)
+            w.click("Pause")
+            w.click("Playback position", ("slider",), fx=0.4)
+            w.position_is(2.4)
+            w.click("Back to library")
+            w.click(lambda label: label.startswith("Albums · "), ("list item",))
+            w.node("Filter albums", ("entry",))
+            print(f"PASS {'Next up' if target == row else 'Next'} {gesture}: playback, seek, collapse, sidebar", flush=True)
+
+
+def credit_exits(w):
+    row = lambda n: n.startswith(TRACK + "2 ·")
+    for credit, action, detail in (("The Sine Suite", "Open album", "Play album"),
+                                   ("Patina Test Ensemble", "Open artist", "Play all")):
+        w.click("Open Now Playing")
+        w.click("About " + credit)
+        w.node("Close information")
+        time.sleep(0.5)  # Allow placement and the async server biography to settle.
+        w.click(action)
+        w.absent("Close information")
+        w.node(detail)
+        w.click(row, ("list item",), fx=0.18)
+        until(lambda: w.node(row, ("list item",)).get_state_set().contains(Atspi.StateType.SELECTED),
+              "First track-row click after " + action + " failed")
+        w.screenshot("album-pointer" if action == "Open album" else "artist-pointer")
+        selection = w.rect(w.node(row, ("list item",)))
+        w.key(108)  # Down, actual keyboard navigation should paint its ring.
+        w.key(103)  # Up, same selected row for the visual comparison.
+        if action == "Open album":
+            w.screenshot("album-keyboard")
+            profile = w.session.profile
+            with Image.open(profile / "album-pointer.png") as pointer, Image.open(profile / "album-keyboard.png") as keyboard:
+                # Both images select the same row. Keyboard focus adds a long
+                # horizontal stroke at its perimeter, well away from the title.
+                x, y = selection.x + 20, selection.y
+                edge = (x, y - 5, x + selection.width // 2, y + 3)
+                diff = ImageChops.difference(pointer.crop(edge).convert("RGB"), keyboard.crop(edge).convert("RGB"))
+                assert max(ImageStat.Stat(diff).rms) > 20, "No keyboard-only focus ring"
+                title = w.rect(w.node("Title", ("button",)))
+                left, top = title.x + 8, selection.y + (selection.height - 24) // 2
+                thumb = pointer.crop((left + 4, top + 4, left + 20, top + 20)).convert("RGB")
+                art = Image.open(ROOT / "app/src/lib/api/mock/covers/plantasia.png").convert("RGB")
+                expected = art.resize((24, 24)).crop((4, 4, 20, 20))
+                assert max(ImageStat.Stat(ImageChops.difference(thumb, expected)).mean) < 28, "Row thumbnail does not match cached album artwork"
+        w.click(row, ("list item",), code=273, fx=0.18)
+        w.node("Play now", ("button",))
+        w.key(ESC)
+        w.click(row, ("list item",), count=2, fx=0.18)
+        w.playing(TRACK + "2")
+        w.click("Pause", region=lambda r: r.y > 700)
+        print(f"PASS {action}: first click selects, arrows, row menu and double-click plays", flush=True)
+        # Detail row playback replaces the queue. Restore the original three-track album.
+        w.click(detail)
+        w.playing(TRACK + "1")
+        w.click("Pause", region=lambda r: r.y > 700)
+        w.click("Home", ("list item",))
+
+
 def now_playing_exit(w):
     """Verify the first real click after returning to the library."""
 
@@ -545,6 +673,10 @@ def now_playing_exit(w):
             fy=0.3,
         )
         w.node("Play album", BUTTON_ROLES)
+        row = lambda n: n.startswith(TRACK + "2 ·")
+        w.click(row, ("list item",), fx=0.18)
+        until(lambda: w.node(row, ("list item",)).get_state_set().contains(Atspi.StateType.SELECTED),
+              "Album row did not select after Now Playing exit")
         w.click("Playback position", ("slider",), fx=0.32)
         w.position_is(6 * 0.32)
         sidebar("Settings")
@@ -1011,26 +1143,6 @@ def queue_and_transport(w):
     )
     w.click("Close queue")
     w.absent("Close queue")
-    w.click("Open mini player")
-    until(lambda: w.dimensions() == (400, 160), "Mini player did not resize")
-    w.screenshot("mini")
-    w.click("Playback position", ("slider",), fx=0.32)
-    w.position_is(6 * 0.32)
-    w.click("Next")
-    w.playing(TRACK + "2")
-    w.click("Previous")
-    w.playing(TRACK + "1")
-    w.click("Play")
-    w.click("Pause")
-    w.click("Return to main window")
-    until(lambda: w.dimensions() == (1280, 800), "Main window did not restore")
-    w.click("Open mini player")
-    until(lambda: w.dimensions() == (400, 160), "Mini player did not reopen")
-    w.session.chord(0xFFE3, ord("n"))
-    w.node("Back to library")
-    until(
-        lambda: w.dimensions() == (1280, 800), "Ctrl+N did not restore the main window"
-    )
     w.click("Back to library")
     w.node("Open Now Playing")
 
@@ -1071,7 +1183,7 @@ def queue_and_transport(w):
     w.node("The queue is empty")
     w.click("Close queue")
     print(
-        "PASS queue menu/clear, compact transport and mini-player resize, seek and playback",
+        "PASS queue menu/clear, compact transport, seek and playback",
         flush=True,
     )
 
@@ -1364,16 +1476,6 @@ def synced_lyrics(w):
             flush=True,
         )
 
-    # The fixture uses Slint's size limits for Mini. Returning can leave it
-    # at the minimum window size, so verify the reading mode after the layout walk.
-    open_player()
-    w.click("Full list", ("radio button",))
-    w.checked("Full list", True, ("radio button",))
-    w.click("Open mini player")
-    w.click("Return to main window")
-    w.checked("Full list", True, ("radio button",))
-    print("PASS Mini returns to the active lyrics view", flush=True)
-
     # Exercise the long-title and CJK data independently of the mockup fixture.
     w.app.terminate()
     w.app.wait(15)
@@ -1441,15 +1543,7 @@ def main():
     )
     parser.add_argument(
         "--phase",
-        choices=(
-            "all",
-            "narrow",
-            "library",
-            "jump",
-            "settings",
-            "lyrics",
-            "now-playing-exit",
-        ),
+        choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit", "next-pointer", "credit-exits"),
         default="all",
     )
     args = parser.parse_args()
@@ -1484,13 +1578,17 @@ def main():
             jump(walk, config, check_playback=True)
         elif args.phase != "narrow":
             prepare_queue(walk, config, check_migration=not args.baseline)
+            if args.phase in ("all", "credit-exits") and not args.baseline:
+                credit_exits(walk)
+            if args.phase in ("all", "next-pointer") and not args.baseline:
+                next_pointer(walk)
             if args.phase == "all":
                 failures = now_playing(walk, args.baseline)
                 now_playing_edges(walk, args.baseline)
                 assert not failures, failures
             if args.phase in ("all", "now-playing-exit") and not args.baseline:
                 now_playing_exit(walk)
-            if args.phase != "now-playing-exit" and not args.baseline:
+            if args.phase not in ("now-playing-exit", "next-pointer", "credit-exits") and not args.baseline:
                 shell(walk)
                 jump(walk, config)
                 browse(walk)

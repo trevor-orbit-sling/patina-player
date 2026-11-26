@@ -237,7 +237,7 @@ const FIRST_TRACK: &str = "SELECT t.data FROM items t WHERE t.server=i.server AN
 fn first_track_cover(album_id: &str) -> String {
     format!(
         "(SELECT t.cover FROM items t
-        WHERE t.server=i.server AND t.kind='track' AND t.parent={album_id} AND t.cover IS NOT NULL
+        WHERE t.server=i.server AND t.kind='track' AND t.parent={album_id} AND NULLIF(t.cover,'') IS NOT NULL
         ORDER BY t.disc,t.number,t.id LIMIT 1)"
     )
 }
@@ -248,7 +248,7 @@ const IS_TRACK_FAVOURITE: &str = "COALESCE((SELECT f.favourite FROM patina_track
 fn track_cols() -> String {
     format!(
         "i.id,i.title,i.artist,i.album,i.parent,
-         COALESCE(i.cover,(SELECT a.cover FROM items a
+         COALESCE(NULLIF(i.cover,''),(SELECT NULLIF(a.cover,'') FROM items a
              WHERE a.server=i.server AND a.kind='album' AND a.id=i.parent),{}),i.duration,i.plays,{IS_TRACK_FAVOURITE},i.data",
         first_track_cover("i.parent"),
     )
@@ -324,7 +324,7 @@ impl Projection for Album {
     const KIND: &'static str = "album";
 
     fn columns() -> String {
-        let cover = format!("COALESCE(i.cover,{})", first_track_cover("i.id"));
+        let cover = format!("COALESCE(NULLIF(i.cover,''),{})", first_track_cover("i.id"));
         format!("i.id,i.title,i.artist,{ARTIST_ID},{YEAR},{cover},
             COALESCE(json_extract(i.data,'$.songCount'),({TRACK_COUNTS} AND t.parent=i.id)),
             COALESCE(i.duration,(SELECT sum(t.duration) FROM items t WHERE t.server=i.server AND t.kind='track' AND t.parent=i.id),0),

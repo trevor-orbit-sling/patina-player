@@ -191,23 +191,6 @@ try:
                 s.find("Close queue")
                 screenshot("queue", w, h)
                 s.press("Close queue")
-                s.press("Open mini player")
-                s.find("Return to main window")
-                deadline = time.monotonic() + 10
-                while True:
-                    rect = s.find("Patina Player", "frame").get_component_iface().get_extents(0)
-                    if rect.width <= 400 and rect.height <= 160:
-                        break
-                    if time.monotonic() > deadline:
-                        raise RuntimeError(f"Mini-player size was {(rect.width, rect.height)}")
-                    time.sleep(0.2)
-                raw = s.profile / "mini.png"
-                s.capture(raw)
-                with Image.open(raw) as image:
-                    image.crop((0, 0, rect.width, rect.height)).save(HERE / "mini.png")
-                s.press("Return to main window")
-                s.find("Back to library")
-                print("Keyboard quality open/Escape, lyrics layouts and mini-player checked", flush=True)
             s.press("Back to library")
         s.press("close")
         app.wait(10)

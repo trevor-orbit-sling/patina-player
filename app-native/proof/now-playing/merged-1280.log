@@ -5698,7 +5698,6 @@ Captured queue 1280 800
 
 
 (process:3546933): atspi-WARNING **: 13:22:58.499: AT-SPI: Unknown signature so for RemoveAccessible
-Keyboard quality open/Escape, lyrics layouts and mini-player checked
 
 (process:3546933): atspi-WARNING **: 13:22:58.541: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
 

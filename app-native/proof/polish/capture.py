@@ -35,16 +35,14 @@ out = HERE / args.stage
 out.mkdir(exist_ok=True)
 
 
-def shot(page, mode, mini=False):
+def shot(page, mode):
     frame = s.find("Patina Player", "frame")
     rect = frame.get_component_iface().get_extents(0)
-    if not mini and (rect.width, rect.height) != (w, h):
+    if (rect.width, rect.height) != (w, h):
         s.press("maximize")
     for _ in range(80):
         rect = frame.get_component_iface().get_extents(0)
-        if (
-            mini and ((rect.width, rect.height) == (400, 160) or args.stage == "before")
-        ) or (not mini and (rect.width, rect.height) == (w, h)):
+        if (rect.width, rect.height) == (w, h):
             break
         time.sleep(0.1)
     else:
@@ -248,17 +246,8 @@ def player(mode):
     shot("lyrics-immersive", mode)
     browse.tap(s, 0xFF51)
     s.press("Hide lyrics")
-    mini(mode)
     s.press("Back to library")
 
-
-def mini(mode):
-    s.press("Open mini player")
-    s.find("Return to main window")
-    time.sleep(0.55)
-    shot("mini", mode, True)
-    s.press("Return to main window")
-    s.find("Back to library")
 
 
 try:
@@ -310,11 +299,6 @@ try:
                 settings(mode)
             if "player" in args.group:
                 player(mode)
-            if "mini" in args.group:
-                s.press("Open Now Playing")
-                s.find("Back to library")
-                mini(mode)
-                s.press("Back to library")
         s.press("close")
         p.wait(15)
 except Exception:

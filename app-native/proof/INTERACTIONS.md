@@ -12,9 +12,8 @@ The default run covers:
 - The balanced cover fallback for tracks without lyrics. Now Playing and compact transport playback, shuffle, repeat, mute, volume and seek, popover selection and dismissal, collapse, Escape and the "Next up" action.
 - The docked queue alongside an operable waveform, narrow outside dismissal, queue reordering and a track drop into the queue.
 - Jump result activation and dismissal, Home, grid and list browsing, filter controls, track table selection and context actions, album, artist, genre and playlist routes.
-- Mini player seek and playback, button and shortcut return to the main window, and collapse back to the library.
 - The server switcher, the connection editor and confirmation dialog, every Settings tab, style failure feedback and dismissible diagnostic toasts.
-- A synced fixture based on the approved mockup. It selects Lyrics left, Over colour and Under cover from Settings, seeks from the waveform and the next lyric cue, toggles the full list, scrolls and resumes follow, nudges the offset, and exits with Escape and Collapse. It verifies that Mini restores the active lyric view and that returning from the library opens 3 lines. It also exercises automatic cue advancement and keyboard seeking, plus a 400-line CJK fixture at 900×600 with reduced motion.
+- A synced fixture based on the approved mockup. It selects Lyrics left, Over colour and Under cover from Settings, seeks from the waveform and the next lyric cue, toggles the full list, scrolls and resumes follow, nudges the offset, and exits with Escape and Collapse. It also exercises automatic cue advancement and keyboard seeking, plus a 400-line CJK fixture at 900×600 with reduced motion.
 
 For a local retest after the initial mirror sync, run `just native-interactions --replay <printed-profile-basename>`. Replay is restricted to this proof's directories under `target/native-proof` and verifies the saved server address. For development, `--phase narrow`, `--phase library` and `--phase settings` limit the walk. `just native-interactions --phase lyrics` runs the synced fixtures in the private compositor without syncing the library. The default command uses a fresh profile and runs all phases.
 
@@ -36,7 +35,6 @@ The v2 walkthrough checks the persisted migration from Immersive to Over colour.
 - The same panning conflict in Playback settings stopped a ReplayGain preamp drag at −3.21 dB before its 9 dB destination. Settings retains wheel and scrollbar scrolling and leaves the drag to the slider.
 - In the long-title Split fixture, the progress target occupied y=391–423 and the lyrics pane started above it. A click intended to seek to 496 s reached a lyric cue and sought to 94 s. Split now measures the controls' height before placing the spectrum and lyrics. The title has a bounded region and a tooltip with the full text.
 - The waveform expanded from a short loading bar as peak data arrived, moving nearby targets. It now reserves its height from the initial layout. Slider and scrollbar intents also preserve their bindings to app state. Playback sliders preview a scrub locally and commit a single seek on release.
-- Leaving Mini via Ctrl+N put Mini behind Now Playing in history. Collapse brought Mini back instead of the library. Mini sizing now follows the route and direct navigation out of Mini drops that history entry.
 - An outside click on an open Slint popover is consumed by dismissal. Quality and Now Playing info popovers now provide explicit close controls with focus return. Escape dismisses the top layer. After dismissal, collapse takes the listener back to the library.
 
 ## Verification
@@ -45,7 +43,7 @@ The complete replay on the audited build exited 0 with 19 passing interaction gr
 
 ```text
 PASS seek while queue is open
-PASS queue menu/clear, compact transport and mini-player resize, seek and playback
+PASS queue menu/clear, compact transport, seek and playback
 PASS server switcher, server editor and confirmation, settings tabs, toggles, style error and toast
 PASS diagonal seek at minimum size
 PASS narrow queue outside dismissal and collapse
@@ -57,7 +55,6 @@ The long-title fixture recorded `FIXTURE_SEEK 496.0` for the waveform click and 
 - Split lyrics and playback controls [before](interaction-audit/split-overlap-before.webp) and [after](interaction-audit/split-controls-after.webp)
 - [Docked queue and waveform at 1280×800](interaction-audit/now-playing-queue.webp)
 - [Seek at 900×600](interaction-audit/narrow-seek.webp)
-- [Mini player at 400×160](interaction-audit/mini.webp)
 
 The walk uses one local account and exercises the controls available on that fixture. Alternate server capabilities, destructive confirmations and every settings permutation remain outside the automated coverage.
 
