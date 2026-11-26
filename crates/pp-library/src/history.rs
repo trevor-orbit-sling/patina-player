@@ -18,6 +18,8 @@ pub enum HistoryKind {
 pub struct HistoryShelf {
     pub kind: HistoryKind,
     pub ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repeat_albums: Vec<String>,
 }
 
 impl Library {
@@ -81,7 +83,21 @@ fn daily(db: &Connection, server: &str, now: i64, force: bool) -> Result<Vec<His
     ] {
         let ids = ranked(db, server, now, kind)?;
         if !ids.is_empty() {
-            shelves.push(HistoryShelf { kind, ids });
+            let repeat_albums = if kind == HistoryKind::OnRepeat {
+                db.prepare("SELECT t.parent FROM play_history h CROSS JOIN items t
+                    ON t.server=h.server AND t.kind='track' AND t.id=h.track
+                    JOIN items a ON a.server=t.server AND a.kind='album' AND a.id=t.parent
+                    WHERE h.server=?1 AND h.played BETWEEN ?2-30*86400 AND ?2
+                    GROUP BY t.parent ORDER BY sum(h.plays) DESC,max(h.played) DESC,t.parent LIMIT 16")?
+                    .query_map(params![server,now], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+            } else {
+                Vec::new()
+            };
+            shelves.push(HistoryShelf {
+                kind,
+                ids,
+                repeat_albums,
+            });
         }
     }
     // Wait for the initial sync before freezing the day's membership.
@@ -236,6 +252,7 @@ mod tests {
             shelves.iter().map(|s| s.kind).collect::<Vec<_>>(),
             [OnRepeat, Rediscover, NeverPlayed, LastYear, NewUnplayed]
         );
+        assert_eq!(shelves[0].repeat_albums, ["heard"]);
         assert_eq!(shelves[0].ids, ["repeat", "recent"]);
         assert_eq!(shelves[1].ids, ["star", "old-star", "frequent"]);
         assert_eq!(shelves[2].ids, ["fresh", "old"]);

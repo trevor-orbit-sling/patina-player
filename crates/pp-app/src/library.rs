@@ -584,6 +584,8 @@ pub enum PersonalEntry {
 }
 
 pub struct PersonalShelf {
+    pub albums: bool,
+    pub has_repeat_albums: bool,
     pub kind: HistoryKind,
     pub entries: Vec<PersonalEntry>,
 }
@@ -786,6 +788,7 @@ impl crate::LibraryApi<'_> {
         &self,
         account: String,
         force: bool,
+        repeat_albums: bool,
     ) -> Result<Vec<PersonalShelf>, Failure> {
         let app = self.0.clone();
         blocking(move || {
@@ -794,12 +797,19 @@ impl crate::LibraryApi<'_> {
             let tx = conn.unchecked_transaction()?;
             let mut shelves = Vec::new();
             for shelf in ranked {
-                let albums = matches!(
-                    shelf.kind,
-                    HistoryKind::NeverPlayed | HistoryKind::NewUnplayed
-                );
+                let has_repeat_albums = !shelf.repeat_albums.is_empty();
+                let show_repeat_albums = has_repeat_albums && repeat_albums;
+                let albums = show_repeat_albums
+                    || matches!(
+                        shelf.kind,
+                        HistoryKind::NeverPlayed | HistoryKind::NewUnplayed
+                    );
                 let mut entries = Vec::new();
-                for id in shelf.ids {
+                for id in if show_repeat_albums {
+                    shelf.repeat_albums
+                } else {
+                    shelf.ids
+                } {
                     let entry = if albums {
                         read_one::<Album>(&tx, &account, &id)?.map(PersonalEntry::Album)
                     } else {
@@ -809,6 +819,8 @@ impl crate::LibraryApi<'_> {
                 }
                 if !entries.is_empty() {
                     shelves.push(PersonalShelf {
+                        albums,
+                        has_repeat_albums,
                         kind: shelf.kind,
                         entries,
                     });
