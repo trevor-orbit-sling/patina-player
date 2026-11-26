@@ -1,4 +1,7 @@
-use pp_ui::{LyricsModel, MainWindow, Shell, WindowChrome};
+use pp_ui::{
+    Connection, LyricsModel, MainWindow, NowPlayingModel, Playback, PointerInput, Shell,
+    WindowChrome,
+};
 use slint::{ComponentHandle, private_unstable_api::re_exports::WindowInner};
 use std::{cell::RefCell, rc::Rc};
 
@@ -56,7 +59,18 @@ fn clear_cover(ui: &MainWindow) {
     shell.set_cover_account("".into());
     shell.set_cover_art(Default::default());
 }
+fn clear_player_flight(ui: &MainWindow) {
+    let shell = ui.global::<Shell>();
+    shell.set_player_flight("".into());
+    shell.set_player_flight_art(Default::default());
+}
 pub fn install(ui: &MainWindow) {
+    let weak = ui.as_weak();
+    ui.global::<Shell>().on_clear_player_flight(move || {
+        if let Some(ui) = weak.upgrade() {
+            clear_player_flight(&ui);
+        }
+    });
     let weak = ui.as_weak();
     ui.global::<Shell>().on_clear_cover(move |id, account| {
         if let Some(ui) = weak.upgrade() {
@@ -79,6 +93,7 @@ pub fn install(ui: &MainWindow) {
                     if ui.global::<pp_ui::Connection>().get_active_id() != account {
                         return;
                     }
+                    clear_player_flight(&ui);
                     let shell = ui.global::<Shell>();
                     shell.set_cover_id(id.clone());
                     shell.set_cover_account(account);
@@ -94,6 +109,35 @@ pub fn install(ui: &MainWindow) {
         });
     let history = state.clone();
     let weak = ui.as_weak();
+    ui.global::<Shell>()
+        .on_navigate_player(move |id, account, art, x, y, width, height| {
+            let history = history.clone();
+            let weak = weak.clone();
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some(ui) = weak.upgrade() {
+                    let valid = ui.global::<Connection>().get_active_id() == account
+                        && ui.global::<Playback>().get_queue_id() == id;
+                    clear_cover(&ui);
+                    clear_player_flight(&ui);
+                    let shell = ui.global::<Shell>();
+                    if valid {
+                        shell.set_player_flight_id(id);
+                        shell.set_player_flight_account(account);
+                        shell.set_player_flight_art(art);
+                        shell.set_player_source_x(x);
+                        shell.set_player_source_y(y);
+                        shell.set_player_source_width(width);
+                        shell.set_player_source_height(height);
+                        shell.set_player_flight("open".into());
+                    }
+                    let mut h = history.borrow_mut();
+                    h.visit("Now Playing".into(), String::new());
+                    h.apply(&ui);
+                }
+            });
+        });
+    let history = state.clone();
+    let weak = ui.as_weak();
     ui.global::<Shell>().on_navigate(move |page, id| {
         let history = history.clone();
         let weak = weak.clone();
@@ -102,6 +146,7 @@ pub fn install(ui: &MainWindow) {
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(ui) = weak.upgrade() {
                 clear_cover(&ui);
+                clear_player_flight(&ui);
                 let mut h = history.borrow_mut();
                 h.visit(page.to_string(), id.to_string());
                 h.apply(&ui);
@@ -110,16 +155,87 @@ pub fn install(ui: &MainWindow) {
     });
     let weak = ui.as_weak();
     ui.global::<Shell>().on_history(move |delta| {
+        // Snapshot the visible pose and input modality before deferring, pointer
+        // cancellation, or the lyrics and queue changes in History::apply.
+        let snapshot = weak.upgrade().and_then(|ui| {
+            let shell = ui.global::<Shell>();
+            let h = state.borrow();
+            let target = h
+                .index
+                .saturating_add_signed(delta as isize)
+                .min(h.entries.len() - 1);
+            let playback = ui.global::<Playback>();
+            if delta < 0
+                && target != h.index
+                && shell.get_page() == "Now Playing"
+                && h.entries[target].0 != "Now Playing"
+                && !ui.global::<PointerInput>().get_keyboard()
+                && !playback.get_queue_id().is_empty()
+            {
+                let account = ui.global::<Connection>().get_active_id();
+                let id = playback.get_queue_id();
+                let art = if shell.get_player_flight() == "open"
+                    && shell.get_player_flight_id() == id
+                    && shell.get_player_flight_account() == account
+                {
+                    shell.get_player_flight_art()
+                } else {
+                    let cover = ui.global::<NowPlayingModel>().get_cover();
+                    if cover.size().width > 0 {
+                        cover
+                    } else {
+                        playback.get_cover()
+                    }
+                };
+                Some((
+                    id,
+                    account,
+                    art,
+                    shell.get_player_pose(),
+                    h.index,
+                    h.entries[h.index].clone(),
+                    target,
+                    h.entries[target].clone(),
+                ))
+            } else {
+                None
+            }
+        });
         let state = state.clone();
         let weak = weak.clone();
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(ui) = weak.upgrade() {
                 clear_cover(&ui);
+                let shell = ui.global::<Shell>();
+                clear_player_flight(&ui);
                 let mut h = state.borrow_mut();
-                h.index = h
+                let target = h
                     .index
                     .saturating_add_signed(delta as isize)
                     .min(h.entries.len() - 1);
+                if let Some((id, account, art, pose, from_index, from, to_index, to)) = snapshot {
+                    if h.index == from_index
+                        && target == to_index
+                        && h.entries[h.index] == from
+                        && h.entries[target] == to
+                        && shell.get_page() == from.0.as_str()
+                        && shell.get_page_id() == from.1.as_str()
+                        && from.0 == "Now Playing"
+                        && to.0 != "Now Playing"
+                        && ui.global::<Connection>().get_active_id() == account
+                        && ui.global::<Playback>().get_queue_id() == id
+                    {
+                        shell.set_player_flight_id(id);
+                        shell.set_player_flight_account(account);
+                        shell.set_player_flight_art(art);
+                        shell.set_player_source_x(pose.x);
+                        shell.set_player_source_y(pose.y);
+                        shell.set_player_source_width(pose.width);
+                        shell.set_player_source_height(pose.height);
+                        shell.set_player_flight("return".into());
+                    }
+                }
+                h.index = target;
                 h.apply(&ui);
             }
         });
