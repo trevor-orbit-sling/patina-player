@@ -40,7 +40,7 @@ def wrap(walk, size):
     # Three neighbours with distinct word boundaries, widths and scripts.
     lines = [
         "Before the city wakes",
-        "朝の光が窓から差し込んで、街は少しずつ目を覚ましていく",
+        "朝の光が窓から差し込んで、街は少しずつ目を覚ましていく。" * 2,
         "This life is something that is more than a lie, and every day I wake to find the morning light across the open water",
         "The evening train is waiting for us",
         "Under the trees",
@@ -54,25 +54,45 @@ def wrap(walk, size):
     until(lambda: walk.dimensions() == tuple(map(int, size.split("x"))), "Unexpected wrap fixture size")
     walk.node("Line 3 of 5")
     walk.point(28, 30)
-    shot = capture(walk, "wrap-" + size)
-    image = np.asarray(shot)
-    area = walk.rect(walk.node("Lyrics lines"))
-    boxes = [walk.rect(walk.node(line, ("button",))) for line in lines]
-    for r in boxes:
-        assert r.width >= area.width - 2, (size, r.width, area.width)
-    assert boxes[2].height > boxes[3].height * 1.8, "Wrapped active cue lost its measured height"
-    for a, b in zip(boxes, boxes[1:]):
-        assert a.y + a.height <= b.y + 1, "Lyric hit rectangles overlap"
-        boundary = a.y + a.height
-        if area.y + 4 < boundary < area.y + area.height - 4:
-            gap = image[boundary - 2:boundary + 2, area.x:area.x + area.width]
-            assert gap.max() < 150, f"Painted lyric text crosses row boundary at {boundary}"
-    r = boxes[2]
-    ink = image[max(area.y,r.y):min(area.y+area.height,r.y+r.height), r.x:r.x+r.width].min(axis=2) > 150
-    yy, xx = np.where(ink)
-    assert len(yy) and xx.max() > r.width * .75
-    assert yy.max() - yy.min() > 36, "Expected multiple painted lines"
-    print("PASS variable wrapped rows and clear pixel gutters", size, [r.height for r in boxes], flush=True)
+    for active, script in ((2, "latin"), (1, "cjk")):
+        if active == 1:
+            walk.click(lines[active], ("button",))
+            walk.node("Line 2 of 5")
+        walk.point(28, 30)
+        shot = capture(walk, f"wrap-{size}-{script}")
+        image = np.asarray(shot)
+        area = walk.rect(walk.node("Lyrics lines"))
+        boxes = [walk.rect(walk.node(lines[i], ("button",))) for i in range(active - 1, active + 2)]
+        for r in boxes:
+            assert r.width >= area.width - 2, (size, script, r.width, area.width)
+            assert r.y >= area.y and r.y + r.height <= area.y + area.height, (size, script, "neighbour clipped")
+            pixels = image[r.y:r.y + r.height, r.x:r.x + r.width].min(axis=2) > 100
+            ys, xs = np.where(pixels)
+            assert len(xs) and xs.min() < 8 and xs.max() > r.width * .25, (size, script, "neighbour ink width")
+            assert xs.max() < r.width - 2 and ys.min() >= 2 and ys.max() < r.height - 2, (size, script, "ink gutter")
+        assert boxes[1].height > 65, (size, script, "active cue did not wrap")
+        for a, b in zip(boxes, boxes[1:]):
+            assert a.y + a.height <= b.y + 1, (size, script, "rows overlap")
+            boundary = a.y + a.height
+            if area.y + 4 < boundary < area.y + area.height - 4:
+                gap = image[boundary - 2:boundary + 2, area.x:area.x + area.width]
+                assert gap.max() < 150, (size, script, "ink crosses row boundary", boundary)
+        r = boxes[1]
+        ink = image[max(area.y, r.y):min(area.y + area.height, r.y + r.height), r.x:r.x + r.width].min(axis=2) > 150
+        yy, xx = np.where(ink)
+        assert len(yy) and xx.max() > r.width * .75, (size, script, "ink too narrow")
+        assert yy.max() - yy.min() > 36, (size, script, "expected multiple painted lines")
+        print("PASS wrapped", script, size, "rows", [r.height for r in boxes], "ink", (int(xx.min()), int(xx.max()), int(yy.min()), int(yy.max())), flush=True)
+    # Clicking a cue focuses the list. Keyboard browsing pauses following;
+    # Enter seeks the focused cue and resumes it.
+    walk.key(107)  # End
+    walk.node("Line 5 of 5")
+    walk.node("Back to current line")
+    walk.key(102)  # Home
+    walk.node("Line 1 of 5")
+    walk.key(28)  # Enter
+    walk.absent("Back to current line")
+    print("PASS keyboard browse and resume", size, flush=True)
     stop(walk)
 
 
