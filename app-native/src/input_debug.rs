@@ -97,6 +97,10 @@ fn name(element: &Option<Element>) -> String {
     element.as_ref().map_or_else(|| "—".into(), Element::named)
 }
 
+fn visible_name(element: Option<&Element>) -> Option<(&str, &str)> {
+    element.map(|element| (element.label.as_str(), element.kind))
+}
+
 #[derive(PartialEq, Eq)]
 struct Popup {
     id: u32,
@@ -174,7 +178,11 @@ impl Scan {
             "Flickable"
         } else if item.downcast::<DropArea>().is_some() {
             "DropArea"
-        } else if item.downcast::<DragArea>().is_some() {
+        } else if let Some(drag) = item.downcast::<DragArea>() {
+            if !drag.as_pin_ref().enabled() {
+                return;
+            }
+            pressed = drag.as_pin_ref().dragging();
             "DragArea"
         } else {
             return;
@@ -467,7 +475,11 @@ impl Trace {
             return;
         };
         let mut observed = false;
+        let edited = raw.deliveries.iter().any(|event| event.kind == "edit");
         for event in raw.deliveries {
+            if edited && event.kind == "caret" {
+                continue;
+            }
             let matches_raw = event.kind == raw.kind
                 || raw.kind == "key" && matches!(event.kind.as_str(), "edit" | "caret")
                 || raw.kind == "press" && event.kind == "caret";
@@ -501,7 +513,9 @@ impl Trace {
                 })
                 .map(|(region, _)| region)
         };
-        let old_press = previous.and_then(|old| old.scan.pressed.as_ref());
+        let old_press = previous
+            .and_then(|old| old.scan.pressed.as_ref())
+            .filter(|element| element.kind != "DragArea");
         let hit = snapshot.scan.hit.as_ref();
         let (receiver, accepted) = match raw.kind {
             "key" => (
@@ -563,7 +577,7 @@ impl Trace {
         let prior = previous
             .as_ref()
             .and_then(|snap| snap.scan.hit.as_ref().or(snap.scan.hovered.as_ref()));
-        if current != prior {
+        if visible_name(current) != visible_name(prior) {
             if let Some(prior) = prior {
                 self.record("leave", &prior.named());
             }
@@ -622,6 +636,16 @@ impl Trace {
                 &format!("{label} released (target removed or cancelled)"),
             );
         }
+        let native_grab = |snap: &Snapshot| {
+            snap.scan
+                .pressed
+                .clone()
+                .filter(|owner| owner.kind != "TraceTouch")
+        };
+        let owner = native_grab(&next);
+        if owner != previous.as_ref().and_then(native_grab) {
+            self.record("grab", &format!("{} (native)", name(&owner)));
+        }
         if debug.get_inspecting() {
             let hovered = current.cloned();
             set_text(debug.get_hover(), name(&hovered), |text| {
@@ -630,11 +654,14 @@ impl Trace {
             set_text(debug.get_focus(), name(&next.focus), |text| {
                 debug.set_focus(text)
             });
-            let grab = self
-                .grab
-                .as_ref()
-                .map(|(label, kind)| format!("{label} · {kind}"))
-                .unwrap_or_else(|| name(&next.scan.pressed));
+            let grab = if owner.is_some() {
+                name(&owner)
+            } else {
+                self.grab
+                    .as_ref()
+                    .map(|(label, kind)| format!("{label} · {kind}"))
+                    .unwrap_or_else(|| name(&next.scan.pressed))
+            };
             set_text(debug.get_grab(), grab, |text| debug.set_grab(text));
             set_text(
                 debug.get_overlays(),
