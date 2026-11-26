@@ -1,23 +1,31 @@
 //! Account-scoped cover cache with bounded raster decoding.
 use crate::App;
 use crate::server::{Failure, blocking};
-use image::{ImageFormat, ImageReader, Limits, imageops::FilterType};
+use image::{GenericImageView, ImageFormat, ImageReader, Limits, imageops::FilterType};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     fs,
     io::{Cursor, Write},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex, Weak},
+    time::{Duration, Instant},
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub const SIZE: u32 = 320;
 const MAX_BYTES: usize = 12 * 1024 * 1024;
+const MISSING_TTL: Duration = Duration::from_secs(300);
+const MISSING_LIMIT: usize = 4096;
+
+type Flight = tokio::sync::Mutex<HashMap<u32, Failure>>;
 
 pub(crate) struct Cache {
     dir: PathBuf,
     fetches: Semaphore,
     decodes: Arc<Semaphore>,
+    flights: Mutex<HashMap<PathBuf, Weak<Flight>>>,
+    missing: Mutex<HashMap<PathBuf, (Instant, Failure)>>,
 }
 
 pub struct Cover {
@@ -32,7 +40,54 @@ impl Cache {
             dir: dir.join("covers"),
             fetches: Semaphore::new(2),
             decodes: Arc::new(Semaphore::new(2)),
+            flights: Mutex::default(),
+            missing: Mutex::default(),
         }
+    }
+
+    fn flight(&self, key: &Path) -> Arc<Flight> {
+        let mut flights = self.flights.lock().unwrap();
+        if let Some(flight) = flights.get(key).and_then(Weak::upgrade) {
+            return flight;
+        }
+        if flights.len() >= 256 {
+            flights.retain(|_, flight| flight.strong_count() > 0);
+        }
+        let flight = Arc::new(Flight::default());
+        flights.insert(key.to_owned(), Arc::downgrade(&flight));
+        flight
+    }
+
+    fn missing(&self, key: &Path) -> Result<(), Failure> {
+        let mut missing = self.missing.lock().unwrap();
+        if let Some((until, failure)) = missing.get(key) {
+            if *until > Instant::now() {
+                return Err(failure.clone());
+            }
+            missing.remove(key);
+        }
+        Ok(())
+    }
+
+    fn remember_missing(&self, key: PathBuf, failure: &Failure) {
+        let now = Instant::now();
+        let mut missing = self.missing.lock().unwrap();
+        if missing.len() >= MISSING_LIMIT {
+            missing.retain(|_, (until, _)| *until > now);
+            if missing.len() >= MISSING_LIMIT
+                && let Some(oldest) = missing
+                    .iter()
+                    .min_by_key(|(_, (until, _))| *until)
+                    .map(|(path, _)| path.clone())
+            {
+                missing.remove(&oldest);
+            }
+        }
+        missing.insert(key, (now + MISSING_TTL, failure.clone()));
+    }
+
+    pub fn clear_missing(&self) {
+        self.missing.lock().unwrap().clear();
     }
 }
 
@@ -129,21 +184,49 @@ fn cache_path(dir: &Path, account: &str, cover_id: &str, size: u32) -> PathBuf {
 }
 
 pub(crate) async fn get(app: &App, cover_id: &str, size: u32) -> Result<Cover, Failure> {
-    let accounts = &app.core.accounts;
-    let account = accounts
+    let account = app
+        .core
+        .accounts
         .id()
         .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
     let cache = &app.core.covers;
+    // The single flight is by account and art ID. A missing source applies to
+    // every requested size, while valid thumbnails keep their own disk keys.
+    let key = cache_path(&cache.dir, &account, cover_id, 0);
+    let flight = cache.flight(&key);
+    let mut failed = flight.lock().await;
+    if let Some(failure) = failed.get(&size) {
+        return Err(failure.clone());
+    }
+    let result = fetch(app, cover_id, size, account, key).await;
+    if let Err(failure) = &result {
+        // Share even transient errors with callers already waiting for the
+        // same thumbnail. The weak entry cannot retain them after the flight.
+        failed.insert(size, failure.clone());
+    }
+    result
+}
+
+async fn fetch(
+    app: &App,
+    cover_id: &str,
+    size: u32,
+    account: String,
+    key: PathBuf,
+) -> Result<Cover, Failure> {
+    let accounts = &app.core.accounts;
+    let cache = &app.core.covers;
     let path = cache_path(&cache.dir, &account, cover_id, size);
+    let disk = path.clone();
+    if let Some(cover) = blocking(move || Ok(disk_cover(&disk))).await? {
+        return Ok(cover);
+    }
+    cache.missing(&key)?;
     let _permit = cache
         .fetches
         .acquire()
         .await
         .map_err(|_| Failure::new("cover", "The cover cache stopped."))?;
-    let disk = path.clone();
-    if let Some(cover) = blocking(move || Ok(disk_cover(&disk))).await? {
-        return Ok(cover);
-    }
 
     // Small track rows can reuse art the album page or transport already fetched.
     // Decode and store the bounded thumbnail off the UI thread, including offline.
@@ -154,6 +237,7 @@ pub(crate) async fn get(app: &App, cover_id: &str, size: u32) -> Result<Cover, F
     } else {
         None
     };
+    let from_network = larger.is_none();
     let bytes = if let Some(bytes) = larger {
         bytes
     } else {
@@ -161,9 +245,28 @@ pub(crate) async fn get(app: &App, cover_id: &str, size: u32) -> Result<Cover, F
         if current != account {
             return Err(Failure::new("cover", "The music server changed."));
         }
-        client.get_cover_art(cover_id, size).await?
+        match client.get_cover_art(cover_id, size).await {
+            Ok(bytes) if navidrome_placeholder(&bytes) => {
+                let failure = Failure::new("cover-missing", "The server has no cover image.");
+                cache.remember_missing(key, &failure);
+                return Err(failure);
+            }
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let missing = matches!(
+                    &error,
+                    pp_subsonic::Error::Server { code: 70 | 404, .. }
+                        | pp_subsonic::Error::Protocol("expected cover art")
+                );
+                let failure = Failure::from(error);
+                if missing {
+                    cache.remember_missing(key, &failure);
+                }
+                return Err(failure);
+            }
+        }
     };
-    blocking(move || {
+    let result = blocking(move || {
         let (bytes, mime) = thumbnail(bytes, size)?;
         let write = || -> std::io::Result<()> {
             let dir = path.parent().expect("cover cache directory");
@@ -176,7 +279,14 @@ pub(crate) async fn get(app: &App, cover_id: &str, size: u32) -> Result<Cover, F
         write().map_err(|_| Failure::new("cover", "Could not cache the cover image."))?;
         Ok(Cover { bytes, path, mime })
     })
-    .await
+    .await;
+    if let Err(failure) = &result
+        && from_network
+        && failure.code == "cover-invalid"
+    {
+        cache.remember_missing(key, failure);
+    }
+    result
 }
 
 fn mime_for_format(format: ImageFormat) -> Option<&'static str> {
@@ -189,7 +299,21 @@ fn mime_for_format(format: ImageFormat) -> Option<&'static str> {
 }
 
 fn invalid() -> Failure {
-    Failure::new("cover", "The server returned an unsupported cover image.")
+    Failure::new(
+        "cover-invalid",
+        "The server returned an unsupported cover image.",
+    )
+}
+
+// The bundled Navidrome album and artist fallbacks are returned unchanged at
+// every requested size. Match their bytes so small real covers still work.
+fn navidrome_placeholder(bytes: &[u8]) -> bool {
+    let expected = match bytes.len() {
+        546 => "521259c652af6d43cb124876106258d93b6b6f7fbe7ad2c73e8345875afe4dcf",
+        69_228 => "273a4dbd61dfbb0a12d5d8ffe780eb7a3d4d000bc9771c5411cc70ae4dfa8a1f",
+        _ => return false,
+    };
+    format!("{:x}", Sha256::digest(bytes)) == expected
 }
 
 fn decode(bytes: &[u8]) -> Result<image::DynamicImage, Failure> {
@@ -209,6 +333,11 @@ fn decode(bytes: &[u8]) -> Result<image::DynamicImage, Failure> {
 // Bound cover dimensions even when the server ignores the requested size.
 fn thumbnail(bytes: Vec<u8>, size: u32) -> Result<(Vec<u8>, &'static str), Failure> {
     let image = decode(&bytes)?;
+    // Servers sometimes send a transparent tracking-sized raster for missing
+    // art. Preserve small real covers and persist any other valid raster.
+    if image.dimensions() == (1, 1) && image.get_pixel(0, 0).0[3] == 0 {
+        return Err(invalid());
+    }
     if image.width() <= size && image.height() <= size {
         let mime = mime(&bytes).ok_or_else(invalid)?;
         return Ok((bytes, mime));
@@ -309,6 +438,51 @@ impl crate::CoversApi<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn negative_entries_are_account_scoped_and_expire() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::new(dir.path());
+        let first = cache_path(cache.dir(), "a", "shared-id", 0);
+        let other = cache_path(cache.dir(), "b", "shared-id", 0);
+        let failure = Failure::new("cover-missing", "No cover");
+        {
+            let flight = cache.flight(&first);
+            assert!(Arc::ptr_eq(&flight, &cache.flight(&first)));
+            assert!(!Arc::ptr_eq(&flight, &cache.flight(&other)));
+        }
+        assert!(
+            cache
+                .flights
+                .lock()
+                .unwrap()
+                .get(&first)
+                .unwrap()
+                .upgrade()
+                .is_none()
+        );
+        cache.remember_missing(first.clone(), &failure);
+        assert_eq!(cache.missing(&first).unwrap_err().code, failure.code);
+        assert!(cache.missing(&other).is_ok());
+        cache
+            .missing
+            .lock()
+            .unwrap()
+            .insert(first.clone(), (Instant::now(), failure));
+        assert!(cache.missing(&first).is_ok());
+    }
+
+    #[test]
+    fn transparent_placeholder_is_negative_but_a_small_cover_survives() {
+        let encode = |alpha| {
+            let raster = image::RgbaImage::from_pixel(1, 1, image::Rgba([16, 32, 64, alpha]));
+            let mut result = Cursor::new(Vec::new());
+            raster.write_to(&mut result, ImageFormat::Png).unwrap();
+            result.into_inner()
+        };
+        assert_eq!(thumbnail(encode(0), 48).unwrap_err().code, "cover-invalid");
+        assert!(thumbnail(encode(255), 48).is_ok());
+    }
 
     #[test]
     fn oversized_images_are_resized_and_small_images_are_preserved() {
