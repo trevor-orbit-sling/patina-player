@@ -990,7 +990,7 @@ def jump(w, config, check_playback=False):
             "Jump chips overflowed the popup"
         )
 
-    def selected(prefix):
+    def selected(prefix, *, different_from=None):
         def find():
             for label, role, node in w.session.nodes():
                 if (
@@ -999,7 +999,9 @@ def jump(w, config, check_playback=False):
                     and " · Album · " in label
                     and node.get_state_set().contains(Atspi.StateType.SELECTED)
                 ):
-                    return label.split(" · ", 1)[0]
+                    title = label.split(" · ", 1)[0]
+                    if title != different_from:
+                        return title
             return None
 
         return until(find, f"No selected Jump album beginning with {prefix!r}")
@@ -1052,8 +1054,7 @@ def jump(w, config, check_playback=False):
         scope(label)
     first = selected("Synthetic Album")
     w.session.chord(0xFFE3, 0xFF57)  # Ctrl+End moves to the fiftieth album.
-    last = selected("Synthetic Album")
-    assert last != first
+    last = selected("Synthetic Album", different_from=first)
     last_row = w.node(
         lambda label: label.startswith(last + " · Album · "), ("list item",)
     )
@@ -1061,10 +1062,9 @@ def jump(w, config, check_playback=False):
         "The keyboard selection did not scroll into view"
     )
     w.session.chord(0xFFE3, 0xFF50)  # Ctrl+Home
-    assert selected("Synthetic Album") == first
+    assert selected("Synthetic Album", different_from=last) == first
     w.key(DOWN)
-    second = selected("Synthetic Album")
-    assert second != first, "Down did not move to the second album"
+    second = selected("Synthetic Album", different_from=first)
     w.session.type(" 0")
     assert selected("Synthetic Album") == second, "Refreshing lost the selected album"
     chips_fit()
