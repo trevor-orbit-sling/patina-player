@@ -1,5 +1,6 @@
-import { Theme, Motion, Icons, ButtonKind, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, ButtonKind, Label, Caption, Cover, Button, SectionHeader, Banner, EmptyState, PopoverAnchor, Skeleton, AlbumTile, ContextMenu, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
 import { CatalogItem } from "catalog.slint";
+import { CoverFlight } from "cover_flight.slint";
 import { TrackTable, TracksModel } from "track_table.slint";
 import { Shell } from "../state.slint";
 import { Connection } from "onboarding.slint";
@@ -118,15 +119,11 @@ export component LibraryDetail inherits Rectangle {
                     art: Details.header.art; fallback: root.icon;
                     border-radius: root.kind == "Artist" ? self.width / 2 : Theme.radius-m;
                 }
-                if root.cover-intent: Rectangle {
-                    property <float> start-scale: Shell.cover-size / self.width;
-                    property <bool> glide: !Theme.reduced-motion && abs(1 - self.start-scale) > 0.02;
-                    transform-origin: { x: (Shell.cover-x - self.absolute-position.x) / (abs(1 - self.start-scale) > 0.02 ? 1 - self.start-scale : 1), y: (Shell.cover-y - self.absolute-position.y) / (abs(1 - self.start-scale) > 0.02 ? 1 - self.start-scale : 1) };
-                    transform-scale: self.glide && !root.cover-arrived ? self.start-scale * 100% : 100%;
-                    opacity: !self.glide && !root.cover-arrived ? 0 : 1;
-                    animate transform-scale { duration: Theme.dur-cover; easing: Motion.ease-out; }
-                    animate opacity { duration: Theme.dur-pop; easing: Motion.ease-out; }
-                    Cover { art: Shell.cover-art; fallback: root.icon; }
+                if root.cover-intent: CoverFlight {
+                    art: Shell.cover-art; fallback: root.icon;
+                    source-x: Shell.cover-x; source-y: Shell.cover-y;
+                    source-width: Shell.cover-size; source-height: Shell.cover-size;
+                    arrived: root.cover-arrived;
                 }
             }
             if Details.loading: VerticalLayout {
