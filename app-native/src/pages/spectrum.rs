@@ -29,7 +29,9 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 view.update(|ui| {
                     let bands = ui.global::<SpectrumModel>().get_bands();
                     for i in 0..bands.row_count() {
-                        if bands.row_data(i) != Some(0.) { bands.set_row_data(i, 0.); }
+                        if bands.row_data(i) != Some(0.) {
+                            bands.set_row_data(i, 0.);
+                        }
                     }
                 });
                 return Ok(());
@@ -45,7 +47,10 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                     return false;
                 }
                 if trace {
-                    if previous != frame.bands { changed += 1; previous.clone_from(&frame.bands); }
+                    if previous != frame.bands {
+                        changed += 1;
+                        previous.clone_from(&frame.bands);
+                    }
                     if frame.sequence % 60 == 59 {
                         tracing::info!(frames = 60, changing = changed, "Spectrum input sample");
                         changed = 0;
@@ -62,9 +67,13 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 view.update(move |ui| {
                     if generation.load(Ordering::SeqCst) == version {
                         let bands = ui.global::<SpectrumModel>().get_bands();
-                        for (i, value) in frame.bands.into_iter().enumerate().take(bands.row_count()) {
+                        for (i, value) in
+                            frame.bands.into_iter().enumerate().take(bands.row_count())
+                        {
                             let value = f32::from(value) / 255.;
-                            if bands.row_data(i) != Some(value) { bands.set_row_data(i, value); }
+                            if bands.row_data(i) != Some(value) {
+                                bands.set_row_data(i, value);
+                            }
                         }
                     }
                     pending.store(false, Ordering::Release);

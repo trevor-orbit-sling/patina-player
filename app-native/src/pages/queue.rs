@@ -123,14 +123,22 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         let (id, cover) = (id.to_string(), cover.to_string());
         pictures.submit(move |app, view| async move {
             tokio::spawn(async move {
-                if !super::albums::active(&app, &account) { return }
-                let Ok(pixels) = app.covers().rgba(&cover, 48).await else { return };
+                if !super::albums::active(&app, &account) {
+                    return;
+                }
+                let Ok(pixels) = app.covers().rgba(&cover, 48).await else {
+                    return;
+                };
                 view.update(move |ui| {
-                    if ui.global::<Connection>().get_active_id() != account { return }
+                    if ui.global::<Connection>().get_active_id() != account {
+                        return;
+                    }
                     let rows = ui.global::<QueueModel>().get_next();
                     let index = index as usize;
                     if let Some(mut row) = rows.row_data(index)
-                        && row.id == id && row.cover_id == cover {
+                        && row.id == id
+                        && row.cover_id == cover
+                    {
                         row.art = raster(pixels);
                         rows.set_row_data(index, row);
                     }
