@@ -397,9 +397,6 @@ def fuzz(w, only=None):
             ("Playlist", "Interaction fixture", "Play playlist"),
         )
     ]
-    if only:
-        surfaces = [surface for surface in surfaces if surface[0] == only]
-        assert surfaces, f"Unknown fuzz surface {only}"
     surfaces += [
         ("Settings " + tab, lambda tab=tab: tab_screen(tab), viewport)
         for tab in ("General", "Server", "Playback", "Appearance", "Now Playing", "Shortcuts", "Styles", "About")
@@ -420,6 +417,9 @@ def fuzz(w, only=None):
         ("Transport", lambda: goto("Home", "Recently added"),
          lambda n: w.rect(n).y >= w.dimensions()[1] - 72),
     ]
+    if only:
+        surfaces = [surface for surface in surfaces if surface[0] == only]
+        assert surfaces, f"Unknown fuzz surface {only}"
     for title, enter, scope in surfaces:
         try:
             walk(title, enter, scope)

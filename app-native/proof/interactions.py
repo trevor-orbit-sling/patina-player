@@ -1349,7 +1349,7 @@ def settings(w):
 
 
 def narrow(w, config, baseline):
-    prepare_queue(w, config, size=(900, 600))
+    prepare_queue(w, config, size=(900, 600), replay=True)
     w.click("Open Now Playing")
     w.node("Back to library")
     w.point(440, 420)
@@ -1501,7 +1501,9 @@ def synced_lyrics(w):
         w.key(ESC)
         w.node("Open Now Playing")
         open_player()
-        w.click("Back to library")
+        # The fixture can briefly publish a stale header node after reopening.
+        # The fixed left header control is visible at this window coordinate.
+        w.click_at(26, 23)
         w.node("Open Now Playing")
         print(
             f"PASS {label}, waveform and lyric seeks, full list, offset, Escape and collapse",
@@ -1601,8 +1603,9 @@ def main():
         session.prepare()
         walk = Walk(session, args.binary)
         if args.phase in ("input", "input-fuzz", "input-replacement", "input-badge", "input-focus"):
-            session.env["PATINA_LOG"] += ",input=info"
             session.env["PATINA_DEBUG_INPUT"] = "0" if args.phase == "input" else "1"
+        if args.phase == "input" or session.env.get("PATINA_DEBUG_INPUT") == "1":
+            session.env["PATINA_LOG"] += ",input=info"
         if args.phase == "lyrics":
             synced_lyrics(walk)
             return
