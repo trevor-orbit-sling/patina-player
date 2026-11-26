@@ -21,3 +21,19 @@ The component and album pass was captured at `9ab14b7` against the local Navidro
 | Album cover glide | [Strip](strips/album-glide-light.webp) | [Strip](strips/album-glide-dark.webp) | [Strip](strips/album-glide-reduced.webp) |
 
 Play and Pause use a crossfade and scale between the two glyphs. The paired images preserve the existing Slint button and its hit area.
+
+## Now Playing cover
+
+The cover grows from the transport thumbnail over 250 ms. Pointer Collapse sends it back to the same thumbnail. Reversing direction starts from the cover's current position and size. The destination controls accept input as soon as the route changes. Keyboard navigation switches directly, and reduced motion fades the artwork in place.
+
+- `PP_HEADLESS_SIZE=1744x921@180 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/motion/now_playing.py <final-binary> <output-directory> --replay <private-profile>` captured both directions during playback at `698660d`. The input trace confirms pointer open, collapse, and reopen during the flight. A playback Mute click landed 161.9 ms after the opening click at one-minute load 2.56. [Input results](now-playing-input.txt) · [Capture samples](now-playing-timing.json)
+- `PP_HEADLESS_SIZE=1744x921@180 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/motion/idle.py <top-bar-baseline-binary> <final-binary> <output-json> --replay <private-profile>` measured 5 and 6 scheduler ticks per 12-second sample in both builds, or 0.417–0.500% of one core. Load was 2.71–3.39 before and 2.67–3.55 after. [Raw samples and binary hashes](now-playing-idle.json)
+
+| Mode | Grow | Collapse |
+| --- | --- | --- |
+| Light | [Strip](strips/now-playing-light.webp) | [Strip](strips/now-playing-collapse-light.webp) |
+| Dark | [Strip](strips/now-playing-dark.webp) | [Strip](strips/now-playing-collapse-dark.webp) |
+| Keyboard | [Strip](strips/now-playing-keyboard.webp) | [Strip](strips/now-playing-collapse-keyboard.webp) |
+| Reduced motion | [Strip](strips/now-playing-reduced.webp) | [Strip](strips/now-playing-collapse-reduced.webp) |
+
+[Rapid pointer reversal](strips/now-playing-reversal.webp)

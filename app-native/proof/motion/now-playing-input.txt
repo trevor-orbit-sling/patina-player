@@ -1,0 +1,2 @@
+PASS Now Playing accepted the playback mute click at +161.9 ms
+PASS Pointer collapse and reopen dispatched during active cover motion
