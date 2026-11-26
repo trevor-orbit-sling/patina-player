@@ -263,9 +263,25 @@ pub(crate) fn rgba(bytes: Vec<u8>, size: u32) -> Result<RgbaImage, Failure> {
     })
 }
 
-fn blurred_rgba(bytes: Vec<u8>) -> Result<RgbaImage, Failure> {
-    let image = decode(&bytes)?.resize(256, 256, FilterType::Triangle);
-    let image = image.blur(12.0).into_rgba8();
+/// Prepare a bounded background raster from encoded cover art. Run on a worker thread.
+pub fn blur_background(bytes: &[u8]) -> Result<RgbaImage, Failure> {
+    let image = decode(bytes)?.resize(256, 256, FilterType::Triangle);
+    let mut image = image
+        .blur(14.0)
+        .resize(512, 512, FilterType::Triangle)
+        .into_rgba8();
+    // Fine, stable grain breaks up the few visible levels left after the dark
+    // scrim. Bake it into the uploaded texture once, never on animation frames.
+    let mut noise = 0x89ab_cdef_u32;
+    for pixel in image.pixels_mut() {
+        noise ^= noise << 13;
+        noise ^= noise >> 17;
+        noise ^= noise << 5;
+        let delta = ((noise >> 29) as i16) - 4;
+        for channel in &mut pixel.0[..3] {
+            *channel = (i16::from(*channel) + delta).clamp(0, 255) as u8;
+        }
+    }
     Ok(RgbaImage {
         width: image.width(),
         height: image.height(),
@@ -289,7 +305,7 @@ impl crate::CoversApi<'_> {
         let cover = get(self.0, id, SIZE).await?;
         blocking(move || {
             let _permit = permit;
-            blurred_rgba(cover.bytes)
+            blur_background(&cover.bytes)
         })
         .await
     }
@@ -334,9 +350,9 @@ mod tests {
         }
         let mut source = Cursor::new(Vec::new());
         image.write_to(&mut source, ImageFormat::Png).unwrap();
-        let result = blurred_rgba(source.into_inner()).unwrap();
-        assert_eq!((result.width, result.height), (256, 128));
-        let edge = result.pixels[((64 * result.width + 128) * 4) as usize];
+        let result = blur_background(source.get_ref()).unwrap();
+        assert_eq!((result.width, result.height), (512, 256));
+        let edge = result.pixels[((128 * result.width + 256) * 4) as usize];
         assert!(edge > 0 && edge < 255);
     }
 

@@ -26,4 +26,9 @@ export component PlayingPreferencesPanel inherits VerticalLayout {
             Segmented { width: 306px; label: "Lyrics layout"; options: ["Lyrics left","Over colour","Under cover"]; current: LyricsModel.layout; changed(v) => { PlayingPreferences.change("lyrics",v); } }
         }
     }
+    if PlayingPreferences.loaded: SettingsGroup {
+        title: "Background";
+        SettingsToggle { title: "Moving background"; help: Theme.reduced-motion ? "Paused while reduced motion is enabled." : "Slowly pan and zoom the album art during playback.";
+            checked: PlayingPreferences.moving-background; change(v) => { PlayingPreferences.change("moving-background", v ? 1 : 0); } }
+    }
 }

@@ -39,6 +39,11 @@ fn refresh(app: &App, view: &View) {
     let prefs = app.prefs().get();
     view.update(move |ui| {
         let g = ui.global::<PlayingPreferences>();
+        g.set_moving_background(
+            doc["nowPlaying"]["movingBackground"]
+                .as_bool()
+                .unwrap_or(true),
+        );
         g.set_spectrum_choice(doc["spectrum"]["on"].as_bool().map(i32::from).unwrap_or(-1));
         ui.global::<LyricsModel>()
             .set_layout(lyrics_layout(&doc["lyrics"]["layout"]) as i32);
@@ -83,6 +88,13 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                     let layout = LYRICS_LAYOUTS.get(v as usize).unwrap_or(&LYRICS_LAYOUTS[0]);
                     doc =
                         super::now_playing::patch_ui(Some(doc), "lyrics", "layout", json!(layout));
+                } else if key == "moving-background" {
+                    doc = super::now_playing::patch_ui(
+                        Some(doc),
+                        "nowPlaying",
+                        "movingBackground",
+                        json!(v == 1),
+                    );
                 } else {
                     doc["spectrum"] = json!({"on":(v>=0).then_some(v==1)});
                 }

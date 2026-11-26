@@ -5,6 +5,7 @@ export global PlayingPreferences {
     out property <bool> spectrum: spectrum-choice < 0 ? !Theme.reduced-motion : spectrum-choice == 1;
     in-out property <bool> transport-bar;
     in-out property <bool> expanded-bar;
+    in-out property <bool> moving-background: true;
     callback load();
     callback change(string,int);
 }
