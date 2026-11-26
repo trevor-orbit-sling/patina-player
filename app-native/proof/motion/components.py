@@ -42,9 +42,9 @@ def point_at(walk, node):
     time.sleep(0.16)
 
 
-def frames(walk, path, trigger, box=None, times=(-12, 28, 66, 118, 176, 255)):
+def frames(walk, path, trigger, box=None, times=(-12, 28, 66, 118, 176, 255), tail=0.52):
     before = os.getloadavg()[0]
-    samples = record(walk.session, trigger)
+    samples = record(walk.session, trigger, tail)
     after = os.getloadavg()[0]
     strip(samples, path, times, box)
     print(f"{path.name}: {len(samples)} original frames, one-minute load {before:.2f}–{after:.2f}", flush=True)
@@ -98,7 +98,8 @@ def exercise(walk, output, mode):
     until(lambda: walk.mpris("PlaybackStatus") == "Playing", "Play click did not resume playback")
 
     point_at(walk, walk.node("Toggle queue", ("button",)))
-    capture("queue", lambda: tap(walk), (window_width - 340, 0, window_width, 430))
+    capture("queue", lambda: tap(walk), (window_width - 340, 0, window_width, 430),
+            (-12, 65, 115, 165, 210, 330))
     walk.node("Close queue")
     walk.click("Close queue")
 
@@ -106,7 +107,7 @@ def exercise(walk, output, mode):
         lambda label: label.startswith("Stream quality:"), BUTTON_ROLES, region=lambda r: r.y > 700
     )
     point_at(walk, quality)
-    capture("popover", lambda: tap(walk), (window_width - 400, 360, window_width, 890))
+    capture("popover", lambda: tap(walk), times=(-12, 65, 115, 165, 215, 330))
     walk.node("Close stream quality")
     walk.key(1)
 
