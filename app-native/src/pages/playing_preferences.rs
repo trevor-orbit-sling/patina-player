@@ -20,6 +20,20 @@ fn lyrics_layout(value: &Value) -> usize {
     }
 }
 
+fn migrate_lyrics(doc: &mut Value) -> bool {
+    let Some(lyrics) = doc.get_mut("lyrics").and_then(Value::as_object_mut) else {
+        return false;
+    };
+    let mut changed = lyrics.remove("fullList").is_some();
+    if let Some(layout) = lyrics.get_mut("layout")
+        && matches!(layout.as_str(), Some("split" | "immersive"))
+    {
+        *layout = json!(LYRICS_LAYOUTS[lyrics_layout(layout)]);
+        changed = true;
+    }
+    changed
+}
+
 fn refresh(app: &App, view: &View) {
     let doc = ui_preferences(app);
     let prefs = app.prefs().get();
@@ -38,16 +52,9 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     let c = ctx.clone();
     ui.global::<PlayingPreferences>().on_load(move || {
         c.submit(|app, view| async move {
-            let doc = ui_preferences(&app);
-            let stored = &doc["lyrics"]["layout"];
-            if matches!(stored.as_str(), Some("split" | "immersive")) {
-                let migrated = super::now_playing::patch_ui(
-                    Some(doc.clone()),
-                    "lyrics",
-                    "layout",
-                    json!(LYRICS_LAYOUTS[lyrics_layout(stored)]),
-                );
-                app.settings().set("ui".into(), migrated).await?;
+            let mut doc = ui_preferences(&app);
+            if migrate_lyrics(&mut doc) {
+                app.settings().set("ui".into(), doc).await?;
             }
             refresh(&app, &view);
             Ok(())

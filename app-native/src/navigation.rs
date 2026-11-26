@@ -32,7 +32,6 @@ impl History {
         if current == "Now Playing" && page != "Now Playing" {
             ui.global::<WindowChrome>().set_jump_open(false);
             lyrics.set_open(false);
-            lyrics.set_full_list(false);
             // The narrow drawer is modal. A docked queue can follow the user
             // because it reserves space and has no outside-dismiss surface.
             if !shell.get_queue_docked() {

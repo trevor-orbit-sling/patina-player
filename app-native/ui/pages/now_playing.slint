@@ -223,9 +223,9 @@ export component NowPlayingPage inherits Rectangle {
                 : min(self.width * 0.45, scroll.height * 0.82, 620px);
             property <length> right-x: self.cover-edge + self.gap;
             property <length> right-width: self.width - self.right-x;
-            property <length> reading-window: root.layout == 0 ? (LyricsModel.full-list ? clamp(scroll.height * 0.48, 265px, 465px) : clamp(scroll.height * 0.44, 275px, 415px))
+            property <length> reading-window: root.layout == 0 ? clamp(scroll.height * 0.55, 265px, 495px)
                 : root.has-colour ? clamp(scroll.height * 0.42, 230px, 390px)
-                : root.layout == 2 ? clamp(scroll.height * 0.27, 180px, LyricsModel.full-list ? 300px : 250px) : 0px;
+                : root.layout == 2 ? clamp(scroll.height * 0.27, 180px, 300px) : 0px;
             property <length> reading-height: root.layout >= 0 ? self.reading-window + 2 * Theme.control + 2 * Theme.space-2 : 0px;
             property <length> deck-height: max(self.cover-edge, meta.height, controls.height) + 2 * Theme.space-4;
             property <length> deck-top: max(self.reading-height + Theme.space-4, scroll.height - self.deck-height - 2 * Theme.space-5);
