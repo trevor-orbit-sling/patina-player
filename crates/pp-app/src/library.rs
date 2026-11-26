@@ -251,10 +251,18 @@ fn quality(track: &pp_subsonic::Track) -> Option<String> {
         ) {
             return Some(format!("{suffix} {bits}/{}", rate as f64 / 1000.0));
         }
-    } else if let Some(rate) = track.bit_rate.filter(|n| *n > 0) {
-        return Some(format!("{suffix} {rate}"));
+        Some(suffix)
+    } else {
+        let bitrate = track.bit_rate.filter(|n| *n > 0).or_else(|| {
+            let bytes = track.size.filter(|n| *n > 0)?;
+            let seconds = track.duration.filter(|n| *n > 0)?;
+            Some((bytes as f64 / seconds as f64 / 125.0).round() as i64).filter(|n| *n > 0)
+        });
+        Some(bitrate.map_or_else(
+            || format!("{suffix} · bitrate unknown"),
+            |rate| format!("{suffix} {rate}"),
+        ))
     }
-    Some(suffix)
 }
 
 fn track_row(row: &Row<'_>) -> rusqlite::Result<(Track, pp_subsonic::Track)> {
@@ -1004,6 +1012,10 @@ mod tests {
         };
         assert_eq!(quality(&track).as_deref(), Some("MP3 320"));
         track.bit_depth = Some(16);
+        assert_eq!(quality(&track).as_deref(), Some("MP3 320"));
+        track.bit_rate = None;
+        track.size = Some(800_000);
+        track.duration = Some(20);
         assert_eq!(quality(&track).as_deref(), Some("MP3 320"));
         track.suffix = Some("flac".into());
         assert_eq!(quality(&track).as_deref(), Some("FLAC 16/44.1"));
