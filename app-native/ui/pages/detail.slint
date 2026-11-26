@@ -240,7 +240,7 @@ export component LibraryDetail inherits Rectangle {
         }
     }
     // The artwork is visual-only; the destination's layout remains fixed.
-    if root.cover-intent: Rectangle {
+    if root.cover-intent && (Details.loading || Details.header.title != ""): Rectangle {
         x: Theme.space-5; y: Theme.space-5; width: 152px; height: self.width;
         property <float> start-scale: Shell.cover-size / self.width;
         property <bool> glide: !Theme.reduced-motion && abs(1 - self.start-scale) > 0.02;

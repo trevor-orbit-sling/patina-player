@@ -1,6 +1,9 @@
 use pp_ui::{LyricsModel, MainWindow, Shell, WindowChrome};
 use slint::{ComponentHandle, private_unstable_api::re_exports::WindowInner};
-use std::{cell::{Cell, RefCell}, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 #[derive(Default)]
 struct History {
@@ -57,30 +60,33 @@ pub fn install(ui: &MainWindow) {
     let history = state.clone();
     let weak = ui.as_weak();
     let generation = serial.clone();
-    ui.global::<Shell>().on_navigate_cover(move |id, account, art, x, y, size| {
-        generation.set(generation.get().wrapping_add(1));
-        let token = generation.get();
-        let generation = generation.clone();
-        let history = history.clone();
-        let weak = weak.clone();
-        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-            if let Some(ui) = weak.upgrade() {
-                if generation.get() != token || ui.global::<pp_ui::Connection>().get_active_id() != account {
-                    return;
+    ui.global::<Shell>()
+        .on_navigate_cover(move |id, account, art, x, y, size| {
+            generation.set(generation.get().wrapping_add(1));
+            let token = generation.get();
+            let generation = generation.clone();
+            let history = history.clone();
+            let weak = weak.clone();
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some(ui) = weak.upgrade() {
+                    if generation.get() != token
+                        || ui.global::<pp_ui::Connection>().get_active_id() != account
+                    {
+                        return;
+                    }
+                    let shell = ui.global::<Shell>();
+                    shell.set_cover_id(id.clone());
+                    shell.set_cover_account(account);
+                    shell.set_cover_art(art);
+                    shell.set_cover_x(x);
+                    shell.set_cover_y(y);
+                    shell.set_cover_size(size);
+                    let mut h = history.borrow_mut();
+                    h.visit("Album".into(), id.to_string());
+                    h.apply(&ui);
                 }
-                let shell = ui.global::<Shell>();
-                shell.set_cover_id(id.clone());
-                shell.set_cover_account(account);
-                shell.set_cover_art(art);
-                shell.set_cover_x(x);
-                shell.set_cover_y(y);
-                shell.set_cover_size(size);
-                let mut h = history.borrow_mut();
-                h.visit("Album".into(), id.to_string());
-                h.apply(&ui);
-            }
+            });
         });
-    });
     let history = state.clone();
     let weak = ui.as_weak();
     let generation = serial.clone();
@@ -94,7 +100,9 @@ pub fn install(ui: &MainWindow) {
         // release finish before tearing down that popup and its input stack.
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(ui) = weak.upgrade() {
-                if generation.get() != token { return; }
+                if generation.get() != token {
+                    return;
+                }
                 ui.global::<Shell>().set_cover_id("".into());
                 let mut h = history.borrow_mut();
                 h.visit(page.to_string(), id.to_string());
@@ -111,7 +119,9 @@ pub fn install(ui: &MainWindow) {
         let weak = weak.clone();
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(ui) = weak.upgrade() {
-                if generation.get() != token { return; }
+                if generation.get() != token {
+                    return;
+                }
                 ui.global::<Shell>().set_cover_id("".into());
                 let mut h = state.borrow_mut();
                 h.index = h
