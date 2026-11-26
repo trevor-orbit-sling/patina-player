@@ -19,7 +19,6 @@ export global NowPlayingModel {
     callback toggle-favourite(string, bool);
 }
 component PlayerArt inherits Rectangle {
-    in property <bool> lyrics-available;
     in property <bool> panel;
     Rectangle {
         property <float> ratio: NowPlayingModel.cover.height > 0 ? NowPlayingModel.cover.width / NowPlayingModel.cover.height : 1;
@@ -30,7 +29,7 @@ component PlayerArt inherits Rectangle {
         drop-shadow-offset-y: Theme.shadow-cover.y;
         drop-shadow-color: Theme.shadow-cover.ink;
         Cover { width: parent.width; height: parent.height; border-radius: parent.border-radius; art: NowPlayingModel.cover; }
-        if root.lyrics-available: ActionSurface {
+        ActionSurface {
             border-radius: parent.border-radius;
             label: LyricsModel.open ? "Hide lyrics" : "Show lyrics";
             activated => { LyricsModel.open = !LyricsModel.open; }
@@ -40,8 +39,6 @@ component PlayerArt inherits Rectangle {
 
 component TrackDetails inherits VerticalLayout {
     in property <bool> panel;
-    in property <bool> fallback;
-    in property <string> lyric-state;
     alignment: start;
     spacing: Theme.space-1;
     Rectangle {
@@ -61,18 +58,11 @@ component TrackDetails inherits VerticalLayout {
         if NowPlayingModel.album != "": InfoControl { available-width: parent.width * 0.46; kind: "album"; name: NowPlayingModel.album; id: NowPlayingModel.album-id; label-size: Theme.text-m; }
     }
     QualityControl { x: 0px; above: root.panel; }
-    if root.fallback && LyricsModel.open && root.lyric-state == "loading": Caption { text: "Loading lyrics…"; }
-    if root.fallback && LyricsModel.open && root.lyric-state == "empty": Caption { text: "No lyrics for this song"; }
-    if root.fallback && LyricsModel.open && root.lyric-state == "error": HorizontalLayout {
-        alignment: start; spacing: Theme.space-2;
-        Caption { text: "Couldn’t load lyrics"; }
-        Button { kind: text; label: "Retry lyrics"; activated => { LyricsModel.load(Playback.queue-id); } }
-    }
+
 }
 
 component PlayerControls inherits VerticalLayout {
     in property <bool> fallback;
-    in property <bool> lyric-available;
     in property <int> layout;
     in property <length> progress-height: 36px;
     property <bool> inline-controls: (layout == 1 || layout == 2) && self.width >= 430px;
@@ -127,7 +117,7 @@ component PlayerControls inherits VerticalLayout {
             Tooltip { WrappedTooltip { message: Theme.reduced-motion ? "Spectrum is off because reduced motion is enabled" : (SpectrumModel.on ? "Turn spectrum off" : "Turn spectrum on"); } }
             activated => { SpectrumModel.explicit-choice = true; SpectrumModel.on = !SpectrumModel.on; SpectrumModel.choose(SpectrumModel.on); }
         }
-        lyric-button := Button { kind: icon; icon: Icons.mic-vocal; label: LyricsModel.open && root.lyric-available ? "Hide lyrics" : "Show lyrics"; enabled: root.lyric-available; selected: LyricsModel.open && root.lyric-available;
+        lyric-button := Button { kind: icon; icon: Icons.mic-vocal; label: LyricsModel.open ? "Hide lyrics" : "Show lyrics"; selected: LyricsModel.open;
             activated => { LyricsModel.open = !LyricsModel.open; }
         }
         Button { kind: icon; icon: Playback.muted ? Icons.volume-x : Icons.volume-2; label: Playback.muted ? "Unmute" : "Mute"; activated => { Playback.command("Mute"); } }
@@ -137,9 +127,9 @@ component PlayerControls inherits VerticalLayout {
         height: 22px;
         if Playback.playing: SpectrumView {}
     }
-    if root.fallback && Playback.queue-index >= 0 && Playback.queue-index + 1 < Playback.queue.length: next-row := ActionSurface {
+    if Playback.queue-index >= 0 && Playback.queue-index + 1 < Playback.queue.length: next-row := ActionSurface {
         pointer-model: Playback.queue-id;
-        height: Theme.row-2; border-radius: Theme.radius-s;
+        height: root.fallback ? Theme.row-2 : Theme.control; border-radius: Theme.radius-s;
         background: self.down || self.hot ? Theme.state-press : Theme.state-hover;
         property <string> next-title: Playback.queue[Playback.queue-index + 1].title;
         property <string> next-artist: Playback.queue[Playback.queue-index + 1].detail;
@@ -150,10 +140,10 @@ component PlayerControls inherits VerticalLayout {
             padding-left: Theme.space-3; padding-right: Theme.space-3; spacing: Theme.space-3;
             Glyph { source: Icons.list-start; }
             VerticalLayout { alignment: center; horizontal-stretch: 1; min-width: 0px;
-                Caption { text: "Next up"; font-size: Theme.text-xs; }
-                Label { text: next-row.next-title; font-weight: 600; }
+                if root.fallback: Caption { text: "Next up"; font-size: Theme.text-xs; }
+                Label { text: (root.fallback ? "" : "Next up · ") + next-row.next-title; font-weight: 600; }
             }
-            Caption { text: next-row.next-artist; max-width: parent.width * 0.38; }
+            if root.fallback: Caption { text: next-row.next-artist; max-width: parent.width * 0.38; }
         }
     }
 }
@@ -161,8 +151,7 @@ component PlayerControls inherits VerticalLayout {
 export component NowPlayingPage inherits Rectangle {
     property <string> current-id: Playback.queue-id;
     property <string> lyric-state: LyricsModel.id == self.current-id ? LyricsModel.state : "loading";
-    property <bool> lyric-available: self.lyric-state == "ready" && LyricsModel.lines.length > 0;
-    property <int> layout: LyricsModel.open && self.lyric-available ? LyricsModel.layout : -1;
+    property <int> layout: LyricsModel.open ? LyricsModel.layout : -1;
     property <bool> has-colour: self.layout == 1;
     property <bool> queue-docked: Shell.queue-docked;
     property <color> field: root.has-colour ? Theme.roles.primary-container : Theme.roles.surface;
@@ -202,7 +191,7 @@ export component NowPlayingPage inherits Rectangle {
         property <int> shown-layout: root.layout;
         changed shown-layout => {
             self.viewport-y = 0px;
-            if self.shown-layout < 0 && root.lyric-available { controls.focus-lyrics(); }
+            if self.shown-layout < 0 { controls.focus-lyrics(); }
         }
         scene := Rectangle {
             x: (scroll.width - self.width) / 2;
@@ -244,7 +233,7 @@ export component NowPlayingPage inherits Rectangle {
                 y: root.layout == 0 ? (parent.height - scene.cover-edge - meta.height - controls.height - 2 * Theme.space-4) / 2
                     : root.has-colour ? scene.deck-top + (scene.deck-height - self.height) / 2 : scene.narrow ? 0px : (parent.height - self.height) / 2;
                 width: scene.cover-edge; height: self.width;
-                panel: root.has-colour; lyrics-available: root.lyric-available;
+                panel: root.has-colour;
             }
             meta := TrackDetails {
                 x: root.has-colour ? scene.deck-meta-x : scene.player-x;
@@ -253,14 +242,14 @@ export component NowPlayingPage inherits Rectangle {
                     : root.layout == 2 ? (scene.height - self.height - scene.reading-height - controls.height - 2 * Theme.space-5) / 2
                     : scene.narrow ? scene.cover-edge + Theme.space-5 : (scene.height - self.height - controls.height - Theme.space-5) / 2;
                 width: root.has-colour ? scene.deck-meta-width : scene.player-width; height: self.preferred-height;
-                panel: root.has-colour; fallback: root.layout < 0; lyric-state: root.lyric-state;
+                panel: root.has-colour;
             }
             controls := PlayerControls {
                 x: root.has-colour ? scene.deck-meta-x + scene.deck-meta-width + Theme.space-4 : scene.player-x;
                 y: root.has-colour ? scene.deck-top + (scene.deck-height - self.height) / 2
                     : meta.y + meta.height + (root.layout == 2 ? scene.reading-height + 2 * Theme.space-5 : root.layout == 0 ? Theme.space-4 : Theme.space-3);
                 width: root.has-colour ? scene.width - self.x - Theme.space-4 : scene.player-width;
-                height: self.preferred-height; layout: root.layout; fallback: root.layout < 0; lyric-available: root.lyric-available;
+                height: self.preferred-height; layout: root.layout; fallback: root.layout < 0;
                 progress-height: root.layout < 0 && NowPlayingModel.waveform ? clamp(scene.cover-edge * 0.14, 48px, 88px) : 36px;
             }
             if root.layout >= 0: LyricsView {
@@ -269,7 +258,7 @@ export component NowPlayingPage inherits Rectangle {
                     : root.layout == 2 ? meta.y + meta.height + Theme.space-5 : (scene.height - self.height) / 2;
                 width: root.layout == 0 ? scene.player-x - scene.gap : scene.width - self.x;
                 height: scene.reading-height; window-height: scene.reading-window;
-                layout: root.layout; stage-width: scroll.width;
+                layout: root.layout; stage-width: scroll.width; lyric-state: root.lyric-state;
                 ink: root.has-colour ? Theme.roles.on-primary-container : Theme.roles.on-surface;
                 quiet: root.has-colour ? Theme.roles.on-primary-container.mix(root.field, 0.91) : Theme.roles.on-surface-variant.mix(root.field, 0.81);
             }
