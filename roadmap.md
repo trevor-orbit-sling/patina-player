@@ -581,6 +581,18 @@ play/queue actions work, empty shelves hide. Proof: screenshots + a test fixture
 Done: all three behaviours work by pointer and keyboard, drag/maximise/resize still work, choices
 persist; covered by `just native-interactions`. Proof: screenshots and the interaction run.
 
+### N.12 Motion pass (Trevor, 2026-11-26: yes; Sol oversees)
+
+Purposeful motion only (DESIGN.md motion rules, ui-craft S4.6): Now Playing opens with the cover
+growing from the transport thumbnail (~250 ms); album tile cover glides into the album header
+(~250 ms); tile hover lift (scale 1.02 + soft shadow, 120 ms); press squeeze 0.97 (120 ms); heart
+pop on favourite; play/pause icon morph; menus/popovers/toasts fade+scale from their origin
+(~150 ms); queue panel slide (220 ms). Instant on purpose: Jump, keyboard-initiated actions,
+scrolling, sidebar page switches, table row hover. Reduced motion keeps fades only. Transform and
+opacity only; never block input mid-animation; 180 Hz-smooth.
+Done: each animation present in light/dark, interruptible, zero dropped input; CPU idle unchanged;
+`just native-interactions` passes during playback. Proof: frame strips per animation + reduced-motion run.
+
 ### Future: AI DJ (idea, Trevor 2026-11-25; not scheduled)
 
 Similarity sources, cheapest first:
