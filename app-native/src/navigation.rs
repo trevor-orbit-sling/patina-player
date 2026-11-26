@@ -216,27 +216,26 @@ pub fn install(ui: &MainWindow) {
                     .index
                     .saturating_add_signed(delta as isize)
                     .min(h.entries.len() - 1);
-                if let Some((id, account, art, pose, from_index, from, to_index, to)) = snapshot {
-                    if h.index == from_index
-                        && target == to_index
-                        && h.entries[h.index] == from
-                        && h.entries[target] == to
-                        && shell.get_page() == from.0.as_str()
-                        && shell.get_page_id() == from.1.as_str()
-                        && from.0 == "Now Playing"
-                        && to.0 != "Now Playing"
-                        && ui.global::<Connection>().get_active_id() == account
-                        && ui.global::<Playback>().get_queue_id() == id
-                    {
-                        shell.set_player_flight_id(id);
-                        shell.set_player_flight_account(account);
-                        shell.set_player_flight_art(art);
-                        shell.set_player_source_x(pose.x);
-                        shell.set_player_source_y(pose.y);
-                        shell.set_player_source_width(pose.width);
-                        shell.set_player_source_height(pose.height);
-                        shell.set_player_flight("return".into());
-                    }
+                if let Some((id, account, art, pose, from_index, from, to_index, to)) = snapshot
+                    && h.index == from_index
+                    && target == to_index
+                    && h.entries[h.index] == from
+                    && h.entries[target] == to
+                    && shell.get_page() == from.0.as_str()
+                    && shell.get_page_id() == from.1.as_str()
+                    && from.0 == "Now Playing"
+                    && to.0 != "Now Playing"
+                    && ui.global::<Connection>().get_active_id() == account
+                    && ui.global::<Playback>().get_queue_id() == id
+                {
+                    shell.set_player_flight_id(id);
+                    shell.set_player_flight_account(account);
+                    shell.set_player_flight_art(art);
+                    shell.set_player_source_x(pose.x);
+                    shell.set_player_source_y(pose.y);
+                    shell.set_player_source_width(pose.width);
+                    shell.set_player_source_height(pose.height);
+                    shell.set_player_flight("return".into());
                 }
                 h.index = target;
                 h.apply(&ui);
