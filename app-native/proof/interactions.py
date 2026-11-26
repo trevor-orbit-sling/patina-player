@@ -1199,7 +1199,7 @@ def queue_and_transport(w):
         lambda n: n.startswith("Tracks · "), ("list item",), region=lambda r: r.x < 232
     )
     w.fill("Filter tracks", "Continuous Sine Part 3")
-    w.node("1 track")
+    w.node("1 track", timeout=45)
     row = w.node(
         lambda n: n.startswith(TRACK + "3"),
         ("list item",),

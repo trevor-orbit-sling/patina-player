@@ -258,7 +258,7 @@ def in_popup(node):
 
 
 def fuzz(w, only=None):
-    from interactions import ESC, until
+    from interactions import ESC, seed_playlist, until
 
     rng = random.Random(SEED)
     failures = []
@@ -297,6 +297,9 @@ def fuzz(w, only=None):
     def detail(kind, item, anchor):
         library_window()
         if kind == "Playlist":
+            # Earlier shuffled actions can refresh the local mirror, which
+            # removes the synthetic playlist because the fixture server lacks it.
+            seed_playlist(w)
             sidebar(w, "Playlists")
             w.fill("Filter playlists", item)
             w.click(lambda n: n.startswith(item + " · "), ("list item",))
