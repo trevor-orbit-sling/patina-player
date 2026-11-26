@@ -46,6 +46,8 @@ export component ActionSurface inherits Rectangle {
     in property <string> debug-model;
     in property <bool> tab-stop: true;
     out property <bool> pointer-focus;
+    out property <int> pointer-activations;
+    out property <int> keyboard-actions;
     in-out property <bool> selected;
     out property <bool> available: enabled && preview != PreviewState.disabled;
     out property <bool> working: busy || preview == PreviewState.busy;
@@ -69,6 +71,7 @@ export component ActionSurface inherits Rectangle {
         enabled: root.available && !root.working && root.tab-stop;
         focus-changed-event => { if !self.has-focus { root.pointer-focus = false; } }
         key-down(e) => {
+            root.keyboard-actions += 1;
             PointerInput.keyboard = true;
             root.pointer-focus = false;
             if root.key-input(e) == accept { return accept; }
@@ -82,7 +85,7 @@ export component ActionSurface inherits Rectangle {
         debug-kind: "ActionSurface";
         debug-model: root.debug-model;
         enabled: root.available && !root.working;
-        landed => { root.pointer-focus = true; if root.tab-stop { keys.focus(); } root.activated(); }
+        landed => { root.pointer-focus = true; root.pointer-activations += 1; if root.tab-stop { keys.focus(); } root.activated(); }
         double-landed => { root.double-activated(); }
         pointer(e) => {
             if e.kind == PointerEventKind.down {

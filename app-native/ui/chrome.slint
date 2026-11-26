@@ -138,6 +138,8 @@ export component Transport inherits Rectangle {
             debug-model: i == 1 || i == 3 ? Playback.queue-id : "";
             visible: Shell.window-width >= 1100px || (i > 0 && i < 4);
             y: (parent.height - self.height)/2; kind: i == 2 ? play : icon; large: true;
+            play-motion: i == 2;
+            playing: Playback.playing;
             icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Icons.repeat;
             label: i == 2 && Playback.playing ? "Pause" : action; enabled: Playback.queue-id != "";
             selected: (i == 0 && Playback.shuffle) || (i == 4 && Playback.repeat-mode != "off");
