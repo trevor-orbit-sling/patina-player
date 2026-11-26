@@ -193,7 +193,6 @@ export component Transport inherits Rectangle {
         source-x: Shell.player-source-x; source-y: Shell.player-source-y;
         source-width: Shell.player-source-width; source-height: Shell.player-source-height;
         arrived: root.arrived;
-        radius: Theme.radius-m;
         changed visual-pose => { Shell.player-pose = self.visual-pose; }
         init => { Shell.player-pose = self.visual-pose; }
     }
