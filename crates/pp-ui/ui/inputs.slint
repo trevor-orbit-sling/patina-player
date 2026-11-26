@@ -77,6 +77,7 @@ export component Slider inherits Rectangle {
     in property <bool> waveform;
     in property <bool> wheel-enabled;
     in property <bool> commit-on-release;
+    in property <string> target-id;
     // Normalised peak magnitudes. Empty peaks show the master page's plain loading bar.
     in property <[float]> peaks;
     callback changed(float);
@@ -135,6 +136,7 @@ export component Slider inherits Rectangle {
     area := TraceTouch {
         debug-name: root.label;
         debug-kind: "Slider";
+        debug-model: root.target-id;
         enabled: root.available;
         property <bool> scrubbing;
         property <float> pointer-value: clamp(self.mouse-x / max(1px,self.width), 0, 1) * root.maximum;
@@ -153,7 +155,7 @@ export component Slider inherits Rectangle {
             }
             if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && self.scrubbing {
                 self.scrubbing = false;
-                root.adjust(self.pointer-value);
+                if self.press-target-current { root.adjust(self.pointer-value); }
             }
             if e.kind == PointerEventKind.cancel { self.scrubbing = false; }
         }

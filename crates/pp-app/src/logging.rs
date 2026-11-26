@@ -30,7 +30,11 @@ pub fn init(build: crate::BuildInfo) {
     } else {
         "info"
     };
-    let filter = EnvFilter::try_from_env("PATINA_LOG").unwrap_or_else(|_| EnvFilter::new(default));
+    let mut filter =
+        EnvFilter::try_from_env("PATINA_LOG").unwrap_or_else(|_| EnvFilter::new(default));
+    if std::env::var("PATINA_DEBUG_INPUT").as_deref() == Ok("1") {
+        filter = filter.add_directive("input=info".parse().expect("valid input trace directive"));
+    }
     let _ = tracing_subscriber::registry()
         .with(filter)
         .with(

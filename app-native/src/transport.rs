@@ -8,7 +8,14 @@ use slint::ComponentHandle;
 
 pub fn install(ui: &MainWindow, ctx: &Context) {
     let commands = ctx.clone();
+    let weak = ui.as_weak();
     ui.global::<Playback>().on_command(move |action| {
+        if weak
+            .upgrade()
+            .is_some_and(|ui| ui.global::<pp_ui::InputDebug>().get_enabled())
+        {
+            tracing::info!(target: "input", event = "playback-command", %action);
+        }
         let action = action.to_string();
         commands.submit(move |app, _| async move {
             let p = app.player();
@@ -38,7 +45,14 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         commands.submit(move |app, _| async move { app.queue().play_item(id).await });
     });
     let commands = ctx.clone();
+    let weak = ui.as_weak();
     ui.global::<Playback>().on_seek(move |value, id| {
+        if weak
+            .upgrade()
+            .is_some_and(|ui| ui.global::<pp_ui::InputDebug>().get_enabled())
+        {
+            tracing::info!(target: "input", event = "playback-seek", seconds = value);
+        }
         let id = id.to_string();
         commands.submit(move |app, _| async move {
             app.player().seek(value.into(), Some(id)).await.map(|_| ())
@@ -78,9 +92,6 @@ pub fn state(app: &App, view: &View, state: &PlayerState, current: &mut Option<S
         .and_then(|i| i.track.cover_id.clone());
     view.update(move |ui| {
         let p = ui.global::<Playback>();
-        if changed {
-            pp_ui::replacing_pointer_model(&ui, p.get_queue_id().as_str());
-        }
         p.set_playing(state.status == Status::Playing);
         p.set_queue_index(state.index.clamp(-1, i32::MAX as i64) as i32);
         p.set_shuffle(state.shuffle);

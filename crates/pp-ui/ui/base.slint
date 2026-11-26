@@ -3,7 +3,6 @@ import { Theme } from "theme.slint";
 
 export global PointerInput {
     in-out property <bool> keyboard: true;
-    in-out property <string> pressed-model;
 }
 
 export enum PreviewState { rest, hover, pressed, focus, disabled, selected, busy, dragging, drop-target, invalid }
@@ -44,8 +43,7 @@ export component ActionSurface inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> label;
     in property <bool> busy;
-    in property <string> pointer-model;
-    in property <string> debug-model: pointer-model;
+    in property <string> debug-model;
     in property <bool> tab-stop: true;
     out property <bool> pointer-focus;
     in-out property <bool> selected;
@@ -89,9 +87,6 @@ export component ActionSurface inherits Rectangle {
         pointer(e) => {
             if e.kind == PointerEventKind.down {
                 PointerInput.keyboard = false;
-                PointerInput.pressed-model = root.pointer-model;
-            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
-                PointerInput.pressed-model = "";
             }
             root.pointer-input(e, self.mouse-x, self.mouse-y);
             if e.kind == PointerEventKind.move { root.pointer-moved(self.mouse-x, self.mouse-y, self.pressed); }
