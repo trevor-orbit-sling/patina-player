@@ -441,6 +441,28 @@ impl crate::CoversApi<'_> {
         .await
     }
 
+    /// Offline shelves reuse any cached rendition without connecting to the server.
+    pub async fn cached_rgba(
+        &self,
+        account: &str,
+        id: &str,
+        size: u32,
+    ) -> Result<Option<RgbaImage>, Failure> {
+        let cache = &self.0.core.covers;
+        let paths = [size, 192, 256, SIZE, 144, 96, 48, 1024]
+            .map(|edge| cache_path(&cache.dir, account, id, edge));
+        let permit = cache.decode_slot(size).await?;
+        blocking(move || {
+            let _permit = permit;
+            paths
+                .iter()
+                .find_map(|path| disk_cover(path))
+                .map(|cover| rgba(cover.bytes, size))
+                .transpose()
+        })
+        .await
+    }
+
     /// Return a decoded cover for native image widgets. Small sources retain their dimensions.
     pub async fn rgba(&self, id: &str, size: u32) -> Result<RgbaImage, Failure> {
         let permit = self.0.core.covers.decode_slot(size).await?;

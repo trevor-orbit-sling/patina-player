@@ -1,7 +1,7 @@
 use super::albums::actions::{counted, duration};
 use crate::{Context, View, model, raster};
 use pp_app::{App, player::QueueItem};
-use pp_ui::{Connection, MainWindow, QueueDrop, QueueModel, QueueRow, Shell, TracksModel};
+use pp_ui::{Connection, MainWindow, QueueDrop, QueueModel, QueueRow, Shell};
 use slint::{ComponentHandle, DataTransfer, Model, SharedString};
 use std::sync::{
     Arc,
@@ -79,8 +79,6 @@ async fn refresh(app: App, view: View, account: String, serial: Arc<AtomicU64>, 
             .into(),
         );
         if let Some(item) = current {
-            ui.global::<TracksModel>()
-                .set_current_track(item.track.id.as_str().into());
             m.set_current(row(item));
         } else {
             m.set_current(QueueRow::default());

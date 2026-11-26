@@ -36,6 +36,8 @@ export component AlbumTile inherits ActionSurface {
     in property <bool> rounded-art;
     in property <image> fallback: Icons.disc-album;
     in property <bool> playback-action: true;
+    out property <bool> contains-keyboard-focus: self.focused || self.badge-focused;
+    private property <bool> badge-focused;
     callback play();
     label: title + " · " + artist;
     width: Theme.tile; height: self.width + 46px;
@@ -68,6 +70,7 @@ export component AlbumTile inherits ActionSurface {
         // Keep the hit region mounted across the hover handoff and throughout
         // the press. A press on a still-hidden badge belongs to the tile.
         play-badge := Button {
+            changed focused => { root.badge-focused = self.focused; }
             private property <bool> opened-on-press;
             private property <bool> hover-intent: root.hot || self.hot;
             private property <bool> hover-ready;
@@ -105,6 +108,19 @@ export component AlbumTile inherits ActionSurface {
     }
 }
 
+// Three bars in a fixed box. Paused and reduced-motion rows never read the animation clock.
+export component PlayingIndicator inherits Rectangle {
+    in property <bool> playing;
+    width: 14px; height: 14px;
+    accessible-role: none;
+    private property <angle> phase: root.playing && !Theme.reduced-motion ? mod(animation-tick() / 1200ms, 1) * 360deg : 0deg;
+    for offset[i] in [0deg, 115deg, 245deg]: Rectangle {
+        x: 1px + i * 4px; y: parent.height - self.height;
+        width: 3px; height: 8px + 4px * Math.sin(root.phase + offset);
+        border-radius: 1px; background: Theme.roles.primary;
+    }
+}
+
 export enum RowKind { list, two-line, track }
 export component LibraryRow inherits ActionSurface {
     in property <RowKind> kind;
@@ -116,39 +132,41 @@ export component LibraryRow inherits ActionSurface {
     in property <image> art;
     in property <image> icon;
     in property <bool> current;
+    in property <bool> playing;
     in property <image> art-fallback: Icons.disc-album;
     in property <bool> rounded-art;
     in property <bool> dragging;
     in property <bool> drop-target;
     private property <bool> lifted: dragging || root.preview == PreviewState.dragging;
     private property <bool> target: drop-target || root.preview == PreviewState.drop-target;
-    private property <bool> tinted: root.on || (current && kind != RowKind.track);
+    private property <bool> tinted: (kind != RowKind.track && root.on) || (kind == RowKind.list && current);
     private property <color> ink: !root.available ? Theme.ink-disabled : tinted ? Theme.roles.on-secondary-container : Theme.roles.on-surface;
     label: title + (artist == "" ? "" : " · " + artist) + (time == "" ? "" : " · " + time);
     Tooltip { WrappedTooltip { message: root.label; } }
     accessible-role: list-item; accessible-item-selectable: true; accessible-item-selected: root.on;
     height: kind == RowKind.two-line ? Theme.row-2 : Theme.row;
     border-radius: Theme.radius-s;
-    background: lifted ? Theme.roles.surface-container-highest : tinted ? Theme.roles.secondary-container :
+    background: lifted ? Theme.roles.surface-container-highest : root.focused && root.kind != RowKind.list ? Theme.state-hover : tinted ? Theme.roles.secondary-container :
         root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
     border-color: Theme.roles.primary; border-width: target ? 2px : 0px;
     drop-shadow-blur: lifted ? Theme.shadow-float.blur : 0px;
     drop-shadow-offset-y: lifted ? Theme.shadow-float.y : 0px; drop-shadow-color: Theme.shadow-float.ink;
     HorizontalLayout {
         padding-left: Theme.space-2; padding-right: Theme.space-2; spacing: Theme.space-3;
-        if root.kind == RowKind.track: Rectangle { width: 24px; if root.current: Glyph { source: Icons.play; ink: Theme.roles.primary; } if !root.current: Caption { text: root.number; } }
+        if root.kind == RowKind.track: Rectangle { width: 24px; if root.current: PlayingIndicator { playing: root.playing; } if !root.current: Caption { text: root.number; } }
         if root.kind != RowKind.list: Cover {
             y: (parent.height - self.height) / 2; art: root.art; width: root.kind == RowKind.track ? 24px : 36px; height: self.width; fallback: root.art-fallback; border-radius: root.rounded-art ? self.width / 2 : Theme.radius-xs;
         }
         if root.kind == RowKind.list && root.icon.width > 0: Glyph { y: (parent.height - self.height) / 2; source: root.icon; ink: root.ink; }
         VerticalLayout {
             horizontal-stretch: 3; min-width: 0px; preferred-width: 0px; alignment: center;
-            Label { text: root.title; font-weight: root.current ? 650 : 550; color: root.current && root.kind == RowKind.track ? Theme.roles.primary : root.ink; }
+            Label { text: root.title; font-weight: 550; color: root.current && root.kind != RowKind.list ? Theme.roles.primary : root.ink; }
             if root.kind == RowKind.two-line: Caption { text: root.artist; color: root.tinted ? root.ink : Theme.roles.on-surface-variant; }
         }
         if root.kind == RowKind.track: Caption { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: root.artist; }
         if root.kind == RowKind.track: Caption { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: root.album; }
         if root.time != "": Caption { text: root.time; min-width: 34px; horizontal-stretch: 0; font-size: Theme.text-xs; horizontal-alignment: right; }
-        if root.kind == RowKind.two-line: Glyph { opacity: root.hot || root.lifted ? 1 : 0; y: (parent.height - self.height) / 2; source: Icons.grip-vertical; }
+        if root.kind == RowKind.two-line && root.current: PlayingIndicator { y: (parent.height - self.height) / 2; playing: root.playing; }
+        if root.kind == RowKind.two-line && !root.current: Glyph { opacity: root.hot || root.lifted ? 1 : 0; y: (parent.height - self.height) / 2; source: Icons.grip-vertical; }
     }
 }

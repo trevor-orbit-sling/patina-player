@@ -1,6 +1,8 @@
 //! Async Subsonic client. Create one client per server and user. Keep authenticated
 //! media URLs inside Rust: both a token/salt pair and an API key are credentials.
 #![forbid(unsafe_code)]
+mod activity;
+pub use activity::{ActivitySnapshot, RequestActivity};
 mod credentials;
 mod info;
 mod models;
@@ -70,6 +72,7 @@ pub struct ConnectionOptions {
 #[derive(Clone)]
 pub struct Client {
     http: reqwest::Client,
+    activity: RequestActivity,
     base: Url,
     username: String,
     mode: AuthMode,
@@ -174,6 +177,7 @@ impl Client {
             .map_err(transport)?;
         Ok(Self {
             http,
+            activity: RequestActivity::default(),
             base,
             username: username.into(),
             mode,
@@ -193,6 +197,14 @@ impl Client {
     }
     pub fn username(&self) -> &str {
         &self.username
+    }
+
+    pub fn activity(&self) -> RequestActivity {
+        self.activity.clone()
+    }
+    pub fn with_activity(mut self, activity: RequestActivity) -> Self {
+        self.activity = activity;
+        self
     }
 
     pub fn options(&self) -> &ConnectionOptions {
@@ -351,13 +363,17 @@ impl Client {
             _ => Err(Error::Protocol("unknown response status")),
         }
     }
-    async fn body(&self, method: &str, params: &[(&str, &str)]) -> Result<Value> {
-        let (_, data) = self.response(method, params).await?;
-        self.envelope(&data)
+    async fn body(&self, method: &'static str, params: &[(&str, &str)]) -> Result<Value> {
+        self.activity
+            .observe(method, async {
+                let (_, data) = self.response(method, params).await?;
+                self.envelope(&data)
+            })
+            .await
     }
     async fn field<T: DeserializeOwned>(
         &self,
-        method: &str,
+        method: &'static str,
         key: &str,
         params: &[(&str, &str)],
     ) -> Result<T> {
@@ -371,7 +387,7 @@ impl Client {
     }
     async fn list<T: DeserializeOwned>(
         &self,
-        method: &str,
+        method: &'static str,
         key: &str,
         items: &str,
         params: &[(&str, &str)],
@@ -504,18 +520,22 @@ impl Client {
         .await
     }
     pub async fn get_cover_art(&self, id: &str, size: u32) -> Result<Vec<u8>> {
-        let (headers, data) = self
-            .response("getCoverArt", &[("id", id), ("size", &size.to_string())])
-            .await?;
-        let json = headers
-            .get(CONTENT_TYPE)
-            .and_then(|s| s.to_str().ok())
-            .is_some_and(|s| s.contains("json"));
-        if json || data.first() == Some(&b'{') {
-            self.envelope(&data)?;
-            return Err(Error::Protocol("expected cover art"));
-        }
-        Ok(data.to_vec())
+        self.activity
+            .observe("getCoverArt", async {
+                let (headers, data) = self
+                    .response("getCoverArt", &[("id", id), ("size", &size.to_string())])
+                    .await?;
+                let json = headers
+                    .get(CONTENT_TYPE)
+                    .and_then(|s| s.to_str().ok())
+                    .is_some_and(|s| s.contains("json"));
+                if json || data.first() == Some(&b'{') {
+                    self.envelope(&data)?;
+                    return Err(Error::Protocol("expected cover art"));
+                }
+                Ok(data.to_vec())
+            })
+            .await
     }
     pub fn stream_url(
         &self,
@@ -537,64 +557,72 @@ impl Client {
     /// asked for `format`. The Subsonic API has no list of formats, and a server asked for one it
     /// cannot make answers with something else, so the bytes are the only honest answer.
     pub async fn stream_head(&self, id: &str, format: &str, max_bit_rate: u32) -> Result<Vec<u8>> {
-        let url = self.stream_url(id, Some(max_bit_rate), Some(format));
-        let mut response = self
-            .http
-            .get(url.as_url().clone())
-            .timeout(Duration::from_secs(8))
-            .send()
+        self.activity
+            .observe("stream", async {
+                let url = self.stream_url(id, Some(max_bit_rate), Some(format));
+                let mut response = self
+                    .http
+                    .get(url.as_url().clone())
+                    .timeout(Duration::from_secs(8))
+                    .send()
+                    .await
+                    .map_err(transport)?;
+                let status = response.status();
+                if !status.is_success() {
+                    return Err(Error::Server {
+                        code: status.as_u16(),
+                        message: "HTTP request failed".into(),
+                    });
+                }
+                let mut head = Vec::new();
+                while head.len() < 256
+                    && let Some(chunk) = response.chunk().await.map_err(transport)?
+                {
+                    head.extend_from_slice(&chunk);
+                }
+                head.truncate(4096);
+                Ok(head)
+            })
             .await
-            .map_err(transport)?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(Error::Server {
-                code: status.as_u16(),
-                message: "HTTP request failed".into(),
-            });
-        }
-        let mut head = Vec::new();
-        while head.len() < 256
-            && let Some(chunk) = response.chunk().await.map_err(transport)?
-        {
-            head.extend_from_slice(&chunk);
-        }
-        head.truncate(4096);
-        Ok(head)
     }
     /// Check a format through the optional OpenSubsonic transcoding extension.
     pub async fn supports_transcode(&self, id: &str, format: &str) -> Result<bool> {
-        let container = if format == "opus" { "ogg" } else { format };
-        let profile = serde_json::json!({
-            "name": "Patina Player",
-            "platform": "Linux",
-            "maxAudioBitrate": 192000,
-            "maxTranscodingAudioBitrate": 192000,
-            "directPlayProfiles": [],
-            "transcodingProfiles": [{
-                "container": container, "audioCodec": format,
-                "protocol": "http", "maxAudioChannels": 2
-            }]
-        });
-        let result = self
-            .http
-            .post(self.url(
-                "getTranscodeDecision",
-                &[("mediaId", id), ("mediaType", "song")],
-            ))
-            .timeout(Duration::from_secs(4))
-            .header(CONTENT_TYPE, "application/json")
-            .body(profile.to_string())
-            .send()
+        self.activity
+            .observe("getTranscodeDecision", async {
+                let container = if format == "opus" { "ogg" } else { format };
+                let profile = serde_json::json!({
+                    "name": "Patina Player",
+                    "platform": "Linux",
+                    "maxAudioBitrate": 192000,
+                    "maxTranscodingAudioBitrate": 192000,
+                    "directPlayProfiles": [],
+                    "transcodingProfiles": [{
+                        "container": container, "audioCodec": format,
+                        "protocol": "http", "maxAudioChannels": 2
+                    }]
+                });
+                let result = self
+                    .http
+                    .post(self.url(
+                        "getTranscodeDecision",
+                        &[("mediaId", id), ("mediaType", "song")],
+                    ))
+                    .timeout(Duration::from_secs(4))
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(profile.to_string())
+                    .send()
+                    .await
+                    .map_err(transport)?;
+                if !result.status().is_success() {
+                    return Err(Error::Protocol("transcoding discovery failed"));
+                }
+                let data = result.bytes().await.map_err(transport)?;
+                let response = self.envelope(&data)?;
+                let decision = &response["transcodeDecision"];
+                Ok(decision["canTranscode"].as_bool() == Some(true)
+                    && decision["transcodeStream"]["codec"].as_str() == Some(format))
+            })
             .await
-            .map_err(transport)?;
-        if !result.status().is_success() {
-            return Err(Error::Protocol("transcoding discovery failed"));
-        }
-        let data = result.bytes().await.map_err(transport)?;
-        let response = self.envelope(&data)?;
-        let decision = &response["transcodeDecision"];
-        Ok(decision["canTranscode"].as_bool() == Some(true)
-            && decision["transcodeStream"]["codec"].as_str() == Some(format))
     }
 
     pub fn download_url(&self, id: &str) -> MediaUrl {
@@ -627,7 +655,7 @@ impl Client {
                 .map_err(|_| Error::Protocol("invalid play queue")),
         }
     }
-    async fn write(&self, method: &str, params: &[(&str, &str)]) -> Result<()> {
+    async fn write(&self, method: &'static str, params: &[(&str, &str)]) -> Result<()> {
         if self.options.write_policy == WritePolicy::Deny {
             return Err(Error::WriteDenied);
         }
@@ -644,7 +672,7 @@ impl Client {
         }
         self.write("scrobble", &params).await
     }
-    async fn update_star(&self, method: &str, target: StarTarget<'_>) -> Result<()> {
+    async fn update_star(&self, method: &'static str, target: StarTarget<'_>) -> Result<()> {
         let pair = match target {
             StarTarget::Track(id) => ("id", id),
             StarTarget::Album(id) => ("albumId", id),

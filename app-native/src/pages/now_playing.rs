@@ -25,6 +25,45 @@ pub fn patch_ui(
 }
 
 pub fn install(ui: &MainWindow, ctx: &Context) {
+    let pictures = ctx.clone();
+    let window = ui.as_weak();
+    ui.global::<NowPlayingModel>().on_load_next(move |id| {
+        let Some(ui) = window.upgrade() else { return };
+        let page = ui.global::<NowPlayingModel>();
+        if page.get_next_art_id() == id {
+            return;
+        }
+        page.set_next_art_id(id.clone());
+        page.set_next_art(Default::default());
+        if id.is_empty() {
+            return;
+        }
+        let account = ui.global::<pp_ui::Connection>().get_active_id().to_string();
+        pictures.submit(move |app, view| async move {
+            tokio::spawn(async move {
+                let Ok(queue) = app.queue().items().await else {
+                    return;
+                };
+                let cover = queue
+                    .into_iter()
+                    .find(|row| row.queue_id == id.as_str())
+                    .and_then(|row| row.track.cover_id);
+                if let Some(cover) = cover
+                    && let Ok(pixels) = app.covers().rgba(&cover, 48).await
+                {
+                    view.update(move |ui| {
+                        let page = ui.global::<NowPlayingModel>();
+                        if page.get_next_art_id() == id
+                            && ui.global::<pp_ui::Connection>().get_active_id() == account
+                        {
+                            page.set_next_art(raster(pixels));
+                        }
+                    });
+                }
+            });
+            Ok(())
+        });
+    });
     let favourite = ctx.clone();
     ui.global::<NowPlayingModel>()
         .on_toggle_favourite(move |id, value| {

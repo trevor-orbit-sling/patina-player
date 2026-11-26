@@ -142,7 +142,7 @@ async fn read(app: &App, view: &View, source: &str) -> Result<(), Failure> {
                                 artist: artist.into(),
                                 artist_id: artist_id.into(),
                                 favourite,
-                                art: Default::default(),
+                                ..Default::default()
                             })
                             .collect(),
                     ),

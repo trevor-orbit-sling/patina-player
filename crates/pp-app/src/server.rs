@@ -550,8 +550,13 @@ impl Accounts {
     pub async fn write_client(&self) -> Result<Client, Failure> {
         let mut server = self.active().ok_or_else(signed_out)?.server;
         server.options.write_policy = pp_subsonic::WritePolicy::Allow;
+        let (id, cached) = self.client().await?;
+        if id != server.id {
+            return Err(signed_out());
+        }
+        let activity = cached.activity();
         let store = self.credentials.clone();
-        blocking(move || server.reconnect(&*store).map_err(Into::into)).await
+        blocking(move || Ok(server.reconnect(&*store)?.with_activity(activity))).await
     }
 }
 
@@ -846,6 +851,20 @@ pub(crate) fn diagnostics_last_sync(state: &Accounts) -> Option<serde_json::Valu
 }
 
 impl crate::ServerApi<'_> {
+    /// Reading the popover never constructs a client or touches the keyring or network.
+    pub async fn recent_activity(&self, account: &str) -> pp_subsonic::ActivitySnapshot {
+        self.0
+            .core
+            .accounts
+            .client
+            .lock()
+            .await
+            .as_ref()
+            .filter(|(id, _)| id == account)
+            .map(|(_, client)| client.activity().snapshot())
+            .unwrap_or_default()
+    }
+
     pub async fn writes(&self, id: String) -> Result<Writes, Failure> {
         let state = &self.0.core.accounts;
         let db = state.db.clone();

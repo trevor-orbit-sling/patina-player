@@ -20,14 +20,16 @@ export { LyricsModel, LyricLine } from "pages/lyrics.slint";
 export { QualityModel } from "pages/quality.slint";
 export { NowPlayingModel } from "pages/now_playing.slint";
 import { AlbumsPage } from "pages/albums.slint"; export { Catalog, CatalogItem } from "pages/catalog.slint";
+import { ForYouPage } from "pages/for_you.slint"; export { ForYouModel, PersonalShelf } from "pages/for_you.slint";
 import { HomePage } from "pages/home.slint";
 import { SettingsPage } from "pages/settings.slint";
 import { Theme, Icons, EmptyState } from "../../crates/pp-ui/ui/patina.slint";
 export { HomeModel, RecordTile, HomeShelf } from "pages/home.slint";
 export { Appearance, Setting, Choice } from "pages/appearance.slint";
-export { Connection } from "pages/onboarding.slint";
+export { Connection, ServerRequestRow } from "pages/onboarding.slint";
 component PageHost inherits Rectangle {
     if Shell.page == "Now Playing": NowPlayingPage {}
+    if Shell.page == "For You": ForYouPage {}
     if Shell.page == "Home": HomePage {}
     if Shell.page == "Settings": SettingsPage {}
     if Shell.page == "Albums": AlbumsPage {}
@@ -40,7 +42,7 @@ component PageHost inherits Rectangle {
     if Shell.page == "Artist": ArtistPage {}
     if Shell.page == "Playlist": PlaylistPage {}
     if Shell.page == "Genre": GenrePage {}
-    if Shell.page != "Home" && Shell.page != "Settings" && Shell.page != "Now Playing" && Shell.page != "Albums" && Shell.page != "Artists" && Shell.page != "Album artists" && Shell.page != "Genres" && Shell.page != "Playlists" && Shell.page != "Tracks" && Shell.page != "Album" && Shell.page != "Artist" && Shell.page != "Playlist" && Shell.page != "Genre": EmptyState { title: Shell.page; message: "This screen is in development."; icon: Icons.disc-album; }
+    if Shell.page != "For You" && Shell.page != "Home" && Shell.page != "Settings" && Shell.page != "Now Playing" && Shell.page != "Albums" && Shell.page != "Artists" && Shell.page != "Album artists" && Shell.page != "Genres" && Shell.page != "Playlists" && Shell.page != "Tracks" && Shell.page != "Album" && Shell.page != "Artist" && Shell.page != "Playlist" && Shell.page != "Genre": EmptyState { title: Shell.page; message: "This screen is in development."; icon: Icons.disc-album; }
     if Developer.open: DeveloperOverlay { x: root.width - self.width - Theme.space-3; y: Theme.space-3; z: 5; }
 
 }

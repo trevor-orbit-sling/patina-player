@@ -429,12 +429,6 @@ impl Load {
             .collect();
         let album_order = self.query.route == "Album";
         let label = counted(page.total, "track", "tracks");
-        let current_track = app
-            .player()
-            .state()
-            .current
-            .map(|q| q.track.id)
-            .unwrap_or_default();
         let check = current.clone();
         view.update(move |ui| {
             if !check(&ui) {
@@ -464,7 +458,6 @@ impl Load {
             m.set_offset(start);
             m.set_total(page.total as i32);
             m.set_count(label.into());
-            m.set_current_track(current_track.into());
             m.set_error("".into());
         });
         // Adjacent songs usually share artwork. Decode once per block and share
@@ -535,24 +528,11 @@ async fn selected_ids(
 pub fn install(ui: &MainWindow, ctx: &Context) {
     let state = Rc::new(RefCell::new(Table::default()));
     let m = ui.global::<TracksModel>();
-    {
-        let ctx = ctx.clone();
-        m.on_refresh_current(move || {
-            ctx.submit(|app, view| async move {
-                let current = app.player().state().current;
-                let (queue_id, track_id) = current
-                    .map(|item| (item.queue_id, item.track.id))
-                    .unwrap_or_default();
-                view.update(move |ui| {
-                    if ui.global::<pp_ui::Playback>().get_queue_id() == queue_id {
-                        ui.global::<TracksModel>()
-                            .set_current_track(track_id.into());
-                    }
-                });
-                Ok(())
-            });
-        });
-    }
+    m.on_index_of(|rows, id| {
+        rows.iter()
+            .position(|row| row.id == id)
+            .map_or(-1, |index| index as i32)
+    });
     {
         let weak = ui.as_weak();
         let state = state.clone();

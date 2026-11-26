@@ -1,7 +1,7 @@
 //! Paged, offline UI projections of the mirror. FTS ranking and the sync writer stay in pp-library.
 use crate::App;
 use crate::server::{Failure, blocking};
-pub use pp_library::Kind;
+pub use pp_library::{HistoryKind, Kind};
 use pp_library::{Item, Shelf};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, params};
 use serde::{Deserialize, Serialize};
@@ -12,19 +12,8 @@ use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 pub(crate) struct Mirror(PathBuf);
 
 impl Mirror {
-    pub fn new(config_dir: &Path) -> Result<Self, Failure> {
-        let mirror = Self(config_dir.join("library.sqlite"));
-        mirror.writer()?.execute_batch(
-            "CREATE TABLE IF NOT EXISTS patina_track_favourites (
-            server TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE, track TEXT NOT NULL, favourite INTEGER NOT NULL,
-            PRIMARY KEY (server,track)
-        ) WITHOUT ROWID;
-        CREATE TABLE IF NOT EXISTS patina_track_plays (
-            server TEXT NOT NULL, track TEXT NOT NULL, played INTEGER NOT NULL, plays INTEGER NOT NULL,
-            PRIMARY KEY(server,track)
-        ) WITHOUT ROWID;",
-        )?;
-        Ok(mirror)
+    pub fn new(config_dir: &Path) -> Self {
+        Self(config_dir.join("library.sqlite"))
     }
 
     fn writer(&self) -> Result<Connection, Failure> {
@@ -47,11 +36,6 @@ impl Mirror {
                 "That track is no longer in the library.",
             ));
         }
-        Ok(())
-    }
-
-    pub fn record_play(&self, server: &str, track: &str) -> Result<(), Failure> {
-        self.writer()?.execute("INSERT INTO patina_track_plays(server,track,played,plays) VALUES(?1,?2,unixepoch(),1) ON CONFLICT(server,track) DO UPDATE SET played=excluded.played,plays=plays+1", params![server,track])?;
         Ok(())
     }
 
@@ -260,10 +244,24 @@ fn quality(track: &pp_subsonic::Track) -> Option<String> {
         .as_deref()
         .filter(|suffix| !suffix.is_empty())?
         .to_uppercase();
-    match (track.bit_depth, track.sampling_rate, track.bit_rate) {
-        (Some(bits), Some(rate), _) => Some(format!("{suffix} {bits}/{}", rate as f64 / 1000.0)),
-        (_, _, Some(rate)) if rate > 0 => Some(format!("{suffix} {rate} kbps")),
-        _ => Some(suffix),
+    if crate::quality::LOSSLESS.contains(&suffix.to_ascii_lowercase().as_str()) {
+        if let (Some(bits), Some(rate)) = (
+            track.bit_depth.filter(|n| *n > 0),
+            track.sampling_rate.filter(|n| *n > 0),
+        ) {
+            return Some(format!("{suffix} {bits}/{}", rate as f64 / 1000.0));
+        }
+        Some(suffix)
+    } else {
+        let bitrate = track.bit_rate.filter(|n| *n > 0).or_else(|| {
+            let bytes = track.size.filter(|n| *n > 0)?;
+            let seconds = track.duration.filter(|n| *n > 0)?;
+            Some((bytes as f64 / seconds as f64 / 125.0).round() as i64).filter(|n| *n > 0)
+        });
+        Some(bitrate.map_or_else(
+            || format!("{suffix} · bitrate unknown"),
+            |rate| format!("{suffix} {rate}"),
+        ))
     }
 }
 
@@ -580,6 +578,18 @@ macro_rules! list {
     };
 }
 
+pub enum PersonalEntry {
+    Album(Album),
+    Track(Track),
+}
+
+pub struct PersonalShelf {
+    pub albums: bool,
+    pub has_repeat_albums: bool,
+    pub kind: HistoryKind,
+    pub entries: Vec<PersonalEntry>,
+}
+
 #[derive(Serialize)]
 pub struct HomeShelf {
     pub id: &'static str,
@@ -774,6 +784,53 @@ impl crate::LibraryApi<'_> {
     }, Counts::default()).await
     }
 
+    pub async fn for_you(
+        &self,
+        account: String,
+        force: bool,
+        repeat_albums: bool,
+    ) -> Result<Vec<PersonalShelf>, Failure> {
+        let app = self.0.clone();
+        blocking(move || {
+            let ranked = app.core.accounts.library.for_you(&account, force)?;
+            let conn = app.core.mirror.open()?;
+            let tx = conn.unchecked_transaction()?;
+            let mut shelves = Vec::new();
+            for shelf in ranked {
+                let has_repeat_albums = !shelf.repeat_albums.is_empty();
+                let show_repeat_albums = has_repeat_albums && repeat_albums;
+                let albums = show_repeat_albums
+                    || matches!(
+                        shelf.kind,
+                        HistoryKind::NeverPlayed | HistoryKind::NewUnplayed
+                    );
+                let mut entries = Vec::new();
+                for id in if show_repeat_albums {
+                    shelf.repeat_albums
+                } else {
+                    shelf.ids
+                } {
+                    let entry = if albums {
+                        read_one::<Album>(&tx, &account, &id)?.map(PersonalEntry::Album)
+                    } else {
+                        read_one::<Track>(&tx, &account, &id)?.map(PersonalEntry::Track)
+                    };
+                    entries.extend(entry);
+                }
+                if !entries.is_empty() {
+                    shelves.push(PersonalShelf {
+                        albums,
+                        has_repeat_albums,
+                        kind: shelf.kind,
+                        entries,
+                    });
+                }
+            }
+            Ok(shelves)
+        })
+        .await
+    }
+
     pub async fn home(&self) -> Result<Vec<HomeShelf>, Failure> {
         let app = self.0;
         let accounts = app.core.accounts.library.clone();
@@ -957,6 +1014,28 @@ mod tests {
     use pp_subsonic::{AuthMode, Client, ConnectionOptions, Secret, ServerInfo};
 
     #[test]
+    fn quality_uses_bitrate_for_lossy_sources() {
+        let mut track = pp_subsonic::Track {
+            suffix: Some("mp3".into()),
+            bit_depth: Some(0),
+            sampling_rate: Some(44100),
+            bit_rate: Some(320),
+            ..Default::default()
+        };
+        assert_eq!(quality(&track).as_deref(), Some("MP3 320"));
+        track.bit_depth = Some(16);
+        assert_eq!(quality(&track).as_deref(), Some("MP3 320"));
+        track.bit_rate = None;
+        track.size = Some(800_000);
+        track.duration = Some(20);
+        assert_eq!(quality(&track).as_deref(), Some("MP3 320"));
+        track.suffix = Some("flac".into());
+        assert_eq!(quality(&track).as_deref(), Some("FLAC 16/44.1"));
+        track.bit_depth = None;
+        assert_eq!(quality(&track).as_deref(), Some("FLAC"));
+    }
+
+    #[test]
     fn track_credits_keep_server_order_and_fall_back_to_legacy_artist() {
         let raw = pp_subsonic::Track {
             artists: vec![
@@ -997,7 +1076,7 @@ mod tests {
     fn offline_pages_count_matches_and_preserve_playlist_duplicates() {
         let temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
         let lib = pp_library::Library::open(temp.path().join("library.sqlite")).unwrap();
-        let mirror = Mirror::new(temp.path()).unwrap();
+        let mirror = Mirror::new(temp.path());
         let client = Client::new(
             "http://127.0.0.1:4533",
             "identity",
@@ -1076,8 +1155,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["t1", "t2"]
         );
-        mirror.record_play("one", "t2").unwrap();
-        mirror.record_play("one", "t2").unwrap();
+        lib.record_play("one", "t2").unwrap();
+        lib.record_play("one", "t2").unwrap();
         let (recent, plays): (bool, i64) = conn.query_row(
             "SELECT played >= unixepoch('now') - 86400, plays FROM patina_track_plays WHERE server=?1 AND track=?2",
             params!["one", "t2"], |row| Ok((row.get(0)?, row.get(1)?)),

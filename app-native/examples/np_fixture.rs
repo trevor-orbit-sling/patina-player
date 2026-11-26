@@ -215,6 +215,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(second) = env::var_os("PP_FIXTURE_NEXT_COVER") {
         let next = artwork(&PathBuf::from(second))?;
         let art = [(cover, blur), next];
+        let thumbs = [art[0].0.clone(), art[1].0.clone()];
+        let thumb_window = ui.as_weak();
+        ui.global::<NowPlayingModel>().on_load_next(move |id| {
+            if let Some(ui) = thumb_window.upgrade() {
+                let model = ui.global::<NowPlayingModel>();
+                let index = id
+                    .strip_prefix("fixture-")
+                    .and_then(|v| v.parse::<usize>().ok());
+                model.set_next_art_id(id);
+                model.set_next_art(index.map(|n| thumbs[n % 2].clone()).unwrap_or_default());
+            }
+        });
         let saved_lines = lyrics.get_lines();
         let titles = ["The Long Way Home", "After the Rain", "Field Notes"];
         player.set_queue(ModelRc::new(VecModel::from(

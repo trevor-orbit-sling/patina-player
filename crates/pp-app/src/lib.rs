@@ -72,7 +72,7 @@ impl App {
         build: BuildInfo,
     ) -> Result<Self, Failure> {
         let accounts = server::Accounts::open(config_dir)?;
-        let mirror = library::Mirror::new(config_dir)?;
+        let mirror = library::Mirror::new(config_dir);
         let prefs = prefs::Prefs::load(config_dir);
         let audio_cache = player::AudioCache::new(cache_dir.to_owned(), prefs.get().audio_cache_mb);
         let settings = Arc::new(settings::Settings::load(config_dir));
@@ -82,7 +82,7 @@ impl App {
             spectrum.analyzer.clone(),
             settings.clone(),
             events.clone(),
-            mirror.clone(),
+            accounts.library.clone(),
         )
         .map_err(|_| Failure::new("worker", "Could not start the playback worker."))?;
         let app = Self {

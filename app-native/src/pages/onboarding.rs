@@ -1,6 +1,6 @@
 use crate::{Context, View, model};
 use pp_app::{App, server::Credentials};
-use pp_ui::{Connection, Entry, MainWindow, Shell};
+use pp_ui::{Connection, Entry, MainWindow, ServerRequestRow, Shell};
 use slint::ComponentHandle;
 
 pub async fn accounts(app: &App, view: &View) {
@@ -49,6 +49,49 @@ pub async fn accounts(app: &App, view: &View) {
     });
 }
 pub fn install(ui: &MainWindow, ctx: &Context) {
+    let activity = ctx.clone();
+    let window = ui.as_weak();
+    ui.global::<Connection>().on_refresh_activity(move || {
+        let Some(ui) = window.upgrade() else { return };
+        let account = ui.global::<Connection>().get_active_id().to_string();
+        activity.submit(move |app, view| async move {
+            let snapshot = app.server().recent_activity(&account).await;
+            view.update(move |ui| {
+                let c = ui.global::<Connection>();
+                if c.get_active_id() != account {
+                    return;
+                }
+                let count = super::albums::actions::counted;
+                c.set_activity_summary(
+                    format!(
+                        "{} · {} · avg {} ms",
+                        count(snapshot.requests as i64, "request", "requests"),
+                        count(snapshot.errors as i64, "error", "errors"),
+                        snapshot.average_ms
+                    )
+                    .into(),
+                );
+                c.set_activity(model(
+                    snapshot
+                        .rows
+                        .into_iter()
+                        .map(|r| ServerRequestRow {
+                            age: if r.age_secs == 0 {
+                                "Just now".into()
+                            } else {
+                                format!("{}s ago", r.age_secs).into()
+                            },
+                            operation: r.operation.into(),
+                            ok: r.ok,
+                            duration: format!("{} ms", r.duration_ms).into(),
+                        })
+                        .collect(),
+                ));
+                c.set_activity_account(account.into());
+            });
+            Ok(())
+        });
+    });
     let submit = ctx.clone();
     let weak = ui.as_weak();
     ui.global::<Connection>().on_submit(move |save| {

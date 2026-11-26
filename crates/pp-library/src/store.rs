@@ -250,6 +250,14 @@ impl<'a, 'db> Batch<'a, 'db> {
                 &t,
                 None,
             )?;
+            if let Some(played) = &t.played {
+                self.tx
+                    .prepare_cached(
+                        "INSERT OR IGNORE INTO play_history(server,track,played)
+                    SELECT ?1,?2,unixepoch(?3) WHERE unixepoch(?3) IS NOT NULL",
+                    )?
+                    .execute(params![self.server, t.id, played])?;
+            }
             self.tags(row, &t.genres, t.genre.as_deref())?;
             self.credits(row, "track", &t.artists, t.artist_id.as_deref())?;
             self.credits(row, "album", album_refs, a.artist_id.as_deref())?;
