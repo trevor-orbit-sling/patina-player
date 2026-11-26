@@ -204,6 +204,7 @@ def main():
         seed(session)
         views = config / "views.json"
         data = json.loads(views.read_text())
+        data["ui"].pop("lyrics", None)  # Use the default large cover on replay.
         data["ui"].update(spectrum={"on": False}, nowPlaying={"movingBackground": False})
         views.write_text(json.dumps(data))
         reduced_motion(session, False)
