@@ -109,14 +109,20 @@ fn ranked(db: &Connection, server: &str, now: i64, kind: HistoryKind) -> Result<
         HistoryKind::Rediscover => "WITH listened AS (
             SELECT track,sum(plays) AS total,max(played) AS latest FROM play_history
             WHERE server=?1 GROUP BY track
-            HAVING latest<=unixepoch(?2,'unixepoch','-3 months','floor')
-        ) SELECT i.id FROM listened CROSS JOIN items i ON i.id=listened.track
+        ), candidates(track) AS (
+            SELECT track FROM listened
+            UNION SELECT id FROM items WHERE server=?1 AND kind='track' AND starred IS NOT NULL
+            UNION SELECT track FROM patina_track_favourites WHERE server=?1 AND favourite
+        ) SELECT i.id FROM candidates CROSS JOIN items i ON i.id=candidates.track
+            LEFT JOIN listened h ON h.track=i.id
             LEFT JOIN patina_track_plays p ON p.server=i.server AND p.track=i.id
             LEFT JOIN patina_track_favourites f ON f.server=i.server AND f.track=i.id
             WHERE i.server=?1 AND i.kind='track'
-              AND (coalesce(f.favourite,i.starred IS NOT NULL) OR max(listened.total,i.plays+coalesce(p.plays,0))>=3)
+              AND (coalesce(f.favourite,i.starred IS NOT NULL) OR max(coalesce(h.total,0),i.plays+coalesce(p.plays,0))>=3)
+              AND coalesce(h.latest, CASE WHEN i.plays=0 THEN unixepoch(coalesce(i.starred,i.created)) END)
+                    <= unixepoch(?2,'unixepoch','-3 months','floor')
             ORDER BY coalesce(f.favourite,i.starred IS NOT NULL) DESC,
-                     max(listened.total,i.plays+coalesce(p.plays,0)) DESC,i.folded,i.id LIMIT 6".into(),
+                     max(coalesce(h.total,0),i.plays+coalesce(p.plays,0)) DESC,i.folded,i.id LIMIT 6".into(),
         HistoryKind::NeverPlayed | HistoryKind::NewUnplayed => {
             let (window, order) = if kind == HistoryKind::NewUnplayed {
                 ("AND unixepoch(i.created) BETWEEN ?2-30*86400 AND ?2", "i.created DESC,i.id")
@@ -202,6 +208,8 @@ mod tests {
             ('a','track','repeat','','','{}','heard',0,NULL,NULL,NULL),
             ('a','track','recent','','','{}','heard',50,'2024-03-18',NULL,NULL),
             ('a','track','star','','','{}','heard',1,'2023-12-20','yes',NULL),
+            ('a','track','old-star','','','{}','heard',0,NULL,'2023-09-01',NULL),
+            ('a','track','new-star','','','{}','heard',0,NULL,'2024-03-10',NULL),
             ('a','track','frequent','','','{}','heard',5,'2023-03-13',NULL,NULL),
             ('a','track','edge','','','{}','heard',1,'2023-03-27T23:59:59Z',NULL,NULL),
             ('a','track','outside','','','{}','heard',1,'2023-03-28',NULL,NULL),
@@ -229,7 +237,7 @@ mod tests {
             [OnRepeat, Rediscover, NeverPlayed, LastYear, NewUnplayed]
         );
         assert_eq!(shelves[0].ids, ["repeat", "recent"]);
-        assert_eq!(shelves[1].ids, ["star", "frequent"]);
+        assert_eq!(shelves[1].ids, ["star", "old-star", "frequent"]);
         assert_eq!(shelves[2].ids, ["fresh", "old"]);
         assert_eq!(shelves[3].ids, ["edge", "frequent"]);
         assert_eq!(shelves[4].ids, ["fresh"]);
