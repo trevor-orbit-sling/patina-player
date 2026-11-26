@@ -551,6 +551,21 @@ flows well.
 Done: radio from a seed gives >= 50 tracks with no back-to-back artist, measurable relatedness
 (share of candidates from similarity sources vs filler) and a listening check by Trevor.
 
+### N.10 For You page (Trevor, 2026-11-26)
+
+A "For You" page in the sidebar directly under Home: personal shelves built from your own library
+and history, refreshed daily, each shelf playable in one click and hidden when it would be empty.
+- From local history (no network): **On repeat** (most played, last 30 days), **Rediscover**
+  (starred or once-loved tracks not played in 3+ months), **Never played** (albums you own but
+  haven't started), **This time last year** (what you played around this date a year ago),
+  **Recently added, not yet played**.
+- From N.9 similarity: **Daily mixes** (3-6 mixes, each clustered around a group of artists you
+  play together, ~50 tracks, balanced spread), **Because you played X** (song radio seeds from
+  recent favourites), **Artist radios** for your top artists.
+- Each shelf shows why it exists in a short subtitle ("Albums you own but haven't played").
+Done: shelves render from the dev history fixture and Trevor's own library, refresh at most daily,
+play/queue actions work, empty shelves hide. Proof: screenshots + a test fixture of history.
+
 ### Future: AI DJ (idea, Trevor 2026-11-25; not scheduled)
 
 Similarity sources, cheapest first:
