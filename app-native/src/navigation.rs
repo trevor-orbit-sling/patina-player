@@ -1,9 +1,6 @@
 use pp_ui::{LyricsModel, MainWindow, Shell, WindowChrome};
 use slint::{ComponentHandle, private_unstable_api::re_exports::WindowInner};
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Default)]
 struct History {
@@ -53,25 +50,33 @@ impl History {
         shell.set_can_forward(self.index + 1 < self.entries.len());
     }
 }
+fn clear_cover(ui: &MainWindow) {
+    let shell = ui.global::<Shell>();
+    shell.set_cover_id("".into());
+    shell.set_cover_account("".into());
+    shell.set_cover_art(Default::default());
+}
 pub fn install(ui: &MainWindow) {
+    let weak = ui.as_weak();
+    ui.global::<Shell>().on_clear_cover(move |id, account| {
+        if let Some(ui) = weak.upgrade() {
+            let shell = ui.global::<Shell>();
+            if shell.get_cover_id() == id && shell.get_cover_account() == account {
+                clear_cover(&ui);
+            }
+        }
+    });
     let state = Rc::new(RefCell::new(History::default()));
     state.borrow_mut().visit("Home".into(), String::new());
-    let serial = Rc::new(Cell::new(0_u64));
     let history = state.clone();
     let weak = ui.as_weak();
-    let generation = serial.clone();
     ui.global::<Shell>()
         .on_navigate_cover(move |id, account, art, x, y, size| {
-            generation.set(generation.get().wrapping_add(1));
-            let token = generation.get();
-            let generation = generation.clone();
             let history = history.clone();
             let weak = weak.clone();
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {
                 if let Some(ui) = weak.upgrade() {
-                    if generation.get() != token
-                        || ui.global::<pp_ui::Connection>().get_active_id() != account
-                    {
+                    if ui.global::<pp_ui::Connection>().get_active_id() != account {
                         return;
                     }
                     let shell = ui.global::<Shell>();
@@ -89,21 +94,14 @@ pub fn install(ui: &MainWindow) {
         });
     let history = state.clone();
     let weak = ui.as_weak();
-    let generation = serial.clone();
     ui.global::<Shell>().on_navigate(move |page, id| {
-        generation.set(generation.get().wrapping_add(1));
-        let token = generation.get();
-        let generation = generation.clone();
         let history = history.clone();
         let weak = weak.clone();
         // A popup action can navigate from inside TouchArea::clicked. Let the
         // release finish before tearing down that popup and its input stack.
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(ui) = weak.upgrade() {
-                if generation.get() != token {
-                    return;
-                }
-                ui.global::<Shell>().set_cover_id("".into());
+                clear_cover(&ui);
                 let mut h = history.borrow_mut();
                 h.visit(page.to_string(), id.to_string());
                 h.apply(&ui);
@@ -114,15 +112,11 @@ pub fn install(ui: &MainWindow) {
     ui.global::<Shell>().on_history(move |delta| {
         serial.set(serial.get().wrapping_add(1));
         let token = serial.get();
-        let generation = serial.clone();
         let state = state.clone();
         let weak = weak.clone();
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(ui) = weak.upgrade() {
-                if generation.get() != token {
-                    return;
-                }
-                ui.global::<Shell>().set_cover_id("".into());
+                clear_cover(&ui);
                 let mut h = state.borrow_mut();
                 h.index = h
                     .index
