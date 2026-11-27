@@ -1,0 +1,145 @@
+import { FocusAfterMount, TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
+import { Button, Caption, Icons, Label, Popover, Theme, Tooltip, WrappedTooltip } from "../../../crates/pp-ui/ui/patina.slint";
+import { Shell } from "../state.slint";
+
+export struct ReceiverRow {
+    id: string,
+    title: string,
+    detail: string,
+}
+
+export global PlayOnModel {
+    in-out property <[ReceiverRow]> devices;
+    in-out property <string> selected-id;
+    in-out property <string> selected-name;
+    in-out property <bool> searching;
+    in-out property <bool> switching;
+    in-out property <string> error;
+    in-out property <int> completed;
+    callback discover();
+    callback select(string);
+}
+
+export component PlayOnControl inherits Rectangle {
+    in property <bool> above;
+    in property <bool> over-art;
+    in property <bool> compact;
+    width: min(200px, trigger.preferred-width);
+    height: Theme.control;
+    property <int> completed: PlayOnModel.completed;
+    changed completed => { if popup.is-open { root.dismiss(); } }
+    function dismiss() { popup.close(); trigger.focus(); }
+
+    trigger := Button {
+        kind: root.compact ? icon : text;
+        icon: Icons.speaker;
+        label: root.compact || PlayOnModel.selected-name == "" ? "Play on" : PlayOnModel.selected-name;
+        accessible-label: PlayOnModel.selected-name == "" ? "Play on" : "Play on · " + PlayOnModel.selected-name;
+        selected: PlayOnModel.selected-id != "";
+        ink: root.over-art ? (self.selected ? Theme.art-accent : Theme.art-ink)
+            : self.selected ? Theme.roles.primary : Theme.roles.on-surface-variant;
+        Tooltip {
+            WrappedTooltip { message: PlayOnModel.selected-name == "" ? "Play on" : "Playing on " + PlayOnModel.selected-name; }
+        }
+        activated => {
+            if !PlayOnModel.searching {
+                PlayOnModel.error = "";
+                PlayOnModel.searching = true;
+                PlayOnModel.discover();
+            }
+            popup.show();
+        }
+    }
+
+    popup := PopupWindow {
+        x: root.above ? root.width - self.width : 0px;
+        y: root.above ? -self.height - Theme.space-1 : root.height + Theme.space-1;
+        width: 320px;
+        height: min(min(360px, max(168px, Shell.window-height - 160px)),
+            148px + PlayOnModel.devices.length * (Theme.control + Theme.space-1));
+        close-policy: close-on-click-outside;
+        forward-focus: keys;
+        keys := TraceFocus {
+            debug-name: "Play on devices";
+            FocusAfterMount { requested => { local.focus(); } }
+            capture-key-down(e) => {
+                if e.text == Key.Escape { root.dismiss(); return accept; }
+                return reject;
+            }
+            Popover {
+                origin-bottom: root.above;
+                origin-x: root.above ? self.width - trigger.width / 2 : trigger.width / 2;
+                VerticalLayout {
+                    padding: Theme.space-3;
+                    spacing: Theme.space-1;
+                    HorizontalLayout {
+                        Label { text: "Play on"; font-size: Theme.text-l; font-weight: 650; horizontal-stretch: 1; }
+                        Button {
+                            kind: icon; icon: Icons.refresh-cw; label: "Refresh devices";
+                            enabled: !PlayOnModel.searching && !PlayOnModel.switching;
+                            activated => {
+                                PlayOnModel.error = "";
+                                PlayOnModel.searching = true;
+                                PlayOnModel.discover();
+                            }
+                        }
+                        Button { kind: icon; icon: Icons.x; label: "Close Play on"; activated => { root.dismiss(); } }
+                    }
+                    local := Button {
+                        kind: self.selected ? tonal : text; inline-label: true;
+                        icon: self.selected ? Icons.check : Icons.speaker;
+                        label: "This computer";
+                        selected: PlayOnModel.selected-id == "";
+                        enabled: !PlayOnModel.switching;
+                        activated => {
+                            if self.selected { root.dismiss(); }
+                            else { PlayOnModel.switching = true; PlayOnModel.select(""); }
+                        }
+                    }
+                    if PlayOnModel.error != "": Label {
+                        text: PlayOnModel.error;
+                        color: Theme.roles.error;
+                        wrap: word-wrap;
+                    }
+                    if PlayOnModel.switching: Caption { text: "Switching output…"; }
+                    if !PlayOnModel.switching && PlayOnModel.searching: Caption { text: "Searching the network…"; }
+                    if !PlayOnModel.switching && !PlayOnModel.searching && PlayOnModel.devices.length == 0: Caption {
+                        text: "No receivers found. Check that your receiver is on the same network.";
+                        wrap: word-wrap;
+                    }
+                    list := Flickable {
+                        viewport-width: self.width;
+                        viewport-height: max(self.height, rows.preferred-height);
+                        VerticalLayout {
+                            rows := VerticalLayout {
+                                width: list.width;
+                                spacing: Theme.space-1;
+                                alignment: start;
+                                for receiver in PlayOnModel.devices: Button {
+                                    kind: self.selected ? tonal : text; inline-label: true;
+                                    icon: self.selected ? Icons.check : Icons.speaker;
+                                    label: receiver.title + " · " + receiver.detail;
+                                    label-size: Theme.text-s; label-weight: 500;
+                                    selected: PlayOnModel.selected-id == receiver.id;
+                                    enabled: !PlayOnModel.switching;
+                                    changed focused => {
+                                        if self.focused {
+                                            if self.y + list.viewport-y < 0px { list.viewport-y = -self.y; }
+                                            else if self.y + self.height + list.viewport-y > list.height {
+                                                list.viewport-y = list.height - self.y - self.height;
+                                            }
+                                        }
+                                    }
+                                    activated => {
+                                        if self.selected { root.dismiss(); }
+                                        else { PlayOnModel.switching = true; PlayOnModel.select(receiver.id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

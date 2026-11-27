@@ -3,6 +3,7 @@ import { ServerDot, TopBar } from "top_bar.slint";
 import { TraceFocus } from "../../crates/pp-ui/ui/input-debug.slint";
 import { CoverFlight } from "pages/cover_flight.slint";
 import { LyricsModel } from "pages/lyrics.slint";
+import { PlayOnControl } from "pages/play_on.slint";
 import { QualityControl } from "pages/quality.slint";
 import { Connection } from "pages/onboarding.slint";
 import { Shell, Playback, WindowChrome } from "state.slint";
@@ -183,6 +184,7 @@ export component Transport inherits Rectangle {
         if Shell.window-width >= 1100px: Slider { y: (parent.height - self.height)/2; width: 78px; wheel-enabled: true; maximum: 1; step: 0.05; label: "Volume"; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
         if Shell.window-width >= 1100px: Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.mic-vocal; label: "Lyrics"; activated => { Shell.navigate("Now Playing", ""); LyricsModel.open = true; } }
         QualityControl { y: (parent.height - self.height)/2; above: true; }
+        PlayOnControl { y: (parent.height - self.height)/2; above: true; compact: true; }
     }
     if root.returning: flight := CoverFlight {
         x: thumb.absolute-position.x - root.absolute-position.x; y: thumb.absolute-position.y - root.absolute-position.y;
