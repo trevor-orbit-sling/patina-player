@@ -400,7 +400,7 @@ impl Playback {
                     .is_some_and(|engine| !engine.audio.is_paused()),
             };
             remote.send(Command::Load(
-                entry.receiver_media(remote.input),
+                Box::new(entry.receiver_media(remote.input)),
                 Duration::from_secs_f64(position),
                 playing,
             ))?;

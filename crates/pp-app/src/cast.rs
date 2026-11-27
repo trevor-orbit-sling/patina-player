@@ -108,7 +108,7 @@ impl CastApi<'_> {
 }
 
 pub(crate) enum Command {
-    Load(Media, Duration, bool),
+    Load(Box<Media>, Duration, bool),
     Play,
     Pause,
     Seek(Duration),
