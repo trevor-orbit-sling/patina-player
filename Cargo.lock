@@ -5765,6 +5765,7 @@ dependencies = [
  "fastrand",
  "image",
  "pp-audio",
+ "pp-cast",
  "pp-desktop",
  "pp-library",
  "pp-styles",
@@ -5809,6 +5810,13 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "pp-cast"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]

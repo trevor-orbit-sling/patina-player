@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
+pub mod cast;
 pub mod covers;
 pub mod desktop;
 pub mod diagnostics;
@@ -57,6 +58,7 @@ struct Core {
     desktop: desktop::Settings,
     settings: Arc<settings::Settings>,
     control: player::Control,
+    cast_selection: tokio::sync::Mutex<()>,
     events: broadcast::Sender<Event>,
     runtime: Handle,
     build: BuildInfo,
@@ -99,6 +101,7 @@ impl App {
                 desktop: desktop::Settings::load(config_dir),
                 settings,
                 control,
+                cast_selection: Default::default(),
                 events,
                 runtime,
                 build,
@@ -144,6 +147,7 @@ services! {
     server: ServerApi,
     library: LibraryApi,
     player: PlayerApi,
+    cast: CastApi,
     queue: QueueApi,
     theme: ThemeApi,
     settings: SettingsApi,
