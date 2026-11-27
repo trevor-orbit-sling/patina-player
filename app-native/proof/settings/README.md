@@ -9,7 +9,6 @@ This index covers the production Slint shell. Each image is a Mutter window capt
 | Now Playing preferences | [Light](now-playing-light-1280x800.png) | [Dark](now-playing-dark-1280x800.png) | [Black](now-playing-black-1280x800.png) | [Light](now-playing-light-1744x921.png) | [Dark](now-playing-dark-1744x921.png) | [Black](now-playing-black-1744x921.png) |
 | Shortcuts | [Light](shortcuts-light-1280x800.png) | [Dark](shortcuts-dark-1280x800.png) | [Black](shortcuts-black-1280x800.png) | [Light](shortcuts-light-1744x921.png) | [Dark](shortcuts-dark-1744x921.png) | [Black](shortcuts-black-1744x921.png) |
 | About | [Light](about-light-1280x800.png) | [Dark](about-dark-1280x800.png) | [Black](about-black-1280x800.png) | [Light](about-light-1744x921.png) | [Dark](about-dark-1744x921.png) | [Black](about-black-1744x921.png) |
-| Conversion report | [Light](report-light-1280x800.png) | [Dark](report-dark-1280x800.png) | [Black](report-black-1280x800.png) | [Light](report-light-1744x921.png) | [Dark](report-dark-1744x921.png) | [Black](report-black-1744x921.png) |
 | Ctrl+Shift+D overlay | [Light](overlay-light-1280x800.png) | [Dark](overlay-dark-1280x800.png) | [Black](overlay-black-1280x800.png) | [Light](overlay-light-1744x921.png) | [Dark](overlay-dark-1744x921.png) | [Black](overlay-black-1744x921.png) |
 | Action toast | [Light](toast-light-1280x800.png) | [Dark](toast-dark-1280x800.png) | [Black](toast-black-1280x800.png) | [Light](toast-light-1744x921.png) | [Dark](toast-dark-1744x921.png) | [Black](toast-black-1744x921.png) |
 
@@ -23,7 +22,7 @@ This index covers the production Slint shell. Each image is a Mutter window capt
 | Shortcuts | Read-only list of the native shell and control bindings. The Svelte settings route reserves this tab for desktop integration. [Settings route](../../../app/src/routes/settings/+page.svelte) | The tab strip supports Left/Right, Home and End. Tab continues past the static list into the transport. This page has no I/O or data-dependent error state. [Focused tab](keyboard-tabs-1280x800.png) · [Long playing title](fixture-worst-shortcuts-1280x800.png) |
 | About | Version and available revision, Slint version, server/API/extensions, sync status and timestamp, cache, stream/output, per-process and total PSS, last 200 log lines. Copy, refresh, open log folder and export ZIP. [About.svelte](../../../app/src/lib/settings/About.svelte) | Tab reaches Copy diagnostics. The clipboard check appends 230 CJK/emoji log lines with a fake token and verifies exactly the most recent 200 with the token redacted. The ZIP opens and contains diagnostics and redacted logs. The folder handler receives the private log directory. Restarting without the proof keyring produces a real sync failure. [Sync error](sync-error-1280x800.png) · [Empty](fixture-empty-about-1280x800.png) · [Loading](fixture-loading-about-1280x800.png) |
 | Developer overlay | Ctrl+Shift+D toggles the overlay globally. Release builds gate the chord on About’s opt-in. Open overlays report frames, longest frame interval, player event rate, PSS and recent native intent timings with count, failures, p50 and p95. Reset clears the timing table. [Overlay.svelte](../../../app/src/lib/debug/Overlay.svelte) | Exercised the actual chord in Mutter and the Hide button. It opens over the active page without taking focus. The reported numbers are live samples from a busy host. [Overlay](overlay-dark-1280x800.png) |
-| Toasts | Successful cache, quality, AutoEQ, diagnostics and style actions use the existing single dismissible shell toast. Core errors use the same notice surface. [Shell toast](../../ui/main.slint) | The walk confirms and dismisses action notices. The cache dialog and toast reflect completion of the underlying operation. [Success](toast-light-1280x800.png) · [Failure](save-error-1280x800.png) |
+| Toasts | Successful cache, quality, AutoEQ, and diagnostics actions use the existing single dismissible shell toast. Core errors use the same notice surface. [Shell toast](../../ui/main.slint) | The walk confirms and dismisses action notices. The cache dialog and toast reflect completion of the underlying operation. [Success](toast-light-1280x800.png) · [Failure](save-error-1280x800.png) |
 
 ## Reproduce
 
@@ -32,12 +31,12 @@ From the worktree root, run the light build and the production walkthrough. The 
 ```sh
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 just quick patina-player-native
-cargo build -p patina-player-native
+just cargo build -p patina-player-native
 PP_HEADLESS_SIZE=1280x800 PP_SETTINGS_PROFILE=settings-walk-1280 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
 PP_HEADLESS_SIZE=1744x921 PP_SETTINGS_PROFILE=settings-walk-1744 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
 PP_HEADLESS_SIZE=1280x800 PP_SETTINGS_PROFILE=settings-walk-1280 PP_SETTINGS_STATES_ONLY=1 PP_SETTINGS_LIVE=1 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
 PP_HEADLESS_SIZE=1280x800 PP_SETTINGS_PROFILE=settings-walk-1280 PP_SETTINGS_STATES_ONLY=1 PP_SETTINGS_OUTPUT_FAULT=1 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
-cargo build -p patina-player-native --example settings-states
+just cargo build -p patina-player-native --example settings-states
 PP_HEADLESS_SIZE=1280x800 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/settings/capture_states.py
 ```
 
@@ -45,7 +44,7 @@ PP_HEADLESS_SIZE=1280x800 app/proof/tools/headless.sh /usr/bin/python3 app-nativ
 
 ## Integration limits
 
-The expanded Now Playing renderer and browse pages are separate N.5 slices. This branch publishes their preference keys and shared quality-picker body. Full imported Now Playing region, row, icon and list layouts need those renderers to consume the stored style document. The conversion report names those fields. Release gating was checked in source. The headless walkthrough uses the debug binary. The synthetic capture covers transient states without inducing disk, network or audio failures outside the private profile.
+The headless walkthrough uses the debug binary. The synthetic capture covers transient states without inducing disk, network or audio failures outside the private profile.
 
 
 ## Validation

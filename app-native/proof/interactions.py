@@ -1507,17 +1507,14 @@ def settings(w):
         until(lambda: json.loads(layout_preferences.read_text())["ui"]["nowPlaying"]["movingBackground"] == enabled,
               "Moving background preference did not persist")
     tab("Shortcuts", "Jump to music or an action")
-    tab("Styles", "Import style")
-    w.fill("Style file", str(w.session.profile / "missing-style.json"))
-    w.click("Review style")
-    w.node(lambda n: "os error 2" in n)
+    w.absent("Styles")
     tab("About", "Copy diagnostics")
     w.click("Copy diagnostics")
     w.node("Diagnostics copied.")
     w.click("Dismiss")
     w.absent("Diagnostics copied.")
     print(
-        "PASS server switcher, server editor and confirmation, settings tabs, toggles, style error and toast",
+        "PASS server switcher, server editor and confirmation, settings tabs, toggles and toast",
         flush=True,
     )
 
