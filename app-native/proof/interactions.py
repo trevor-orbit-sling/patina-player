@@ -1419,6 +1419,7 @@ def settings(w):
         w.node(expected)
 
     tab("General", "Pick up where you stopped")
+    w.screenshot("settings-no-style-import")
     restore = "Pick up where you stopped"
     prefs = w.session.profile / "config/player/prefs.json"
 

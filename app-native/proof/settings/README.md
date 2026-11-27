@@ -12,6 +12,8 @@ This index covers the production Slint shell. Each image is a Mutter window capt
 | Ctrl+Shift+D overlay | [Light](overlay-light-1280x800.png) | [Dark](overlay-dark-1280x800.png) | [Black](overlay-black-1280x800.png) | [Light](overlay-light-1744x921.png) | [Dark](overlay-dark-1744x921.png) | [Black](overlay-black-1744x921.png) |
 | Action toast | [Light](toast-light-1280x800.png) | [Dark](toast-dark-1280x800.png) | [Black](toast-black-1280x800.png) | [Light](toast-light-1744x921.png) | [Dark](toast-dark-1744x921.png) | [Black](toast-black-1744x921.png) |
 
+The current Settings navigation, after removal of style import, is shown in [this headless capture](no-style-import-1744x921.png).
+
 ## Parity checklist
 
 | Surface | Reference and behaviour | Keyboard, states and action proof |
