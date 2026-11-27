@@ -423,7 +423,14 @@ impl Inner {
         let base_seed = self.base_seed();
         let user_variant = Variant::from(settings.palette);
 
-        let (method, variant) = match settings.now_playing {
+        // The Omarchy source mirrors the desktop theme, so the cover never overrides it
+        // (Trevor, 2026-11-27).
+        let now_playing = if settings.source == ColourSource::Omarchy {
+            NowPlayingSource::Disabled
+        } else {
+            settings.now_playing
+        };
+        let (method, variant) = match now_playing {
             NowPlayingSource::Disabled => (None, user_variant),
             NowPlayingSource::Material => (Some(Extraction::Material), user_variant),
             NowPlayingSource::ThemeMode => (Some(Extraction::Material), Variant::Neutral),

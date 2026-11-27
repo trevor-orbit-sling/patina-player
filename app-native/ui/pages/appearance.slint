@@ -38,6 +38,7 @@ component AppearanceOption inherits VerticalLayout {
             }
         }
         if root.setting.key == "source" && !Appearance.omarchy: Caption { text: "No active Omarchy palette found."; }
+        if root.setting.key == "source" && root.setting.value == "omarchy" && Appearance.omarchy: Caption { text: "Follows your Omarchy theme. Album covers don't recolour the app while this is on."; }
         if root.setting.key == "source": HorizontalLayout {
             spacing: Theme.space-2;
             seed := Field { width: 130px; label: "Seed colour"; value: Appearance.seed; accepted(v) => { if v != Appearance.seed { Appearance.choose("seed",v,false); } } }
