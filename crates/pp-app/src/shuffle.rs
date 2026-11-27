@@ -220,8 +220,12 @@ fn interleave(
     for (i, members) in groups.iter_mut().enumerate() {
         members.reverse();
         let gap = length as f64 / members.len() as f64;
-        let offset =
-            (members.iter().map(|r| r.order).min().unwrap_or(0) as f64 / universe as f64) * gap;
+        // The group's best weighted rank sets its phase. The minimum of n ranks crowds towards
+        // zero, so map it through the minimum's distribution to get an even 0..1 phase;
+        // otherwise every large group starts at zero and ties fall back to alphabetical order.
+        let best = members.iter().map(|r| r.order).min().unwrap_or(0) as f64 / universe as f64;
+        let phase = 1.0 - (1.0 - best).powi(members.len() as i32);
+        let offset = (0.1 + 0.8 * phase) * gap;
         let mut positions: Vec<u64> = (0..members.len())
             .map(|n| {
                 ((offset + n as f64 * gap + (rng.f64() - 0.5) * gap * 0.2).max(0.0) * 1_000_000.0)
@@ -373,6 +377,37 @@ mod tests {
         let result = select(rows, &settings, &mut fastrand::Rng::with_seed(3));
         let a = result.iter().position(|s| s == "a").unwrap();
         assert_eq!(result[a + 1], "b");
+    }
+
+    #[test]
+    fn spread_artists_does_not_play_artists_alphabetically() {
+        let rows: Vec<_> = (0..200)
+            .flat_map(|a| {
+                (0..20).map(move |t| {
+                    track(
+                        &format!("{a:03}-{t}"),
+                        &format!("Artist {a:03}"),
+                        &format!("Album {a:03}"),
+                    )
+                })
+            })
+            .collect();
+        let settings = ShuffleSettings::default();
+        let mut ascending = 0;
+        let mut pairs = 0;
+        for seed in 0..20 {
+            let ids = select(rows.clone(), &settings, &mut fastrand::Rng::with_seed(seed));
+            let artists: Vec<u32> = ids[..60]
+                .iter()
+                .map(|id| id[..3].parse().unwrap())
+                .collect();
+            for w in artists.windows(2) {
+                pairs += 1;
+                ascending += usize::from(w[1] > w[0]);
+            }
+        }
+        let share = ascending as f64 / pairs as f64;
+        assert!((0.35..0.65).contains(&share), "ascending share {share}");
     }
 }
 
