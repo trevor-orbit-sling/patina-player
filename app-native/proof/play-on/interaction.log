@@ -1,0 +1,10 @@
+$ just native-interactions --phase play-on --replay interaction-pp-headless-0Grapn
+
+[headless] before: nothing is mounted under /tmp/pp-headless-XQg6Vd
+Screenshot target/native-proof/interaction-pp-headless-0Grapn/play-on-transport.png
+Play on transport: keyboard open, Escape focus return, Tab and Enter select receiver
+MPRIS on Snapcast: pause, seek, volume, play and next passed
+Screenshot target/native-proof/interaction-pp-headless-0Grapn/play-on-now-playing.png
+Play on Now Playing: selected receiver, keyboard hand-back and local volume restored
+Snapcast receiver loss returned to This computer during playback
+[headless] after: nothing is mounted under /tmp/pp-headless-XQg6Vd
