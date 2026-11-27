@@ -2,7 +2,6 @@
 //! under ~/.local/state/omarchy, older ones under ~/.config/omarchy; themes without colors.toml
 //! fall back to their alacritty.toml.
 use notify::{RecursiveMode, Watcher};
-use serde::Deserialize;
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,
@@ -11,17 +10,42 @@ use std::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OmarchyPalette {
-    pub accent: u32,
-    pub background: u32,
-    pub foreground: u32,
+pub enum OmarchyMode {
+    Light,
+    Dark,
 }
 
-#[derive(Deserialize)]
-struct Colours {
-    accent: String,
-    background: String,
-    foreground: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OmarchyPalette {
+    pub mode: Option<OmarchyMode>,
+    pub accent: Option<u32>,
+    pub selection: Option<u32>,
+    pub muted: Option<u32>,
+    pub background: Option<u32>,
+    pub dark_background: Option<u32>,
+    pub darker_background: Option<u32>,
+    pub lighter_background: Option<u32>,
+    pub foreground: Option<u32>,
+    pub dark_foreground: Option<u32>,
+    pub light_foreground: Option<u32>,
+    pub bright_foreground: Option<u32>,
+    pub hyprland_active_border: Option<u32>,
+    pub red: Option<u32>,
+    pub yellow: Option<u32>,
+    pub orange: Option<u32>,
+    pub green: Option<u32>,
+    pub cyan: Option<u32>,
+    pub blue: Option<u32>,
+    pub magenta: Option<u32>,
+    pub brown: Option<u32>,
+    pub bright_red: Option<u32>,
+    pub bright_yellow: Option<u32>,
+    pub bright_orange: Option<u32>,
+    pub bright_green: Option<u32>,
+    pub bright_cyan: Option<u32>,
+    pub bright_blue: Option<u32>,
+    pub bright_magenta: Option<u32>,
+    pub bright_brown: Option<u32>,
 }
 
 fn colour(value: &str) -> Option<u32> {
@@ -43,12 +67,49 @@ pub fn read_omarchy_palette(current: &Path) -> Option<OmarchyPalette> {
 
 fn read_colors_toml(current: &Path) -> Option<OmarchyPalette> {
     let text = std::fs::read_to_string(current.join("theme/colors.toml")).ok()?;
-    let colours: Colours = toml::from_str(&text).ok()?;
-    Some(OmarchyPalette {
-        accent: colour(&colours.accent)?,
-        background: colour(&colours.background)?,
-        foreground: colour(&colours.foreground)?,
-    })
+    let doc: toml::Table = toml::from_str(&text).ok()?;
+    let get = |key: &str| doc.get(key).and_then(toml::Value::as_str).and_then(colour);
+    let mode = doc.get("mode").and_then(toml::Value::as_str).and_then(|s| {
+        if s.eq_ignore_ascii_case("light") {
+            Some(OmarchyMode::Light)
+        } else if s.eq_ignore_ascii_case("dark") {
+            Some(OmarchyMode::Dark)
+        } else {
+            None
+        }
+    });
+    let palette = OmarchyPalette {
+        mode,
+        accent: get("accent"),
+        selection: get("selection"),
+        muted: get("muted"),
+        background: get("background"),
+        dark_background: get("dark_background"),
+        darker_background: get("darker_background"),
+        lighter_background: get("lighter_background"),
+        foreground: get("foreground"),
+        dark_foreground: get("dark_foreground"),
+        light_foreground: get("light_foreground"),
+        bright_foreground: get("bright_foreground"),
+        hyprland_active_border: get("hyprland_active_border"),
+        red: get("red"),
+        yellow: get("yellow"),
+        orange: get("orange"),
+        green: get("green"),
+        cyan: get("cyan"),
+        blue: get("blue"),
+        magenta: get("magenta"),
+        brown: get("brown"),
+        bright_red: get("bright_red"),
+        bright_yellow: get("bright_yellow"),
+        bright_orange: get("bright_orange"),
+        bright_green: get("bright_green"),
+        bright_cyan: get("bright_cyan"),
+        bright_blue: get("bright_blue"),
+        bright_magenta: get("bright_magenta"),
+        bright_brown: get("bright_brown"),
+    };
+    (palette != OmarchyPalette::default()).then_some(palette)
 }
 
 /// Older themes ship only terminal colours: use Alacritty's primary background/foreground and
@@ -66,9 +127,10 @@ fn read_alacritty(current: &Path) -> Option<OmarchyPalette> {
             .and_then(colour)
     };
     Some(OmarchyPalette {
-        background: pick("primary", "background")?,
-        foreground: pick("primary", "foreground")?,
-        accent: pick("normal", "blue").or_else(|| pick("cursor", "cursor"))?,
+        background: Some(pick("primary", "background")?),
+        foreground: Some(pick("primary", "foreground")?),
+        accent: Some(pick("normal", "blue").or_else(|| pick("cursor", "cursor"))?),
+        ..Default::default()
     })
 }
 
@@ -94,6 +156,28 @@ pub fn omarchy_current_dir() -> Option<PathBuf> {
         .cloned()
 }
 
+/// Detect Omarchy without reading the theme or user profile contents.
+pub fn omarchy_detected() -> bool {
+    detected_at(
+        omarchy_current_dir().as_deref(),
+        base("XDG_DATA_HOME", ".local/share").as_deref(),
+    )
+}
+
+/// A directory to watch when an installation exists but no current theme is active.
+pub fn omarchy_watch_dir() -> Option<PathBuf> {
+    omarchy_current_dir().or_else(|| {
+        base("XDG_DATA_HOME", ".local/share")
+            .map(|dir| dir.join("omarchy"))
+            .filter(|dir| dir.is_dir())
+    })
+}
+
+fn detected_at(current: Option<&Path>, data: Option<&Path>) -> bool {
+    current.is_some_and(|dir| dir.join("theme").is_dir())
+        || data.is_some_and(|dir| dir.join("omarchy").is_dir())
+}
+
 /// Watch the parent as Omarchy replaces the entire theme directory during a switch.
 pub fn watch_omarchy(current: PathBuf) -> notify::Result<mpsc::Receiver<Option<OmarchyPalette>>> {
     let (events_tx, events_rx) = mpsc::sync_channel(1);
@@ -104,20 +188,14 @@ pub fn watch_omarchy(current: PathBuf) -> notify::Result<mpsc::Receiver<Option<O
     })?;
     watcher.watch(&current, RecursiveMode::Recursive)?;
     let (tx, rx) = mpsc::channel();
-    // Read the starting palette before returning, so a switch that lands before the
-    // thread is scheduled is still seen as a change.
-    let mut last = read_omarchy_palette(&current);
     thread::spawn(move || {
         let _watcher = watcher;
         while events_rx.recv().is_ok() {
             thread::sleep(Duration::from_millis(150));
             let _ = events_rx.try_recv();
             let palette = read_omarchy_palette(&current);
-            if palette != last {
-                last = palette;
-                if tx.send(palette).is_err() {
-                    break;
-                }
+            if tx.send(palette).is_err() {
+                break;
             }
         }
     });
@@ -127,6 +205,19 @@ pub fn watch_omarchy(current: PathBuf) -> notify::Result<mpsc::Receiver<Option<O
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn detects_theme_or_install_directory() {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let current = dir.path().join("current");
+        let data = dir.path().join("share");
+        assert!(!detected_at(Some(&current), Some(&data)));
+        std::fs::create_dir_all(current.join("theme")).unwrap();
+        assert!(detected_at(Some(&current), Some(&data)));
+        assert!(!detected_at(None, Some(&data)));
+        std::fs::create_dir_all(data.join("omarchy")).unwrap();
+        assert!(detected_at(None, Some(&data)));
+    }
+
     #[test]
     fn follows_atomic_theme_replacement() {
         let dir = tempfile::Builder::new()
@@ -154,7 +245,7 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .unwrap()
             .unwrap();
-        assert_eq!(changed.accent, 0xff1e66f5);
+        assert_eq!(changed.accent, Some(0xff1e66f5));
     }
 
     #[test]
@@ -172,7 +263,7 @@ mod tests {
         let p = read_omarchy_palette(dir.path()).unwrap();
         assert_eq!(
             (p.accent, p.background, p.foreground),
-            (0xff7aa2f7, 0xff1a1b26, 0xffc0caf5)
+            (Some(0xff7aa2f7), Some(0xff1a1b26), Some(0xffc0caf5))
         );
     }
 
@@ -187,7 +278,10 @@ mod tests {
                 .join("tests/omarchy")
                 .join(name);
             let palette = read_omarchy_palette(&dir).unwrap();
-            assert_eq!((palette.accent, palette.background), (accent, background));
+            assert_eq!(
+                (palette.accent, palette.background),
+                (Some(accent), Some(background))
+            );
         }
     }
 }

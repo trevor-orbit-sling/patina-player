@@ -163,6 +163,7 @@ pub struct ThemeSettings {
     pub schemes: Option<Box<pp_styles::Schemes>>,
     pub mode: ThemeMode,
     pub source: ColourSource,
+    pub match_omarchy: bool,
     /// `#rrggbb`.
     pub seed: String,
     pub palette: Palette,
@@ -182,6 +183,7 @@ impl Default for ThemeSettings {
             schemes: None,
             mode: ThemeMode::default(),
             source: ColourSource::default(),
+            match_omarchy: false,
             seed: hex(VERDIGRIS),
             palette: Palette::default(),
             spec: SpecVersion::default(),
@@ -198,6 +200,10 @@ impl Default for ThemeSettings {
 impl ThemeSettings {
     /// Repair anything a hand-edited or older file could carry.
     fn sanitised(mut self) -> Self {
+        if self.source == ColourSource::Omarchy {
+            self.source = ColourSource::Custom;
+            self.match_omarchy = true;
+        }
         self.seed = hex(parse_hex(&self.seed).unwrap_or(VERDIGRIS));
         self.radius = if self.radius.is_finite() {
             self.radius.clamp(0.0, 2.0)
@@ -244,6 +250,7 @@ pub struct ThemePayload {
     pub system_accent: Option<String>,
     /// Whether the active Omarchy palette could be read.
     pub omarchy_available: bool,
+    pub omarchy_detected: bool,
     pub checks: Vec<ContrastCheck>,
     pub presets: Vec<SeedPreset>,
     /// Set when the cover could not be read. The base colours are used instead.
@@ -295,6 +302,7 @@ struct Inner {
     hints: DesktopHints,
     system_dark: bool,
     omarchy: Option<pp_desktop::OmarchyPalette>,
+    omarchy_detected: bool,
     cover: Option<Cover>,
     rev: u64,
 }
@@ -318,6 +326,7 @@ impl ThemeState {
             system_dark: hints.prefers_dark.unwrap_or(true),
             omarchy: pp_desktop::omarchy_current_dir()
                 .and_then(|dir| pp_desktop::read_omarchy_palette(&dir)),
+            omarchy_detected: pp_desktop::omarchy_detected(),
             hints,
             cover: None,
             rev: 0,
@@ -336,8 +345,10 @@ impl ThemeState {
 
     pub fn update_omarchy(&self, app: &App, palette: Option<pp_desktop::OmarchyPalette>) {
         let mut inner = self.lock();
-        if inner.omarchy != palette {
+        let detected = pp_desktop::omarchy_detected();
+        if inner.omarchy != palette || inner.omarchy_detected != detected {
             inner.omarchy = palette;
+            inner.omarchy_detected = detected;
             inner.rev += 1;
             broadcast(app, &inner.payload());
         }
@@ -377,9 +388,13 @@ impl ThemeState {
 
 impl Inner {
     fn mode(&self) -> Mode {
-        let system_dark = if self.settings.source == ColourSource::Omarchy {
+        let system_dark = if self.settings.match_omarchy {
             self.omarchy
-                .map(|p| luminance(&hex(p.background)) < luminance(&hex(p.foreground)))
+                .and_then(|p| match p.mode {
+                    Some(pp_desktop::OmarchyMode::Dark) => Some(true),
+                    Some(pp_desktop::OmarchyMode::Light) => Some(false),
+                    None => p.background.map(|bg| luminance(&hex(bg)) < 0.179),
+                })
                 .unwrap_or(self.hints.prefers_dark.unwrap_or(self.system_dark))
         } else {
             self.hints.prefers_dark.unwrap_or(self.system_dark)
@@ -395,9 +410,12 @@ impl Inner {
     }
 
     fn base_seed(&self) -> u32 {
+        if self.settings.match_omarchy {
+            return self.omarchy.and_then(|p| p.accent).unwrap_or(VERDIGRIS);
+        }
         match self.settings.source {
             ColourSource::System => self.hints.accent.unwrap_or(VERDIGRIS),
-            ColourSource::Omarchy => self.omarchy.map_or(VERDIGRIS, |p| p.accent),
+            ColourSource::Omarchy => self.omarchy.and_then(|p| p.accent).unwrap_or(VERDIGRIS),
             ColourSource::Custom | ColourSource::Theme => {
                 parse_hex(&self.settings.seed).unwrap_or(VERDIGRIS)
             }
@@ -425,7 +443,7 @@ impl Inner {
 
         // The Omarchy source mirrors the desktop theme, so the cover never overrides it
         // (Trevor, 2026-11-27).
-        let now_playing = if settings.source == ColourSource::Omarchy {
+        let now_playing = if settings.match_omarchy {
             NowPlayingSource::Disabled
         } else {
             settings.now_playing
@@ -450,7 +468,8 @@ impl Inner {
         };
 
         let base_scheme = || {
-            if settings.source == ColourSource::Theme
+            if !settings.match_omarchy
+                && settings.source == ColourSource::Theme
                 && let Some(pair) = &settings.schemes
             {
                 let roles = if mode == Mode::Light {
@@ -462,7 +481,13 @@ impl Inner {
                     return tokens;
                 }
             }
-            scheme(base_seed, user_variant)
+            let mut tokens = scheme(base_seed, user_variant);
+            if settings.match_omarchy
+                && let Some(palette) = self.omarchy
+            {
+                apply_omarchy(&mut tokens, palette, mode);
+            }
+            tokens
         };
         let (seed, tokens) = match cover_seed {
             Some(seed) => {
@@ -489,6 +514,7 @@ impl Inner {
             from_cover: cover_seed.is_some(),
             system_accent: self.hints.accent.map(hex),
             omarchy_available: self.omarchy.is_some(),
+            omarchy_detected: self.omarchy_detected,
             presets: vec![
                 SeedPreset {
                     id: "verdigris",
@@ -557,6 +583,216 @@ fn luminance(colour: &str) -> f64 {
         }
     };
     0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+}
+
+// Interpolate in sRGB, with integer arithmetic so palette changes are reproducible.
+fn mix(a: u32, b: u32, amount: u32) -> u32 {
+    let channel = |shift: u32| -> u32 {
+        let x = (a >> shift) & 255;
+        let y = (b >> shift) & 255;
+        (x * (256 - amount) + y * amount + 128) / 256
+    };
+    0xff00_0000 | (channel(16) << 16) | (channel(8) << 8) | channel(0)
+}
+
+fn ratio(a: u32, b: u32) -> f64 {
+    let (a, b) = (luminance(&hex(a)), luminance(&hex(b)));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+fn apply_omarchy(tokens: &mut Tokens, p: pp_desktop::OmarchyPalette, mode: Mode) {
+    fn set(tokens: &mut Tokens, role: &str, value: Option<u32>) {
+        if let Some(value) = value {
+            tokens.insert(format!("--md-sys-color-{role}"), hex(value));
+        }
+    }
+    fn get(tokens: &Tokens, role: &str) -> u32 {
+        parse_hex(&tokens[&format!("--md-sys-color-{role}")]).unwrap()
+    }
+    let bg = p.background;
+    if mode != Mode::Black {
+        for role in ["background", "surface", "surface-dim"] {
+            set(tokens, role, bg);
+        }
+        set(tokens, "surface-container-lowest", p.darker_background);
+        set(tokens, "surface-container-low", p.dark_background);
+        if let (Some(bg), Some(light)) = (bg, p.lighter_background) {
+            set(tokens, "surface-container", Some(mix(bg, light, 128)));
+            set(tokens, "surface-container-high", Some(light));
+            let end = if luminance(&hex(light)) >= luminance(&hex(bg)) {
+                0xffffffff
+            } else {
+                0xff000000
+            };
+            set(
+                tokens,
+                "surface-container-highest",
+                Some(mix(light, end, 32)),
+            );
+            set(tokens, "surface-bright", Some(mix(light, end, 32)));
+        }
+    } else {
+        for role in [
+            "background",
+            "surface",
+            "surface-dim",
+            "surface-bright",
+            "surface-container-lowest",
+            "surface-container-low",
+            "surface-container",
+            "surface-container-high",
+            "surface-container-highest",
+        ] {
+            set(tokens, role, Some(0xff000000));
+        }
+    }
+    set(tokens, "on-surface", p.foreground);
+    set(tokens, "on-background", p.foreground);
+    let actual_bg = get(tokens, "surface");
+    let variant = [p.light_foreground, p.dark_foreground]
+        .into_iter()
+        .flatten()
+        .find(|&c| ratio(c, actual_bg) >= 4.5)
+        .or(p.light_foreground)
+        .or(p.dark_foreground);
+    set(tokens, "on-surface-variant", variant);
+    set(tokens, "outline", p.muted);
+    set(
+        tokens,
+        "outline-variant",
+        p.selection
+            .or_else(|| p.muted.map(|c| mix(actual_bg, c, 128))),
+    );
+    set(tokens, "primary", p.accent);
+    if let Some(accent) = p.accent {
+        let ink = if ratio(accent, 0xff000000) >= ratio(accent, 0xffffffff) {
+            0xff000000
+        } else {
+            0xffffffff
+        };
+        set(tokens, "on-primary", Some(ink));
+        set(
+            tokens,
+            "primary-container",
+            p.selection.or(Some(mix(actual_bg, accent, 64))),
+        );
+    }
+    set(tokens, "secondary", p.blue);
+    set(tokens, "tertiary", p.magenta);
+    if let Some(red) = p.red {
+        let r = ((red >> 16) & 255) as f64;
+        let g = ((red >> 8) & 255) as f64;
+        let b = (red & 255) as f64;
+        let delta = r - g.min(b);
+        // Red must be the dominant channel and have a hue within 30 degrees of red.
+        if delta > 0.0 && r > g.max(b) && (g - b).abs() / delta <= 0.5 {
+            set(tokens, "error", Some(red));
+        }
+    }
+    // A pathological theme can span both light and dark surfaces, for which no single
+    // foreground can meet AA. Bring only the conflicting surfaces to the nearest AA
+    // boundary for the background's black/white ink before adjusting the text.
+    let surface_roles = [
+        "surface",
+        "surface-container-lowest",
+        "surface-container-low",
+        "surface-container",
+        "surface-container-high",
+        "surface-container-highest",
+    ];
+    let surfaces: Vec<_> = surface_roles.iter().map(|role| get(tokens, role)).collect();
+    let original = get(tokens, "on-surface");
+    let possible = (0..=256).any(|step| {
+        [0xff000000, 0xffffffff].into_iter().any(|end| {
+            let ink = mix(original, end, step);
+            surfaces.iter().all(|&bg| ratio(ink, bg) >= 4.5)
+        })
+    });
+    if !possible {
+        let ink = if ratio(actual_bg, 0xff000000) >= ratio(actual_bg, 0xffffffff) {
+            0xff000000
+        } else {
+            0xffffffff
+        };
+        let destination = if ink == 0xff000000 {
+            0xffffffff
+        } else {
+            0xff000000
+        };
+        for role in surface_roles {
+            let bg = get(tokens, role);
+            if ratio(ink, bg) < 4.5
+                && let Some(adjusted) = (1..=256)
+                    .map(|step| mix(bg, destination, step))
+                    .find(|&c| ratio(ink, c) >= 4.5)
+            {
+                tracing::warn!(role, from = %hex(bg), to = %hex(adjusted), "Adjusted incompatible Omarchy surface for contrast");
+                set(tokens, role, Some(adjusted));
+            }
+        }
+    }
+    // Each shared ink must work on every surface where it is used. Search both lightness
+    // directions and choose the smallest sRGB change; preserve exact colours when already valid.
+    for (ink, backgrounds) in [
+        (
+            "primary",
+            &[
+                "surface",
+                "surface-container-lowest",
+                "surface-container-low",
+                "surface-container",
+                "surface-container-high",
+                "surface-container-highest",
+            ][..],
+        ),
+        (
+            "on-surface",
+            &[
+                "surface",
+                "surface-container-lowest",
+                "surface-container-low",
+                "surface-container",
+                "surface-container-high",
+                "surface-container-highest",
+            ][..],
+        ),
+        ("on-background", &["background"][..]),
+        (
+            "on-surface-variant",
+            &[
+                "surface",
+                "surface-container",
+                "surface-container-high",
+                "surface-container-highest",
+            ][..],
+        ),
+        ("on-primary", &["primary"][..]),
+        ("on-primary-container", &["primary-container"][..]),
+        ("on-secondary", &["secondary"][..]),
+        ("on-tertiary", &["tertiary"][..]),
+        ("on-error", &["error"][..]),
+    ] {
+        let original = get(tokens, ink);
+        let backgrounds: Vec<_> = backgrounds.iter().map(|role| get(tokens, role)).collect();
+        if backgrounds.iter().all(|&bg| ratio(original, bg) >= 4.5) {
+            continue;
+        }
+        let candidate = (1..=256).find_map(|step| {
+            [0xff000000, 0xffffffff]
+                .into_iter()
+                .map(|end| mix(original, end, step))
+                .find(|&c| backgrounds.iter().all(|&bg| ratio(c, bg) >= 4.5))
+        });
+        if let Some(adjusted) = candidate {
+            tracing::warn!(role = ink, from = %hex(original), to = %hex(adjusted), "Adjusted Omarchy text for contrast");
+            set(tokens, ink, Some(adjusted));
+        } else {
+            tracing::warn!(
+                role = ink,
+                "Omarchy surfaces cannot share an AA text colour"
+            );
+        }
+    }
 }
 
 fn contrast_checks(tokens: &Tokens) -> Vec<ContrastCheck> {
@@ -984,17 +1220,35 @@ mod tests {
     }
 
     #[test]
+    fn legacy_omarchy_source_migrates_and_switch_preserves_choices() {
+        let old: ThemeSettings =
+            serde_json::from_str(r#"{"source":"omarchy","palette":"vibrant"}"#).unwrap();
+        let mut settings = old.sanitised();
+        assert!(settings.match_omarchy);
+        assert_eq!(settings.source, ColourSource::Custom);
+        assert_eq!(settings.palette, Palette::Vibrant);
+        settings.source = ColourSource::System;
+        settings.match_omarchy = false;
+        let saved = serde_json::to_string(&settings).unwrap();
+        let restored: ThemeSettings = serde_json::from_str(&saved).unwrap();
+        assert!(!restored.match_omarchy);
+        assert_eq!(restored.source, ColourSource::System);
+        assert_eq!(restored.palette, Palette::Vibrant);
+    }
+
+    #[test]
     fn omarchy_seed_and_system_mode_follow_palette() {
         let state = state(None);
         let payload = state
             .update(|inner| {
-                inner.settings.source = ColourSource::Omarchy;
+                inner.settings.match_omarchy = true;
                 inner.settings.mode = ThemeMode::SystemLightDark;
                 inner.settings.now_playing = NowPlayingSource::Disabled;
                 inner.omarchy = Some(pp_desktop::OmarchyPalette {
-                    accent: 0xff1e66f5,
-                    background: 0xffeff1f5,
-                    foreground: 0xff4c4f69,
+                    accent: Some(0xff1e66f5),
+                    background: Some(0xffeff1f5),
+                    foreground: Some(0xff4c4f69),
+                    ..Default::default()
                 });
                 Ok(())
             })
@@ -1003,9 +1257,10 @@ mod tests {
         let payload = state
             .update(|inner| {
                 inner.omarchy = Some(pp_desktop::OmarchyPalette {
-                    accent: 0xff7aa2f7,
-                    background: 0xff1a1b26,
-                    foreground: 0xffa9b1d6,
+                    accent: Some(0xff7aa2f7),
+                    background: Some(0xff1a1b26),
+                    foreground: Some(0xffa9b1d6),
+                    ..Default::default()
                 });
                 Ok(())
             })
@@ -1015,6 +1270,123 @@ mod tests {
             serde_json::to_string(&ColourSource::Omarchy).unwrap(),
             "\"omarchy\""
         );
+    }
+
+    #[test]
+    fn omarchy_real_shaped_palettes_map_and_preserve_text_contrast() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pp-desktop/tests/omarchy");
+        for (name, mode, background, accent) in [
+            ("green", "dark", "#171e19", "#a3be8c"),
+            ("catppuccin-latte", "light", "#eff1f5", "#1e66f5"),
+            ("partial", "light", "#f8f8f8", "#3471a8"),
+        ] {
+            let palette = pp_desktop::read_omarchy_palette(&root.join(name)).unwrap();
+            let state = state(None);
+            let payload = state
+                .update(|inner| {
+                    inner.settings.match_omarchy = true;
+                    inner.omarchy = Some(palette);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(payload.mode, mode, "{name}");
+            assert_eq!(role(&payload, "surface"), background, "{name}");
+            if [
+                "surface",
+                "surface-container-lowest",
+                "surface-container-low",
+                "surface-container",
+                "surface-container-high",
+                "surface-container-highest",
+            ]
+            .iter()
+            .all(|bg| {
+                ratio(
+                    parse_hex(accent).unwrap(),
+                    parse_hex(role(&payload, bg)).unwrap(),
+                ) >= 4.5
+            }) {
+                assert_eq!(role(&payload, "primary"), accent, "{name}");
+            }
+            assert!(
+                ratio(
+                    parse_hex(role(&payload, "primary")).unwrap(),
+                    parse_hex(background).unwrap()
+                ) >= 4.5,
+                "{name}: primary/surface"
+            );
+            for (ink, bg) in [
+                ("on-surface", "surface"),
+                ("on-surface-variant", "surface-container-high"),
+                ("on-primary", "primary"),
+                ("on-primary-container", "primary-container"),
+                ("on-secondary", "secondary"),
+                ("on-tertiary", "tertiary"),
+                ("on-error", "error"),
+            ] {
+                assert!(
+                    ratio(
+                        parse_hex(role(&payload, ink)).unwrap(),
+                        parse_hex(role(&payload, bg)).unwrap()
+                    ) >= 4.5,
+                    "{name}: {ink}/{bg}"
+                );
+            }
+            if name == "green" {
+                assert_eq!(role(&payload, "surface-container-lowest"), "#0c120d");
+                assert_eq!(role(&payload, "surface-container-low"), "#121914");
+                assert_eq!(role(&payload, "surface-container-high"), "#29372c");
+                assert_eq!(role(&payload, "on-surface"), "#e4eee2");
+                assert_eq!(role(&payload, "secondary"), "#81a1c1");
+                assert_eq!(role(&payload, "tertiary"), "#b48ead");
+                assert_ne!(role(&payload, "error"), "#a3be8c");
+            }
+            if name == "partial" {
+                assert_eq!(role(&payload, "error"), "#bb2222");
+            }
+            let black = state
+                .update(|inner| {
+                    inner.settings.mode = ThemeMode::Black;
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(role(&black, "surface"), "#000000");
+            assert_eq!(role(&black, "surface-container-highest"), "#000000");
+        }
+    }
+
+    #[test]
+    fn incompatible_omarchy_surfaces_are_repaired_for_shared_text() {
+        let state = state(None);
+        let payload = state
+            .update(|inner| {
+                inner.settings.match_omarchy = true;
+                inner.omarchy = Some(pp_desktop::OmarchyPalette {
+                    mode: Some(pp_desktop::OmarchyMode::Dark),
+                    background: Some(0xff101010),
+                    foreground: Some(0xffffffff),
+                    lighter_background: Some(0xffeeeeee),
+                    ..Default::default()
+                });
+                Ok(())
+            })
+            .unwrap();
+        for ink in ["on-surface", "on-surface-variant"] {
+            for bg in [
+                "surface",
+                "surface-container",
+                "surface-container-high",
+                "surface-container-highest",
+            ] {
+                assert!(
+                    ratio(
+                        parse_hex(role(&payload, ink)).unwrap(),
+                        parse_hex(role(&payload, bg)).unwrap()
+                    ) >= 4.5,
+                    "{ink}/{bg}"
+                );
+            }
+        }
     }
 
     #[test]
