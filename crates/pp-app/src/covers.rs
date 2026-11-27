@@ -8,7 +8,7 @@ use std::{
     fs,
     io::{Cursor, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex, OnceLock, Weak},
     time::{Duration, Instant},
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -36,6 +36,15 @@ struct TintState {
     strength: u8,
     enabled: bool,
     everywhere: bool,
+}
+
+fn raster_key(path: PathBuf, size: u32, state: Option<TintState>) -> (PathBuf, u32, u64, u8) {
+    (
+        path,
+        size,
+        state.map_or(0, |s| s.revision.saturating_add(1)),
+        state.map_or(0, |s| s.strength),
+    )
 }
 
 #[derive(Default)]
@@ -116,35 +125,37 @@ impl Cache {
         let state = app.core.covers.tint_state(false);
         let Some(state) = state else { return };
         let app = app.clone();
-        app.clone().core.runtime.spawn_blocking(move || {
-            let originals: Vec<_> = {
-                let rasters = app.core.covers.rasters.lock().unwrap();
-                rasters
-                    .images
-                    .iter()
-                    .filter(|(key, _)| key.2 == 0)
-                    .map(|(key, image)| (key.clone(), image.clone()))
-                    .collect()
+        app.clone().core.runtime.spawn(async move {
+            let Ok(permit) = app.core.covers.decodes.clone().acquire_owned().await else {
+                return;
             };
-            for (key, mut image) in originals {
-                if app.core.covers.tint_state(false) != Some(state) {
-                    break;
-                }
-                tint(&mut image, state.ramp, state.strength);
-                let mut rasters = app.core.covers.rasters.lock().unwrap();
-                if rasters.theme != Some(state) {
-                    break;
-                }
-                rasters.put(
-                    (
-                        key.0,
-                        key.1,
-                        state.revision.saturating_add(1),
-                        state.strength,
-                    ),
-                    image,
-                );
+            if app.core.covers.tint_state(false) != Some(state) {
+                return;
             }
+            let _ = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                let originals: Vec<_> = {
+                    let rasters = app.core.covers.rasters.lock().unwrap();
+                    rasters
+                        .images
+                        .iter()
+                        .filter(|(key, _)| key.2 == 0)
+                        .map(|(key, image)| (key.clone(), image.clone()))
+                        .collect()
+                };
+                for (key, mut image) in originals {
+                    if app.core.covers.tint_state(false) != Some(state) {
+                        break;
+                    }
+                    tint(&mut image, state.ramp, state.strength);
+                    let mut rasters = app.core.covers.rasters.lock().unwrap();
+                    if rasters.theme != Some(state) {
+                        break;
+                    }
+                    rasters.put(raster_key(key.0, key.1, Some(state)), image);
+                }
+            })
+            .await;
         });
     }
 
@@ -199,6 +210,9 @@ impl Cache {
 
     pub fn clear_missing(&self) {
         self.missing.lock().unwrap().clear();
+        let mut rasters = self.rasters.lock().unwrap();
+        rasters.images.clear();
+        rasters.bytes = 0;
     }
 }
 
@@ -494,12 +508,23 @@ pub fn tint(image: &mut RgbaImage, ramp: TintRamp, strength: u8) {
     if strength == 0 {
         return;
     }
+    // Rec. 709 relative luminance uses linear light. Decode sRGB once into a
+    // table so a cover never pays for a power function per channel per pixel.
+    static LINEAR: OnceLock<[f32; 256]> = OnceLock::new();
+    let linear = LINEAR.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let value = i as f32 / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
     for pixel in image.pixels.as_chunks_mut::<4>().0 {
-        // Rec. 709 luma coefficients applied to sRGB channel values.
-        let luminance = (2126 * u32::from(pixel[0])
-            + 7152 * u32::from(pixel[1])
-            + 722 * u32::from(pixel[2])) as f32
-            / (10_000.0 * 255.0);
+        let luminance = 0.2126 * linear[usize::from(pixel[0])]
+            + 0.7152 * linear[usize::from(pixel[1])]
+            + 0.0722 * linear[usize::from(pixel[2])];
         let (from, to, t) = if luminance <= 0.5 {
             (ramp.background, ramp.accent, luminance * 2.0)
         } else {
@@ -646,12 +671,7 @@ impl crate::CoversApi<'_> {
         let original_key = (path.clone(), size, 0, 0);
         loop {
             let state = cache.tint_state(player);
-            let key = (
-                path.clone(),
-                size,
-                state.map_or(0, |s| s.revision.saturating_add(1)),
-                state.map_or(0, |s| s.strength),
-            );
+            let key = raster_key(path.clone(), size, state);
             let (hit, original) = {
                 let rasters = cache.rasters.lock().unwrap();
                 (
@@ -670,7 +690,11 @@ impl crate::CoversApi<'_> {
             }
             let permit = cache.decode_slot(size).await?;
             let bytes = if original.is_none() {
-                Some(get(self.0, id, size).await?.bytes)
+                let cover = get(self.0, id, size).await?;
+                if cover.path != path {
+                    return Err(Failure::new("cover", "The music server changed."));
+                }
+                Some(cover.bytes)
             } else {
                 None
             };
@@ -718,7 +742,7 @@ mod tests {
         let original = RgbaImage {
             width: 3,
             height: 1,
-            pixels: vec![0, 0, 0, 7, 128, 128, 128, 128, 255, 255, 255, 255],
+            pixels: vec![0, 0, 0, 7, 188, 188, 188, 128, 255, 255, 255, 255],
         };
         let mut zero = original.clone();
         tint(&mut zero, ramp, 0);
@@ -734,6 +758,23 @@ mod tests {
     }
 
     #[test]
+    fn tint_uses_linear_rec709_luminance() {
+        let ramp = TintRamp {
+            background: [0; 3],
+            accent: [128; 3],
+            foreground: [255; 3],
+        };
+        let mut image = RgbaImage {
+            width: 2,
+            height: 1,
+            pixels: vec![128, 128, 128, 255, 0, 255, 0, 255],
+        };
+        tint(&mut image, ramp, 100);
+        assert_eq!(&image.pixels[..4], &[55, 55, 55, 255]);
+        assert_eq!(&image.pixels[4..], &[183, 183, 183, 255]);
+    }
+
+    #[test]
     fn raster_cache_keys_include_revision_and_strength() {
         let mut cache = RasterCache::default();
         let source = PathBuf::from("account-cover");
@@ -742,12 +783,44 @@ mod tests {
             height: 1,
             pixels: vec![1, 2, 3, 255],
         };
-        cache.put((source.clone(), 48, 0, 0), original.clone());
-        cache.put((source.clone(), 48, 2, 50), original.clone());
-        assert!(cache.images.contains_key(&(source.clone(), 48, 2, 50)));
-        assert!(!cache.images.contains_key(&(source.clone(), 48, 3, 50)));
-        assert!(!cache.images.contains_key(&(source.clone(), 48, 2, 51)));
-        assert_eq!(cache.images.get(&(source, 48, 0, 0)), Some(&original));
+        let mut state = TintState {
+            revision: 1,
+            strength: 50,
+            enabled: true,
+            everywhere: true,
+            ramp: TintRamp {
+                background: [1; 3],
+                accent: [2; 3],
+                foreground: [3; 3],
+            },
+        };
+        cache.put(raster_key(source.clone(), 48, None), original.clone());
+        cache.put(
+            raster_key(source.clone(), 48, Some(state)),
+            original.clone(),
+        );
+        assert!(
+            cache
+                .images
+                .contains_key(&raster_key(source.clone(), 48, Some(state)))
+        );
+        state.revision += 1;
+        assert!(
+            !cache
+                .images
+                .contains_key(&raster_key(source.clone(), 48, Some(state)))
+        );
+        state.revision -= 1;
+        state.strength += 1;
+        assert!(
+            !cache
+                .images
+                .contains_key(&raster_key(source.clone(), 48, Some(state)))
+        );
+        assert_eq!(
+            cache.images.get(&raster_key(source, 48, None)),
+            Some(&original)
+        );
     }
 
     #[test]
