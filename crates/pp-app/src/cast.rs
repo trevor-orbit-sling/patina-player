@@ -24,6 +24,7 @@ impl Backend {
 // One list drives discovery and connection.
 const BACKENDS: &[(Protocol, Backend)] = &[
     (Protocol::GoogleCast, Backend::new::<pp_cast::GoogleCast>()),
+    (Protocol::Sendspin, Backend::new::<pp_cast::Sendspin>()),
     (Protocol::Snapcast, Backend::new::<pp_cast::Snapcast>()),
 ];
 
