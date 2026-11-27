@@ -15,7 +15,7 @@ PROOF = Path(__file__).resolve().parent
 ROOT = PROOF.parent
 
 
-def contrast(foreground, scrim, dim):
+def contrast(foreground, scrim, dim, opacity=1):
     def channels(css):
         return [float(n) for n in re.findall(r"[\d.]+", css)]
 
@@ -29,8 +29,9 @@ def contrast(foreground, scrim, dim):
         return sum(v * w for v, w in zip(linear, (.2126, .7152, .0722)))
 
     # White art is the worst possible background, regardless of blur or pan.
-    bg = over(channels(dim), over(channels(scrim), [255] * 3))
-    fg = over(channels(dim), channels(foreground))
+    surface = over(channels(scrim), [255] * 3)
+    bg = over(channels(dim), surface)
+    fg = over(channels(dim), over(channels(foreground) + [opacity], surface))
     return (luminance(fg) + .05) / (luminance(bg) + .05)
 
 
@@ -79,8 +80,28 @@ def capture(url):
                     assert js("document.body.dataset.state") == ("PAUSED" if scene == "paused" else "PLAYING")
                     assert js("document.querySelector('.lyrics').hidden") == (scene != "lyrics")
                     assert js("document.querySelector('.next').hidden") == (scene == "lyrics")
+                    placement = js("""(() => {
+                      const rect = s => document.querySelector(s).getBoundingClientRect();
+                      const cover = rect('.sleeve'), lyrics = !document.querySelector('.lyrics').hidden;
+                      return {
+                        top: Math.abs(rect('.title').top - cover.top),
+                        bottom: Math.abs(rect(lyrics ? '.times' : '.next').bottom - cover.bottom),
+                        factsGap: (rect('.rail').top - rect('.quality').bottom) / innerHeight,
+                        fullVeil: rect('.info').left >= rect('.veil').left + .48 * rect('.veil').width
+                      };
+                    })()""")
+                    assert placement["top"] < 1 and placement["bottom"] < 1, placement
+                    assert 0 <= placement["factsGap"] <= .02 and placement["fullVeil"], placement
                     if scene == "lyrics":
                         assert js("document.querySelector('.current').textContent") == "I count the windows on the hillside"
+                        assert js("""(() => {
+                          const rect = el => el.getBoundingClientRect(), box = rect(document.querySelector('.lines'));
+                          const visible = [...document.querySelectorAll('.lines p')].map(rect)
+                            .filter(r => r.bottom > box.top + 1 && r.top < box.bottom - 1);
+                          return visible.length === 9 && Math.abs(visible[0].top - box.top) < 1 &&
+                            Math.abs(visible[8].bottom - box.bottom) < 1 &&
+                            Math.abs(rect(document.querySelector('.current')).top - visible[4].top) < 1;
+                        })()""")
                     if scene == "long":
                         assert js("document.querySelector('.byline').scrollHeight > document.querySelector('.byline').clientHeight")
                         assert js("document.querySelector('.quality').getBoundingClientRect().bottom < document.querySelector('.rail').getBoundingClientRect().top")
@@ -93,6 +114,12 @@ def capture(url):
                     })()""")
                     for color in colors[2:]:
                         lowest = min(lowest, contrast(color, colors[0], colors[1]))
+                    if scene == "lyrics":
+                        masked = js("""(() => {
+                          const style = s => getComputedStyle(document.querySelector(s));
+                          return [style('.lines p').color, Number(style('.lyrics').getPropertyValue('--lyric-mask-alpha'))];
+                        })()""")
+                        lowest = min(lowest, contrast(masked[0], colors[0], colors[1], masked[1]))
                     assert lowest >= 4.5, lowest
                 save(scene, size)
                 inspect_events()
@@ -120,6 +147,21 @@ def capture(url):
                     js("document.querySelector('.scene:last-child').getAnimations()[0].finish()")
                     assert js("document.querySelector('.scene:last-child .title').textContent") == "Soundings"
             print(f"{size}: 8 frames, crossfade opacity 0.5, anchor delta {delta}px, minimum text contrast {lowest:.2f}:1")
+        # Stop the fixture clock before advancing one cue and sampling the real scroll.
+        js("document.dispatchEvent(new KeyboardEvent('keydown', {code:'Space'}))")
+        assert js("""import('./view.js').then(async ({tick}) => {
+          const lines = document.querySelector('.lines');
+          const start = lines.scrollTop, step = parseFloat(getComputedStyle(lines.firstChild).lineHeight);
+          tick(99.1, 272);
+          let moved = false;
+          for (let frame = 0; frame < 90; frame++) {
+            await new Promise(requestAnimationFrame);
+            const distance = lines.scrollTop - start;
+            if (distance > 0 && distance < step - 1) moved = true;
+            if (Math.abs(distance - step) < 1) return moved;
+          }
+          return false;
+        })""")
         # Exercise the production cue follower in both directions.
         assert js("""import('./view.js').then(({tick}) => {
           const active = () => document.querySelector('.current').textContent;
@@ -145,7 +187,7 @@ def capture(url):
         assert js("getComputedStyle(document.querySelector('.backdrop')).animationPlayState") == "paused"
         js("document.dispatchEvent(new KeyboardEvent('keydown', {code:'Space'}))")
         assert js("!document.body.classList.contains('deep-pause') && document.body.dataset.state === 'PLAYING'")
-        print("Automatic track change, forward/backward lyric seeks, ten-minute dim and resume passed")
+        print("Nine complete lyric rows, smooth cue advance, automatic track change, forward/backward lyric seeks, ten-minute dim and resume passed")
         inspect_events()
         assert not errors, errors
         print("0 console errors, uncaught exceptions or external requests")

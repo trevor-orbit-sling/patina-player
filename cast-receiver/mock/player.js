@@ -27,10 +27,19 @@ export function startMock(show, tick) {
   if (scene === "lyrics") {
     media[0].customData.lyrics = [
       { t_ms: 0, line: "The ferry leaves before the light" },
+      { t_ms: 16000, line: "A gull lifts from the railing" },
+      { t_ms: 32000, line: "The ropes come up in coils" },
+      { t_ms: 48000, line: "Our wake runs through the harbour" },
+      { t_ms: 64000, line: "The empty slips fall quiet" },
       { t_ms: 78000, line: "One last lamp along the quay" },
       { t_ms: 92000, line: "I count the windows on the hillside" },
       { t_ms: 99000, line: "Till the river turns to sea" },
-      { t_ms: 104000, line: "Your coat still smells of cedar" }
+      { t_ms: 104000, line: "Your coat still smells of cedar" },
+      { t_ms: 117000, line: "My ticket folds along the seam" },
+      { t_ms: 130000, line: "I hold the shoreline in my palm" },
+      { t_ms: 146000, line: "Until the morning comes" },
+      { t_ms: 160000, line: "The buoys lean with the tide" },
+      { t_ms: 175000, line: "We leave the lights behind" }
     ];
   }
 

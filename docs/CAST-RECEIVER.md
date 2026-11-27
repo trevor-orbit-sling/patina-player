@@ -32,3 +32,9 @@ CAF owns playback and standard media commands. To populate **Next up**, deliver 
 From the repo root, run `python3 -m http.server --bind 127.0.0.1 8080` and open `http://127.0.0.1:8080/cast-receiver/index.html?mock`. The mock cycles two local sleeves every 16 seconds. Right Arrow advances and Space toggles pause. Append `&scene=paused`, `idle`, `long`, `pale`, `dark` or `lyrics` to pin a fixture.
 
 Run `python3 cast-receiver/proof/verify.py` with Chromium and browser-harness installed to regenerate the [TV screenshots](../cast-receiver/proof/README.md). The test serves the registered sub-path on loopback using a fresh headless profile. Real-device verification requires the hosted page, sender configuration and Trevor’s registered Chromecast.
+
+### Mock artwork and licence
+
+The two mock sleeves were generated for Patina with OpenAI ImageGen from text prompts alone. `mock/night-ferry.webp` depicts a woodcut ferry crossing beneath an orange sun. `mock/tidal-atlas.webp` depicts a pale, printed tidal chart. `mock/after-dark.webp` is a test variant made in ImageMagick by converting the Night Ferry sleeve to grayscale and multiplying its brightness by 0.10.
+
+Patina distributes all three fixtures under the app’s **GPL-3.0-only** licence. OpenAI assigns its rights, if any, in generated output to the customer. [Project licence](../LICENSE) · [OpenAI Services Agreement, §4.1](https://openai.com/policies/services-agreement/)

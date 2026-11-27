@@ -28,12 +28,14 @@
         </div>
         <div class="info">
           <header>
-            <div class="state"><span class="meter" aria-hidden="true"><i></i><i></i><i></i></span><span class="status"></span></div>
             <h1 class="title clamp" dir="auto"></h1>
             <p class="byline clamp" dir="auto"><strong class="artist"></strong><span class="album"></span></p>
-            <span class="quality" hidden></span>
           </header>
           <div class="progress">
+            <div class="playback-facts">
+              <div class="state"><span class="meter" aria-hidden="true"><i></i><i></i><i></i></span><span class="status"></span></div>
+              <span class="quality" hidden></span>
+            </div>
             <div class="rail"><div class="played"></div></div>
             <div class="times"><span class="position"></span><span class="duration"></span></div>
           </div>
@@ -43,7 +45,7 @@
               <div class="queue-text"><p class="caption">Next up</p><p class="next-title clamp" dir="auto"></p><p class="next-artist clamp" dir="auto"></p></div>
               <span class="next-time"></span>
             </div>
-            <div class="lyrics" hidden><p class="caption">Synced lyrics</p><div class="lines"></div></div>
+            <div class="lyrics" role="region" aria-label="Synced lyrics" hidden><div class="lines"></div></div>
           </aside>
         </div>
       </div>

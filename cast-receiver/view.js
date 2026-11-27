@@ -64,6 +64,7 @@ function build(media) {
     Number.isFinite(cue?.t_ms) && cue.t_ms >= 0 && typeof cue.line === "string"
   ).sort((a, b) => a.t_ms - b.t_ms) : [];
   if (cues.length) {
+    scene.classList.add("with-lyrics");
     el.lyrics.hidden = false;
     for (const cue of cues) {
       const line = document.createElement("p");
@@ -168,12 +169,23 @@ export function tick(position, duration) {
   }
   const index = low - 1;
   if (index === current.activeCue) return;
-  el.lines.children[current.activeCue]?.classList.remove("current");
+  const previous = current.activeCue;
+  el.lines.children[previous]?.classList.remove("current");
   current.activeCue = index;
   const line = el.lines.children[index];
   if (line) {
     line.classList.add("current");
-    el.lines.scrollTop += line.getBoundingClientRect().top - el.lines.getBoundingClientRect().top
-      - Math.max(0, (el.lines.clientHeight - line.offsetHeight) / 2);
-  } else el.lines.scrollTop = 0;
+    if (!current.scene.isConnected) return;
+    const step = parseFloat(getComputedStyle(line).lineHeight);
+    const bounds = el.lines.getBoundingClientRect();
+    const offset = line.getBoundingClientRect().top - bounds.top + el.lines.scrollTop;
+    const target = Math.round((offset - Math.max(0, (bounds.height - line.offsetHeight) / 2)) / step) * step;
+    el.lyrics.classList.toggle("at-start", target <= 0);
+    el.lyrics.classList.toggle("at-end", target >= el.lines.scrollHeight - el.lines.clientHeight);
+    const follow = previous >= 0 && index === previous + 1 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.lines.scrollTo({ top: target, behavior: follow ? "smooth" : "instant" });
+  } else {
+    el.lines.scrollTo({ top: 0, behavior: "instant" });
+    el.lyrics.classList.add("at-start");
+  }
 }
