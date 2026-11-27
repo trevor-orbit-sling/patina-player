@@ -25,10 +25,13 @@ install -m755 target/release/patina-player-native "$APPDIR/usr/bin/patina-player
 install -m755 packaging/AppRun "$APPDIR/AppRun"
 install -m644 packaging/patina-player.desktop "$APPDIR/usr/share/applications/io.github.trevororbitsling.PatinaPlayer.desktop"
 install -m644 packaging/io.github.trevororbitsling.PatinaPlayer.metainfo.xml "$APPDIR/usr/share/metainfo/io.github.trevororbitsling.PatinaPlayer.metainfo.xml"
-install -m644 app/src-tauri/icons/icon.png "$APPDIR/usr/share/icons/hicolor/128x128/apps/io.github.trevororbitsling.PatinaPlayer.png"
+install -Dm644 app/src-tauri/icons/32x32.png "$APPDIR/usr/share/icons/hicolor/32x32/apps/io.github.trevororbitsling.PatinaPlayer.png"
+install -Dm644 app/src-tauri/icons/128x128.png "$APPDIR/usr/share/icons/hicolor/128x128/apps/io.github.trevororbitsling.PatinaPlayer.png"
+install -Dm644 app/src-tauri/icons/128x128@2x.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/io.github.trevororbitsling.PatinaPlayer.png"
+install -Dm644 app/src-tauri/icons/icon.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/io.github.trevororbitsling.PatinaPlayer.png"
 install -m644 LICENSE "$APPDIR/usr/share/licenses/patina-player-native/LICENSE"
 ln -sf usr/share/applications/io.github.trevororbitsling.PatinaPlayer.desktop "$APPDIR/io.github.trevororbitsling.PatinaPlayer.desktop"
-ln -sf usr/share/icons/hicolor/128x128/apps/io.github.trevororbitsling.PatinaPlayer.png "$APPDIR/io.github.trevororbitsling.PatinaPlayer.png"
+ln -sf usr/share/icons/hicolor/256x256/apps/io.github.trevororbitsling.PatinaPlayer.png "$APPDIR/io.github.trevororbitsling.PatinaPlayer.png"
 
 OUT="$ROOT/target/patina-player-${VERSION}-${arch}.AppImage"
 if [[ -x "$ROOT/target/appimagetool-${arch}.AppImage" ]]; then
