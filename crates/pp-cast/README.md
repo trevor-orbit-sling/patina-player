@@ -1,0 +1,17 @@
+# Play on
+
+Open **Play on** in the native transport or Now Playing. Choose **This computer** to return to local playback. Patina owns the queue in every mode. Receiver loss returns playback to the local output at the last known position, if that output is available.
+
+- **Google Cast** discovers Default Media Receiver devices on the local network. The receiver fetches the stream and artwork directly from Subsonic using the configured authentication. Use a receiver-reachable server address. Patina retries a rejected format with the server's MP3 transcode. Cast TLS verifies the handshake signature and accepts the receiver's self-signed certificate. Use devices on a trusted LAN. [Two-minute physical receiver check](proof/google-cast-n14.md#two-minute-manual-chromecast--google-speaker-check)
+- **Sendspin (experimental)** discovers Sendspin servers. Patina sends post-DSP audio as a Sendspin source. The Sendspin server routes audio to synced speakers.
+- **Snapcast** sends post-DSP PCM to a Snapserver TCP source and adjusts the volume of clients on that stream through JSON-RPC. Configure the source for `48000:16:2` and assign playback clients to it.
+
+## Snapcast configuration
+
+The default source ID is `Patina`, the default source port is `4953`, and the default JSON-RPC port is `1705`. To use a specific configuration, set these environment variables for the native app.
+
+| Variable | Value |
+| --- | --- |
+| `PATINA_SNAPCAST_SERVER` | Explicit JSON-RPC socket address, for example `192.168.1.24:1705` |
+| `PATINA_SNAPCAST_SOURCE` | TCP PCM source socket address, for example `192.168.1.24:4953` |
+| `PATINA_SNAPCAST_STREAM` | ID of the configured stream |
