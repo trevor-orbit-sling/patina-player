@@ -361,10 +361,47 @@ fn thumbnail(bytes: Vec<u8>, size: u32) -> Result<(Vec<u8>, &'static str), Failu
 }
 
 /// Unpremultiplied sRGB RGBA8 pixels in row-major order.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RgbaImage {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+}
+
+/// Three resolved theme colours, ordered by source luminance. For a light
+/// theme the first stop is intentionally lighter than the last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TintRamp {
+    pub background: [u8; 3],
+    pub accent: [u8; 3],
+    pub foreground: [u8; 3],
+}
+
+/// Recolour unpremultiplied sRGB pixels in place. Alpha is preserved.
+pub fn tint(image: &mut RgbaImage, ramp: TintRamp, strength: u8) {
+    let strength = u32::from(strength.min(100));
+    if strength == 0 {
+        return;
+    }
+    for pixel in image.pixels.as_chunks_mut::<4>().0 {
+        // Rec. 709 luma coefficients applied to sRGB channel values.
+        let luminance = (2126 * u32::from(pixel[0])
+            + 7152 * u32::from(pixel[1])
+            + 722 * u32::from(pixel[2])) as f32
+            / (10_000.0 * 255.0);
+        let (from, to, t) = if luminance <= 0.5 {
+            (ramp.background, ramp.accent, luminance * 2.0)
+        } else {
+            (ramp.accent, ramp.foreground, (luminance - 0.5) * 2.0)
+        };
+        for channel in 0..3 {
+            let mapped =
+                (f32::from(from[channel]) * (1.0 - t) + f32::from(to[channel]) * t).round() as u32;
+            pixel[channel] =
+                ((u32::from(pixel[channel]) * (100 - strength) + mapped * strength + 50) / 100)
+                    as u8;
+        }
+    }
 }
 
 fn valid_size(size: u32) -> Result<(), Failure> {
@@ -478,6 +515,31 @@ impl crate::CoversApi<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tint_maps_stops_and_preserves_alpha_and_original_at_zero() {
+        let ramp = TintRamp {
+            background: [240, 230, 220],
+            accent: [120, 80, 40],
+            foreground: [10, 20, 30],
+        };
+        let original = RgbaImage {
+            width: 3,
+            height: 1,
+            pixels: vec![0, 0, 0, 7, 128, 128, 128, 128, 255, 255, 255, 255],
+        };
+        let mut zero = original.clone();
+        tint(&mut zero, ramp, 0);
+        assert_eq!(zero, original);
+        let mut mapped = original.clone();
+        tint(&mut mapped, ramp, 100);
+        assert_eq!(&mapped.pixels[..4], &[240, 230, 220, 7]);
+        assert!((i16::from(mapped.pixels[4]) - 120).abs() <= 1);
+        assert_eq!(&mapped.pixels[8..], &[10, 20, 30, 255]);
+        let mut half = original;
+        tint(&mut half, ramp, 50);
+        assert_eq!(&half.pixels[..4], &[120, 115, 110, 7]);
+    }
 
     #[test]
     fn negative_entries_are_account_scoped_and_expire() {
