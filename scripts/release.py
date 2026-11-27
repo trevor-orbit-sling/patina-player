@@ -146,7 +146,7 @@ def main() -> None:
     stage = ROOT / "dist" / version
     stage.mkdir(parents=True, exist_ok=True)
     artifacts = [
-        copy_one("target/release/*.AppImage", stage, f"patina-player-{version}-x86_64.AppImage"),
+        copy_one("target/patina-player-*.AppImage", stage, f"patina-player-{version}-x86_64.AppImage"),
         copy_one("target/debian/*.deb", stage, f"patina-player_{version}_amd64.deb"),
         copy_one("target/generate-rpm/*.rpm", stage, f"patina-player-{version}-1.x86_64.rpm"),
     ]
