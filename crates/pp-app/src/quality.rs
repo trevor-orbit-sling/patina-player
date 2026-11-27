@@ -111,7 +111,7 @@ impl crate::PlayerApi<'_> {
     ) -> Result<Option<Offers>, Failure> {
         let app = self.0;
         let accounts = &app.core.accounts;
-        if accounts.id().as_deref() != Some(&server_id) {
+        if accounts.is_local() || accounts.id().as_deref() != Some(&server_id) {
             return Ok(None);
         }
         let probes = &app.core.probes;

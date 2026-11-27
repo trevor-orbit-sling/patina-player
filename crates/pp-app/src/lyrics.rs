@@ -3,6 +3,7 @@ use crate::{
     server::{Failure, blocking},
 };
 use pp_audio::EmbeddedLyrics;
+use pp_library::local::{SOURCE_ID, read_small};
 use pp_subsonic::{LyricLine, Lyrics};
 use serde::Serialize;
 use serde_json::Value;
@@ -153,8 +154,46 @@ impl crate::LyricsApi<'_> {
             return Ok(None);
         };
         let accounts = &app.core.accounts;
-        let (server, client) = accounts.client().await?;
         let track = row.track;
+        if accounts.is_local() {
+            let mirror = accounts.library.clone();
+            let id = track.id.clone();
+            let mut result = blocking(move || {
+                let Some(file) = mirror.reader()?.local_file(&id)? else {
+                    return Ok(None);
+                };
+                let source = pp_audio::LocalFile::new(&file.path);
+                let embedded = pp_audio::embedded_lyrics(&source)
+                    .ok()
+                    .flatten()
+                    .and_then(TrackLyrics::embedded);
+                if embedded.is_some() {
+                    return Ok(embedded);
+                }
+                let result = read_small(&file.path.with_extension("lrc"), 1024 * 1024)?
+                    .and_then(|data| String::from_utf8(data).ok())
+                    .and_then(|text| {
+                        let text = text.trim_start_matches('\u{feff}');
+                        parse_lrc(text).or_else(|| TrackLyrics::plain(text, "lrc"))
+                    })
+                    .map(|mut lyrics| {
+                        lyrics.source = "lrc";
+                        lyrics
+                    });
+                Ok(result)
+            })
+            .await?;
+            if let Some(lyrics) = &mut result {
+                lyrics.adjustment_ms = saved_offset(
+                    app.core
+                        .settings
+                        .get(&offset_key(SOURCE_ID, &track.id))
+                        .as_ref(),
+                );
+            }
+            return Ok(result);
+        }
+        let (server, client) = accounts.client().await?;
         let mut result = None;
         if accounts.supports(&server, "songLyrics")
             && let Ok(list) = client.get_lyrics_by_song_id(&track.id).await

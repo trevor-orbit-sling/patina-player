@@ -78,32 +78,57 @@ pub trait SourceReader: Read + Seek + Send + Sync {
     fn byte_len(&self) -> Option<u64>;
 }
 
-#[derive(Clone, Debug)]
-pub struct LocalFile(PathBuf);
+#[derive(Clone)]
+pub struct LocalFile {
+    path: PathBuf,
+    waveform: Option<(WaveformCache, String)>,
+}
+
+impl std::fmt::Debug for LocalFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalFile")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
+}
 
 impl LocalFile {
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
+        Self {
+            path: path.into(),
+            waveform: None,
+        }
+    }
+
+    pub fn with_waveform(mut self, cache: WaveformCache, revision: String) -> Self {
+        self.waveform = Some((cache, revision));
+        self
     }
 
     pub fn path(&self) -> &Path {
-        &self.0
+        &self.path
     }
 }
 
 impl Source for LocalFile {
     fn open(&self) -> io::Result<Box<dyn SourceReader>> {
-        let file = File::open(&self.0)?;
+        let file = File::open(&self.path)?;
         let len = file.metadata()?.len();
         Ok(Box::new(FileReader { file, len }))
     }
 
     fn extension(&self) -> Option<&str> {
-        self.0.extension()?.to_str()
+        self.path.extension()?.to_str()
     }
 
     fn open_cached(&self) -> io::Result<Box<dyn SourceReader>> {
         self.open()
+    }
+
+    fn waveform_target(&self) -> Option<(&WaveformCache, &str)> {
+        self.waveform
+            .as_ref()
+            .map(|(cache, revision)| (cache, revision.as_str()))
     }
 }
 

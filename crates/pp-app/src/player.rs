@@ -9,6 +9,7 @@ use pp_audio::{
     DeviceOutput, DeviceSelection, Player as Audio, PlayerEvent, Spectrum, StreamCache,
     StreamRequest,
 };
+use pp_library::local::SOURCE_ID;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -142,21 +143,85 @@ impl Snapshot {
 }
 
 #[derive(Clone)]
-pub(crate) struct Prepared {
+pub(crate) struct PreparedTrack<M = Option<Media>> {
     audio: pp_audio::QueueItem,
     track: Track,
-    media: Media,
+    media: M,
 }
 
+#[cfg(test)]
+type Prepared = PreparedTrack<Media>;
+
+// Only server entries carry URLs or credentials. The casting module looks up
+// that projection, while the engine works with either kind of queue entry.
 #[derive(Clone)]
 struct Entry {
-    public: QueueItem,
-    audio: pp_audio::QueueItem,
-    media: Media,
+    playback: EntryData,
+    media: Box<Media>,
+}
+
+impl std::ops::Deref for Entry {
+    type Target = EntryData;
+
+    fn deref(&self) -> &Self::Target {
+        &self.playback
+    }
 }
 
 #[derive(Clone)]
-struct Media {
+struct EntryData {
+    public: QueueItem,
+    audio: pp_audio::QueueItem,
+}
+
+#[derive(Clone)]
+enum PlaybackEntry {
+    Server(Entry),
+    Local(EntryData),
+}
+
+impl PlaybackEntry {
+    fn data_mut(&mut self) -> &mut EntryData {
+        match self {
+            Self::Server(entry) => &mut entry.playback,
+            Self::Local(entry) => entry,
+        }
+    }
+}
+
+impl std::ops::Deref for PlaybackEntry {
+    type Target = EntryData;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Server(entry) => &entry.playback,
+            Self::Local(entry) => entry,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Entries(HashMap<pp_audio::TrackId, PlaybackEntry>);
+
+impl Entries {
+    fn get(&self, id: &pp_audio::TrackId) -> Option<&Entry> {
+        match self.0.get(id)? {
+            PlaybackEntry::Server(entry) => Some(entry),
+            PlaybackEntry::Local(_) => None,
+        }
+    }
+}
+
+impl std::ops::Index<&pp_audio::TrackId> for Entries {
+    type Output = EntryData;
+
+    fn index(&self, id: &pp_audio::TrackId) -> &Self::Output {
+        &self.0[id]
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Media {
     server: String,
     client: pp_subsonic::Client,
     track_id: String,
@@ -208,11 +273,13 @@ pub(crate) enum Intent {
     Shuffle(bool),
     ApplyShuffle(Vec<String>, u64, Option<String>),
     Repeat(Repeat),
+    #[cfg(test)]
     Replace(Vec<Prepared>, usize, bool),
-    StartShuffle(Vec<Prepared>, u64),
-    InsertNext(Vec<Prepared>),
-    Append(Vec<Prepared>, Option<String>),
-    SessionAppend(Vec<Prepared>, u64),
+    ReplaceTracks(Vec<PreparedTrack>, usize, bool),
+    StartShuffle(Vec<PreparedTrack>, u64),
+    InsertNext(Vec<PreparedTrack>),
+    Append(Vec<PreparedTrack>, Option<String>),
+    SessionAppend(Vec<PreparedTrack>, u64),
     GoTo(String),
     Move(String, Option<String>),
     Remove(String),
@@ -226,7 +293,7 @@ pub(crate) enum Intent {
     Quality(String, Transcode),
     ReloadQuality(String),
     /// Put last session's queue back, paused, at a row and a position (Settings > General).
-    Restore(Vec<Prepared>, usize, f64),
+    Restore(Vec<PreparedTrack>, usize, f64),
 }
 
 enum Request {
@@ -293,7 +360,18 @@ impl Control {
                 loop {
                     match rx.recv_timeout(Duration::from_millis(5)) {
                         Ok(Request::Route(remote, reply)) => {
-                            let result = player.route(remote.map(|remote| *remote));
+                            let result = if remote.is_some()
+                                && player.engine.as_ref().is_some_and(|engine| {
+                                    engine
+                                        .entries
+                                        .0
+                                        .values()
+                                        .any(|entry| matches!(entry, PlaybackEntry::Local(_)))
+                                }) {
+                                Err(crate::cast::local_cast_unavailable())
+                            } else {
+                                player.route(remote.map(|remote| *remote))
+                            };
                             player.publish(&settings, &events, &view);
                             let _ = reply.send(result);
                         }
@@ -376,7 +454,7 @@ impl Control {
     pub(crate) async fn request(&self, intent: Intent) -> Result<(), Failure> {
         if matches!(
             intent,
-            Intent::Replace(..)
+            Intent::ReplaceTracks(..)
                 | Intent::Restore(..)
                 | Intent::Clear
                 | Intent::Shuffle(..)
@@ -446,7 +524,7 @@ struct Engine {
     output: Option<DeviceOutput>,
     events: mpsc::Receiver<PlayerEvent>,
     state: pp_audio::PlayerState,
-    entries: HashMap<pp_audio::TrackId, Entry>,
+    entries: Entries,
     history: Option<mpsc::Sender<(String, String, bool)>>,
 }
 
@@ -469,25 +547,26 @@ impl Engine {
             output,
             events,
             state: pp_audio::PlayerState::Idle,
-            entries: HashMap::new(),
+            entries: Entries::default(),
             history: None,
         }
     }
 
     fn id_for(&self, queue_id: &str) -> Option<pp_audio::TrackId> {
         self.entries
+            .0
             .iter()
             .find_map(|(&id, entry)| (entry.public.queue_id == queue_id).then_some(id))
     }
 
-    fn map_entries(&mut self, ids: Vec<pp_audio::TrackId>, entries: Vec<Entry>) {
-        self.entries.extend(ids.into_iter().zip(entries));
+    fn map_entries(&mut self, ids: Vec<pp_audio::TrackId>, entries: Vec<PlaybackEntry>) {
+        self.entries.0.extend(ids.into_iter().zip(entries));
     }
 
     // pp-audio starts replacements at the first item. Rebind its IDs and move the selected row
     // back into place while the decoder's restart is still pending. Queue IDs exposed to the UI
     // stay stable, including duplicate songs and rows before the playhead.
-    fn restart(&mut self, mut entries: Vec<Entry>, index: usize, paused: bool) {
+    fn restart(&mut self, mut entries: Vec<PlaybackEntry>, index: usize, paused: bool) {
         if index > 0 {
             let selected = entries.remove(index);
             entries.insert(0, selected);
@@ -495,7 +574,7 @@ impl Engine {
         let ids = self
             .audio
             .play_now(entries.iter().map(|entry| entry.audio.clone()));
-        self.entries.clear();
+        self.entries.0.clear();
         self.map_entries(ids, entries);
         if index > 0 {
             self.audio.move_track(0, index);
@@ -503,12 +582,12 @@ impl Engine {
         self.audio.set_paused(paused);
     }
 
-    fn ordered(&self) -> Vec<Entry> {
+    fn ordered(&self) -> Vec<PlaybackEntry> {
         self.audio
             .queue()
             .tracks
             .into_iter()
-            .filter_map(|id| self.entries.get(&id).cloned())
+            .filter_map(|id| self.entries.0.get(&id).cloned())
             .collect()
     }
 
@@ -539,10 +618,13 @@ impl Engine {
                     ))
                 }
                 PlayerEvent::Played(id) | PlayerEvent::NowPlaying(id) => {
-                    if let (Some(history), Some(entry)) = (&self.history, self.entries.get(&id)) {
+                    if let (Some(history), Some(entry)) = (&self.history, self.entries.0.get(&id)) {
                         let _ = history.send((
-                            entry.media.server.clone(),
-                            entry.media.track_id.clone(),
+                            match entry {
+                                PlaybackEntry::Server(entry) => entry.media.server.clone(),
+                                PlaybackEntry::Local(_) => SOURCE_ID.into(),
+                            },
+                            entry.public.track.id.clone(),
                             matches!(event, PlayerEvent::Played(_)),
                         ));
                     }
@@ -680,18 +762,24 @@ impl Playback {
         Ok(self.engine.as_mut().expect("opened engine"))
     }
 
-    fn entries(&mut self, tracks: Vec<Prepared>) -> Vec<Entry> {
+    fn entries(&mut self, tracks: Vec<PreparedTrack>) -> Vec<PlaybackEntry> {
         tracks
             .into_iter()
             .map(|prepared| {
                 self.serial += 1;
-                Entry {
+                let playback = EntryData {
                     public: QueueItem {
                         queue_id: self.serial.to_string(),
                         track: prepared.track,
                     },
                     audio: prepared.audio,
-                    media: prepared.media,
+                };
+                match prepared.media {
+                    Some(media) => PlaybackEntry::Server(Entry {
+                        playback,
+                        media: Box::new(media),
+                    }),
+                    None => PlaybackEntry::Local(playback),
                 }
             })
             .collect()
@@ -749,7 +837,7 @@ impl Playback {
                         .audio
                         .queue()
                         .current
-                        .and_then(|id| engine.entries.get(&id))
+                        .and_then(|id| engine.entries.0.get(&id))
                         .is_some_and(|row| row.public.queue_id == queue_id)
                 }) {
                     self.seek(secs)?;
@@ -788,7 +876,28 @@ impl Playback {
                     engine.audio.set_repeat(repeat.into());
                 }
             }
-            Replace(tracks, index, already_shuffled) => {
+            #[cfg(test)]
+            Replace(tracks, index, shuffled) => {
+                return self.apply(ReplaceTracks(
+                    tracks
+                        .into_iter()
+                        .map(
+                            |PreparedTrack {
+                                 audio,
+                                 track,
+                                 media,
+                             }| PreparedTrack {
+                                audio,
+                                track,
+                                media: Some(media),
+                            },
+                        )
+                        .collect(),
+                    index,
+                    shuffled,
+                ));
+            }
+            ReplaceTracks(tracks, index, already_shuffled) => {
                 if tracks.is_empty() {
                     return self.apply(Clear);
                 }
@@ -811,7 +920,7 @@ impl Playback {
                 self.stopped = false;
                 self.remote_play_on_change()?;
             }
-            StartShuffle(tracks, _) => return self.apply(Replace(tracks, 0, true)),
+            StartShuffle(tracks, _) => return self.apply(ReplaceTracks(tracks, 0, true)),
             InsertNext(tracks) => self.insert(tracks, true, None)?,
             Append(tracks, before) => self.insert(tracks, false, before.as_deref())?,
             SessionAppend(tracks, _) => self.insert(tracks, false, None)?,
@@ -851,7 +960,7 @@ impl Playback {
                 };
                 let id = engine.id_for(&queue_id).ok_or_else(missing)?;
                 engine.audio.remove(id);
-                engine.entries.remove(&id);
+                engine.entries.0.remove(&id);
                 if let Some(original) = &mut self.unshuffled {
                     original.retain(|id| id != &queue_id);
                 }
@@ -862,7 +971,7 @@ impl Playback {
                 if let Some(engine) = &mut self.engine {
                     engine.audio.clear();
                     engine.audio.set_paused(true);
-                    engine.entries.clear();
+                    engine.entries.0.clear();
                 }
                 self.unshuffled = None;
                 self.stopped = false;
@@ -880,7 +989,7 @@ impl Playback {
                 if let Some(engine) = &mut self.engine {
                     // The stream cache starts analysis by itself when a download completes: tell it
                     // first, so the player's request for the current track is not refused.
-                    if let Some(entry) = engine.entries.values().next() {
+                    if let Some(PlaybackEntry::Server(entry)) = engine.entries.0.values().next() {
                         entry.media.cache.set_waveform_analysis(enabled);
                     }
                     engine.audio.set_waveform_analysis(enabled);
@@ -889,10 +998,13 @@ impl Playback {
             Quality(server, quality) => {
                 if let Some(engine) = &mut self.engine {
                     let mut sources = HashMap::new();
-                    for (&id, entry) in &mut engine.entries {
-                        if entry.media.server == server && entry.media.quality != quality {
+                    for (&id, entry) in &mut engine.entries.0 {
+                        if let PlaybackEntry::Server(entry) = entry
+                            && entry.media.server == server
+                            && entry.media.quality != quality
+                        {
                             entry.media.quality = quality.clone();
-                            entry.audio.source = Arc::new(entry.media.source());
+                            entry.playback.audio.source = Arc::new(entry.media.source());
                             sources.insert(id, Arc::clone(&entry.audio.source));
                         }
                     }
@@ -909,7 +1021,7 @@ impl Playback {
                     && engine
                         .audio
                         .current_track()
-                        .and_then(|id| engine.entries.get(&id))
+                        .and_then(|id| engine.entries.0.get(&id))
                         .is_some_and(|entry| entry.public.queue_id == queue_id)
                     && let Some(position) = engine.audio.reload_source().map_err(|_| {
                         Failure::new("quality", "Could not switch the playing track’s quality.")
@@ -964,11 +1076,12 @@ impl Playback {
                     let mut changed = false;
                     for entry in engine
                         .entries
+                        .0
                         .values_mut()
                         .filter(|entry| entry.public.track.id == track_id)
                     {
                         changed |= entry.public.track.favourite != favourite;
-                        entry.public.track.favourite = favourite;
+                        entry.data_mut().public.track.favourite = favourite;
                     }
                     self.view.queue_revision += u64::from(changed);
                 }
@@ -979,7 +1092,7 @@ impl Playback {
 
     fn insert(
         &mut self,
-        tracks: Vec<Prepared>,
+        tracks: Vec<PreparedTrack>,
         next: bool,
         before: Option<&str>,
     ) -> Result<(), Failure> {
@@ -1045,7 +1158,7 @@ impl Playback {
         {
             if let Some(track) = engine.id_for(&id) {
                 engine.audio.remove(track);
-                engine.entries.remove(&track);
+                engine.entries.0.remove(&track);
             }
         }
         ids.retain(|id| engine.id_for(id).is_some());
@@ -1117,7 +1230,7 @@ impl Playback {
                 .audio
                 .queue()
                 .current
-                .and_then(|id| engine.entries.get(&id))
+                .and_then(|id| engine.entries.0.get(&id))
                 .map_or(0.0, |entry| entry.public.track.duration_secs as f64);
             if !seconds.is_finite() {
                 return Err(Failure::new("seek", "Choose a finite playback position."));
@@ -1175,7 +1288,7 @@ impl Playback {
         }
         let engine = self.engine.as_ref()?;
         let id = engine.audio.current_track()?;
-        let entry = engine.entries.get(&id)?;
+        let entry = engine.entries.0.get(&id)?;
         if entry.public.queue_id != queue_id {
             return None;
         }
@@ -1203,7 +1316,7 @@ impl Playback {
             self.waveform_ready = false;
         }
         let Some(queue_id) = id
-            .and_then(|id| engine.entries.get(&id))
+            .and_then(|id| engine.entries.0.get(&id))
             .map(|entry| entry.public.queue_id.clone())
         else {
             return;
@@ -1278,7 +1391,7 @@ impl Playback {
                 .map_or(-1, |i| i as i64);
             let current = queue
                 .current
-                .and_then(|id| engine.entries.get(&id).map(|entry| entry.public.clone()));
+                .and_then(|id| engine.entries.0.get(&id).map(|entry| entry.public.clone()));
             if !cast_url {
                 if let Some(position) = engine
                     .audio
@@ -1386,7 +1499,7 @@ impl Playback {
     }
 }
 
-fn queue_ids(entries: &[Entry]) -> Vec<String> {
+fn queue_ids(entries: &[PlaybackEntry]) -> Vec<String> {
     entries
         .iter()
         .map(|entry| entry.public.queue_id.clone())
@@ -1412,7 +1525,7 @@ fn output_error(_: pp_audio::Error) -> Failure {
     Failure::new("output", "Could not open the selected audio output.")
 }
 
-async fn prepare(app: &App, track_ids: Vec<String>) -> Result<Vec<Prepared>, Failure> {
+async fn prepare(app: &App, track_ids: Vec<String>) -> Result<Vec<PreparedTrack>, Failure> {
     prepare_rows(app, track_ids)
         .await?
         .into_iter()
@@ -1446,37 +1559,73 @@ pub(crate) fn original_stream(
     }
 }
 
-async fn prepare_rows(app: &App, track_ids: Vec<String>) -> Result<Vec<Option<Prepared>>, Failure> {
+async fn prepare_rows(
+    app: &App,
+    track_ids: Vec<String>,
+) -> Result<Vec<Option<PreparedTrack>>, Failure> {
     if track_ids.is_empty() {
         return Ok(vec![]);
     }
-    let (id, client) = app.core.accounts.client().await?;
+    let accounts = &app.core.accounts;
+    let id = accounts
+        .id()
+        .ok_or_else(|| Failure::new("signed-out", "Choose a music source first."))?;
+    let client = if id == SOURCE_ID {
+        None
+    } else {
+        Some(accounts.client().await?.1)
+    };
     let search = app.clone();
     let account = id.clone();
     let tracks = blocking(move || {
         let db = search.core.mirror.open()?;
         let tx = db.unchecked_transaction()?;
-        tracks_for_queue(&tx, &account, track_ids)
+        let tracks = tracks_for_queue(&tx, &account, track_ids)?;
+        let reader = search.core.accounts.library.reader()?;
+        tracks
+            .into_iter()
+            .map(|row| {
+                let Some((track, raw)) = row else {
+                    return Ok(None);
+                };
+                let file = if account == SOURCE_ID {
+                    let Some(file) = reader.local_file(&track.id)? else {
+                        return Ok(None);
+                    };
+                    Some(file)
+                } else {
+                    None
+                };
+                Ok(Some((track, raw, file)))
+            })
+            .collect::<Result<Vec<_>, Failure>>()
     })
     .await?;
-    let state = &app.core.audio_cache;
-    let cache = state.get().await?;
+    let cache = app.core.audio_cache.get().await?;
     let prefs = &app.core.prefs;
     cache.set_waveform_analysis(prefs.wants_waveform());
     let quality = prefs.transcode(&id);
     Ok(tracks
         .into_iter()
         .map(|row| {
-            row.map(|(track, raw)| {
-                let media = Media {
-                    server: id.clone(),
-                    client: client.clone(),
-                    track_id: track.id.clone(),
-                    cache: cache.clone(),
-                    original: original_stream(&id, &client, &raw),
-                    quality: quality.clone(),
+            row.map(|(track, raw, file)| {
+                let (mut audio, media) = if let Some(file) = file {
+                    (
+                        pp_audio::QueueItem::new(cache.local_file(file.path, file.revision)),
+                        None,
+                    )
+                } else {
+                    let client = client.as_ref().expect("server tracks have an account");
+                    let media = Media {
+                        server: id.clone(),
+                        client: client.clone(),
+                        track_id: track.id.clone(),
+                        cache: cache.clone(),
+                        original: original_stream(&id, client, &raw),
+                        quality: quality.clone(),
+                    };
+                    (pp_audio::QueueItem::new(media.source()), Some(media))
                 };
-                let mut audio = pp_audio::QueueItem::new(media.source());
                 audio.artist = Some(if track.artist_id.is_empty() {
                     track.artist.clone()
                 } else {
@@ -1486,7 +1635,8 @@ async fn prepare_rows(app: &App, track_ids: Vec<String>) -> Result<Vec<Option<Pr
                 audio.track_number = track
                     .track_number
                     .and_then(|number| u32::try_from(number).ok());
-                audio.duration = (track.duration_secs > 0)
+                // The decoder provides the exact duration for local files.
+                audio.duration = (media.is_some() && track.duration_secs > 0)
                     .then(|| Duration::from_secs(track.duration_secs as u64));
                 if let Some(gain) = raw.replay_gain {
                     audio.replay_gain = pp_audio::ReplayGain {
@@ -1496,7 +1646,7 @@ async fn prepare_rows(app: &App, track_ids: Vec<String>) -> Result<Vec<Option<Pr
                         album_peak: gain.album_peak,
                     };
                 }
-                Prepared {
+                PreparedTrack {
                     audio,
                     track,
                     media,
@@ -1537,7 +1687,7 @@ async fn replace(app: &App, track_ids: Vec<String>, index: usize) -> Result<(), 
     }
     app.core
         .control
-        .request(Intent::Replace(entries, index, false))
+        .request(Intent::ReplaceTracks(entries, index, false))
         .await?;
     if was_shuffled {
         app.player().set_shuffle(true).await?;
@@ -1995,7 +2145,7 @@ impl crate::PlayerApi<'_> {
             .await?;
         // The favourite is kept here either way. It reaches the server only when this server's
         // "stars" permission is on (Settings > Server), and a failure there is reported, not hidden.
-        if accounts.writes().await?.favourites {
+        if !accounts.is_local() && accounts.writes().await?.favourites {
             let client = accounts.write_client().await?;
             let target = pp_subsonic::StarTarget::Track(&track_id);
             if favourite {

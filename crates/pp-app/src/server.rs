@@ -1,13 +1,16 @@
 //! Account metadata lives in the mirror. The verified secret only lives in Secret Service.
 use crate::{App, Event};
-use pp_library::{CancellationToken, Library, Progress, Server, SyncMode};
+use pp_library::{CancellationToken, Library, Progress, Server, SyncMode, local::SOURCE_ID};
 use pp_subsonic::{AuthMode, Client, ConnectionOptions, Error, Secret, SecretService, ServerInfo};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, RwLock},
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use tokio::sync::Mutex;
 
@@ -294,6 +297,7 @@ pub(crate) struct Accounts {
     pub library: Library,
     db: PathBuf,
     profiles: RwLock<Vec<Profile>>,
+    local_active: AtomicBool,
     client: Mutex<Option<(String, Client)>>,
     sync: RwLock<SyncSlot>,
     sync_gate: Mutex<()>,
@@ -324,6 +328,17 @@ impl Accounts {
             scrobble INTEGER NOT NULL DEFAULT 0, favourites INTEGER NOT NULL DEFAULT 0,
             playlists INTEGER NOT NULL DEFAULT 0, play_queue INTEGER NOT NULL DEFAULT 0
         ) WITHOUT ROWID;",
+        )?;
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS patina_local_selection (
+            selected INTEGER PRIMARY KEY CHECK(selected=1)
+        ) WITHOUT ROWID;",
+        )?;
+        let has_folders = !library.reader()?.local_folders()?.is_empty();
+        let local_selected = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM patina_local_selection)",
+            [],
+            |row| row.get::<_, bool>(0),
         )?;
         let mut profiles = Vec::new();
         for server in library.reader()?.servers()? {
@@ -363,6 +378,7 @@ impl Accounts {
         Ok(Self {
             library,
             db,
+            local_active: AtomicBool::new(has_folders && (local_selected || profiles.is_empty())),
             profiles: RwLock::new(profiles),
             client: Mutex::new(None),
             sync: RwLock::new(SyncSlot {
@@ -395,7 +411,14 @@ impl Accounts {
             .cloned()
     }
 
+    pub fn is_local(&self) -> bool {
+        self.local_active.load(Ordering::Acquire)
+    }
+
     pub fn id(&self) -> Option<String> {
+        if self.is_local() {
+            return Some(SOURCE_ID.into());
+        }
         self.profiles
             .read()
             .unwrap()
@@ -417,6 +440,9 @@ impl Accounts {
 
     pub async fn client(&self) -> Result<(String, Client), Failure> {
         let mut cached = self.client.lock().await;
+        if self.is_local() {
+            return Err(signed_out());
+        }
         let server = self.active().ok_or_else(signed_out)?.server;
         let id = server.id.clone();
         if let Some((key, client)) = cached.as_ref()
@@ -440,7 +466,8 @@ impl Accounts {
         let id = account_id(&client);
         let previous = self.profile(&id);
         let profile = Profile {
-            active: self.id().is_none() || previous.as_ref().is_some_and(|profile| profile.active),
+            active: self.active().is_none()
+                || previous.as_ref().is_some_and(|profile| profile.active),
             name,
             server: Server {
                 id,
@@ -673,7 +700,10 @@ fn log_error_chain(error: &(dyn std::error::Error + 'static)) {
 
 pub(crate) fn start_sync(app: &App) -> Result<(), Failure> {
     let state = &app.core.accounts;
-    let id = state.id().ok_or_else(signed_out)?;
+    let id = state
+        .id()
+        .filter(|id| id != SOURCE_ID)
+        .ok_or_else(signed_out)?;
     let (generation, cancel) = {
         let mut slot = state.sync.write().unwrap();
         if matches!(slot.status, SyncStatus::Running { .. }) {
@@ -783,7 +813,7 @@ async fn select(app: &App, id: String, remove: bool) -> Result<(), Failure> {
     let profile = state
         .profile(&id)
         .ok_or_else(|| Failure::new("account", "That music server is no longer configured."))?;
-    if !remove && profile.active {
+    if !remove && profile.active && !state.is_local() {
         return Ok(());
     }
     let mut next = state.profiles.read().unwrap().clone();
@@ -799,7 +829,7 @@ async fn select(app: &App, id: String, remove: bool) -> Result<(), Failure> {
             profile.active = profile.server.id == id;
         }
     }
-    let changes_active = !remove || profile.active;
+    let changes_active = !remove || (profile.active && !state.is_local());
     if changes_active {
         app.core.control.clear().await?;
         reset_sync(app, state);
@@ -817,6 +847,8 @@ async fn select(app: &App, id: String, remove: bool) -> Result<(), Failure> {
         }
         if let Some(id) = &removed {
             tx.execute("DELETE FROM servers WHERE id=?", [id])?;
+        } else {
+            tx.execute("DELETE FROM patina_local_selection", [])?;
         }
         tx.commit()?;
         if let Some(id) = removed {
@@ -829,6 +861,7 @@ async fn select(app: &App, id: String, remove: bool) -> Result<(), Failure> {
     if result.is_ok() {
         if changes_active {
             *cached = None;
+            state.local_active.store(false, Ordering::Release);
         }
         *state.profiles.write().unwrap() = next;
     }
@@ -838,6 +871,40 @@ async fn select(app: &App, id: String, remove: bool) -> Result<(), Failure> {
         start_sync(app)?;
     }
     result
+}
+
+pub(crate) async fn select_local(app: &App, enabled: bool) -> Result<(), Failure> {
+    let state = &app.core.accounts;
+    let _ops = state.operations.lock().await;
+    if enabled && !app.local().has_folders() {
+        return Err(Failure::new("folder", "Add a music folder first."));
+    }
+    if enabled == state.is_local() {
+        return Ok(());
+    }
+    // Source changes clear the source-scoped queue and hand audio back to the computer.
+    let _route = app.core.cast_selection.lock().await;
+    app.core.control.clear().await?;
+    if app.cast().current().is_some() {
+        app.core.control.route(None).await?;
+    }
+    let db = state.db.clone();
+    blocking(move || {
+        let db = account_db(&db)?;
+        if enabled {
+            db.execute("INSERT OR IGNORE INTO patina_local_selection VALUES(1)", [])?;
+        } else {
+            db.execute("DELETE FROM patina_local_selection", [])?;
+        }
+        Ok(())
+    })
+    .await?;
+    state.local_active.store(enabled, Ordering::Release);
+    reset_sync(app, state);
+    if !enabled && state.id().is_some() {
+        start_sync(app)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn diagnostics_last_sync(state: &Accounts) -> Option<serde_json::Value> {
@@ -925,7 +992,10 @@ impl crate::ServerApi<'_> {
             .unwrap()
             .iter()
             .cloned()
-            .map(Into::into)
+            .map(|mut profile| {
+                profile.active &= !state.is_local();
+                profile.into()
+            })
             .collect()
     }
 
@@ -940,7 +1010,8 @@ impl crate::ServerApi<'_> {
         let state = &app.core.accounts;
         let _ops = state.operations.lock().await;
         let (client, info, name) = input.verify(state).await?;
-        let server = state.save(client, info, name).await?;
+        let mut server = state.save(client, info, name).await?;
+        server.active &= !state.is_local();
         if server.active {
             crate::player::warm(app);
             start_sync(app)?;
@@ -950,12 +1021,20 @@ impl crate::ServerApi<'_> {
 
     pub async fn remove(&self, id: String) -> Result<(), Failure> {
         let app = self.0;
-        select(app, id, true).await
+        select(app, id, true).await?;
+        if app.core.accounts.id().is_none() && app.local().has_folders() {
+            select_local(app, true).await?;
+        }
+        Ok(())
     }
 
     pub async fn set_active(&self, id: String) -> Result<(), Failure> {
         let app = self.0;
-        select(app, id, false).await
+        if id == SOURCE_ID {
+            select_local(app, true).await
+        } else {
+            select(app, id, false).await
+        }
     }
 }
 

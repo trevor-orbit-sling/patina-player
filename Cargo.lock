@@ -5972,6 +5972,7 @@ version = "0.1.0"
 dependencies = [
  "fastrand",
  "image",
+ "notify",
  "pp-audio",
  "pp-cast",
  "pp-desktop",
@@ -5979,6 +5980,7 @@ dependencies = [
  "pp-subsonic",
  "pp-theme",
  "rusqlite",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6041,6 +6043,7 @@ dependencies = [
 name = "pp-desktop"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "notify",
  "serde",
  "serde_json",

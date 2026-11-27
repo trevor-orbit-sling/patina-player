@@ -361,8 +361,19 @@ async fn fetch(
     } else {
         None
     };
-    let from_network = larger.is_none();
+    let fetched = larger.is_none();
     let bytes = if let Some(bytes) = larger {
+        bytes
+    } else if account == pp_library::local::SOURCE_ID {
+        cache.missing(&key)?;
+        let mirror = accounts.library.clone();
+        let id = cover_id.to_owned();
+        let found = blocking(move || Ok(mirror.reader()?.local_cover(&id)?)).await?;
+        let Some(bytes) = found else {
+            let failure = Failure::new("cover-missing", "This track has no cover image.");
+            cache.remember_missing(key, &failure);
+            return Err(failure);
+        };
         bytes
     } else {
         // A missing network source must not hide a valid on-disk thumbnail
@@ -408,7 +419,7 @@ async fn fetch(
     })
     .await;
     if let Err(failure) = &result
-        && from_network
+        && fetched
         && failure.code == "cover-invalid"
     {
         cache.remember_missing(key, failure);

@@ -8,6 +8,7 @@ pub mod desktop;
 pub mod diagnostics;
 pub mod info;
 pub mod library;
+pub mod local;
 mod logging;
 pub mod lyrics;
 pub mod player;
@@ -29,6 +30,7 @@ pub use server::Failure;
 #[non_exhaustive]
 pub enum Event {
     LibrarySync(server::SyncStatus),
+    LocalLibrary { catalog_changed: bool },
     PlayerState(Arc<player::PlayerState>),
     PlayerPosition(player::PlaybackPosition),
     PlayerQueue(u64),
@@ -48,6 +50,7 @@ pub struct App {
 struct Core {
     accounts: server::Accounts,
     mirror: library::Mirror,
+    local: local::Local,
     covers: covers::Cache,
     info_cache: info::InfoCache,
     audio_cache: player::AudioCache,
@@ -75,6 +78,7 @@ impl App {
     ) -> Result<Self, Failure> {
         let accounts = server::Accounts::open(config_dir)?;
         let mirror = library::Mirror::new(config_dir);
+        let local = local::Local::new(accounts.library.reader()?.local_folders()?);
         let prefs = prefs::Prefs::load(config_dir);
         let audio_cache = player::AudioCache::new(cache_dir.to_owned(), prefs.get().audio_cache_mb);
         let settings = Arc::new(settings::Settings::load(config_dir));
@@ -91,6 +95,7 @@ impl App {
             core: Arc::new(Core {
                 accounts,
                 mirror,
+                local,
                 covers: covers::Cache::new(cache_dir),
                 info_cache: info::InfoCache::new(cache_dir),
                 audio_cache,
@@ -119,10 +124,13 @@ impl App {
 
     /// Warm playback and start an incremental sync if this profile already has an active server.
     pub async fn activate(&self) -> Result<(), Failure> {
+        local::activate(self);
         let _ops = self.core.accounts.operations.lock().await;
         if self.core.accounts.id().is_some() {
             player::warm(self);
-            server::start_sync(self)?;
+            if !self.core.accounts.is_local() {
+                server::start_sync(self)?;
+            }
         }
         Ok(())
     }
@@ -146,6 +154,7 @@ macro_rules! services {
 services! {
     server: ServerApi,
     library: LibraryApi,
+    local: LocalApi,
     player: PlayerApi,
     cast: CastApi,
     queue: QueueApi,

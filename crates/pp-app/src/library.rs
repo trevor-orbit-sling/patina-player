@@ -233,7 +233,9 @@ fn track_cols() -> String {
     format!(
         "i.id,i.title,i.artist,i.album,i.parent,
          COALESCE(NULLIF(i.cover,''),(SELECT NULLIF(a.cover,'') FROM items a
-             WHERE a.server=i.server AND a.kind='album' AND a.id=i.parent),{}),i.duration,i.plays,{IS_TRACK_FAVOURITE},i.data",
+             WHERE a.server=i.server AND a.kind='album' AND a.id=i.parent),{}),i.duration,i.plays + CASE WHEN i.server='local:' THEN COALESCE(
+             (SELECT p.plays FROM patina_track_plays p WHERE p.server=i.server AND p.track=i.id),0)
+             ELSE 0 END,{IS_TRACK_FAVOURITE},i.data",
         first_track_cover("i.parent"),
     )
 }
@@ -741,6 +743,10 @@ pub(crate) fn tracks_for_queue(
 }
 
 impl crate::LibraryApi<'_> {
+    pub fn source_id(&self) -> Option<String> {
+        self.0.core.accounts.id()
+    }
+
     list!(albums, Album, false);
     list!(artists, Artist, false);
     list!(album_artists, Artist, true);

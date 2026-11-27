@@ -32,6 +32,10 @@ fn failed(message: &'static str) -> Failure {
     Failure::new("play-on", message)
 }
 
+pub(crate) fn local_cast_unavailable() -> Failure {
+    failed("Casting music from this computer is coming soon")
+}
+
 impl CastApi<'_> {
     /// Discovery runs in parallel and is bounded by the individual protocols' deadlines.
     pub async fn discover(&self) -> Vec<Device> {
@@ -77,6 +81,9 @@ impl CastApi<'_> {
 
     pub async fn select(&self, device: Device) -> Result<(), Failure> {
         let _selection = self.0.core.cast_selection.lock().await;
+        if self.0.core.accounts.is_local() {
+            return Err(local_cast_unavailable());
+        }
         if self
             .current()
             .is_some_and(|current| current.id == device.id && current.protocol == device.protocol)

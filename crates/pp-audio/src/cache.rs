@@ -84,6 +84,10 @@ impl StreamCache {
         }
     }
 
+    pub fn local_file(&self, path: PathBuf, revision: String) -> crate::LocalFile {
+        crate::LocalFile::new(path).with_waveform(self.waveforms.clone(), revision)
+    }
+
     /// Whether streams are analysed for a waveform when they finish downloading. On by default.
     pub fn set_waveform_analysis(&self, enabled: bool) {
         self.waveforms.set_enabled(enabled);

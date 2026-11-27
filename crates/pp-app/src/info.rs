@@ -281,9 +281,18 @@ async fn get_info(app: &App, kind: &'static str, id: String) -> Result<Info, Fai
     let key = key(&server, kind, &id);
     let reader = app.clone();
     let (info, id, server, key) = blocking(move || {
-        let stored = read_cache(&reader.core.info_cache.dir, &key);
-        let needs = needs_refresh(stored.as_ref(), now());
         let db = reader.core.mirror.open()?;
+        let (stored, needs) = if server == pp_library::local::SOURCE_ID {
+            let mbid = db.query_row(
+                "SELECT json_extract(data,'$.musicBrainzId') FROM items WHERE server=? AND kind=? AND id=?",
+                params![server, kind, id], |row| row.get::<_, Option<String>>(0),
+            ).optional()?.flatten();
+            (Some(Stored { music_brainz_id: mbid, fetched_at: now(), ..Stored::default() }), false)
+        } else {
+            let stored = read_cache(&reader.core.info_cache.dir, &key);
+            let needs = needs_refresh(stored.as_ref(), now());
+            (stored, needs)
+        };
         Ok((
             facts(&db, &server, kind, &id, stored, needs)?,
             id,
@@ -382,6 +391,20 @@ impl crate::InfoApi<'_> {
             .accounts
             .id()
             .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
+        if server == pp_library::local::SOURCE_ID {
+            return Ok(app
+                .library()
+                .tracks(Some(crate::library::Browse {
+                    limit: Some(count),
+                    filter: crate::library::Filter {
+                        artist_id: Some(artist_id),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }))
+                .await?
+                .items);
+        }
         let name: String = app
             .core
             .mirror
@@ -408,6 +431,9 @@ impl crate::InfoApi<'_> {
 
     pub async fn similar_songs(&self, track_id: String, count: u32) -> Result<Vec<Track>, Failure> {
         let app = self.0;
+        if app.core.accounts.is_local() {
+            return Ok(Vec::new());
+        }
         let (server, client) = app.core.accounts.client().await?;
         let ids = client
             .get_similar_songs2(&track_id, count)
