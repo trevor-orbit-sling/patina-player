@@ -1,4 +1,4 @@
-FROM ubuntu:22.04
+FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     RUSTUP_HOME=/opt/rustup \
@@ -6,7 +6,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/opt/cargo/bin:$PATH
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates curl pkg-config \
+      build-essential ca-certificates curl pkg-config cmake clang libclang-dev \
+      libasound2-dev libpipewire-0.3-dev libdbus-1-dev \
       libegl-dev libfontconfig1-dev libfreetype6-dev libglib2.0-dev \
       libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev \
       libxkbcommon-dev libxkbcommon-x11-dev \
