@@ -172,6 +172,9 @@ pub struct ThemeSettings {
     pub now_playing: NowPlayingSource,
     pub ignore_surfaces: bool,
     pub instant: bool,
+    pub tint_artwork: bool,
+    pub tint_strength: u8,
+    pub tint_everywhere: bool,
     /// Corner radius multiplier, 0 (square) to 2.
     pub radius: f32,
     pub font: FontChoice,
@@ -191,6 +194,9 @@ impl Default for ThemeSettings {
             now_playing: NowPlayingSource::default(),
             ignore_surfaces: false,
             instant: false,
+            tint_artwork: false,
+            tint_strength: 100,
+            tint_everywhere: true,
             radius: 1.0,
             font: FontChoice::default(),
         }
@@ -204,6 +210,7 @@ impl ThemeSettings {
             self.source = ColourSource::Custom;
             self.match_omarchy = true;
         }
+        self.tint_strength = self.tint_strength.min(100);
         self.seed = hex(parse_hex(&self.seed).unwrap_or(VERDIGRIS));
         self.radius = if self.radius.is_finite() {
             self.radius.clamp(0.0, 2.0)
@@ -835,6 +842,8 @@ fn contrast_checks(tokens: &Tokens) -> Vec<ContrastCheck> {
 }
 
 fn broadcast(app: &App, payload: &ThemePayload) {
+    app.core.covers.set_theme(payload);
+    crate::covers::Cache::warm_tints(app);
     // A window that is closing may not take the event. The caller still gets the payload.
     app.publish(Event::ThemeChanged(std::sync::Arc::new(payload.clone())));
 }
@@ -890,7 +899,9 @@ impl crate::ThemeApi<'_> {
             if let Some(dark) = system_dark {
                 inner.system_dark = dark;
             }
-            Ok(inner.payload())
+            let payload = inner.payload();
+            app.core.covers.set_theme(&payload);
+            Ok(payload)
         })
         .await
     }

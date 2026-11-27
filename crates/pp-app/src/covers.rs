@@ -26,6 +26,41 @@ pub(crate) struct Cache {
     decodes: Arc<Semaphore>,
     flights: Mutex<HashMap<PathBuf, Weak<Flight>>>,
     missing: Mutex<HashMap<PathBuf, (Instant, Failure)>>,
+    rasters: Mutex<RasterCache>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TintState {
+    revision: u64,
+    ramp: TintRamp,
+    strength: u8,
+    enabled: bool,
+    everywhere: bool,
+}
+
+#[derive(Default)]
+struct RasterCache {
+    theme: Option<TintState>,
+    images: HashMap<(PathBuf, u32, u64, u8), RgbaImage>,
+    bytes: usize,
+}
+
+impl RasterCache {
+    fn put(&mut self, key: (PathBuf, u32, u64, u8), image: RgbaImage) {
+        const LIMIT: usize = 64 * 1024 * 1024;
+        let size = image.pixels.len();
+        if size > LIMIT {
+            return;
+        }
+        if self.bytes + size > LIMIT {
+            self.images.clear();
+            self.bytes = 0;
+        }
+        if let Some(old) = self.images.insert(key, image) {
+            self.bytes -= old.pixels.len();
+        }
+        self.bytes += size;
+    }
 }
 
 pub struct Cover {
@@ -42,7 +77,74 @@ impl Cache {
             decodes: Arc::new(Semaphore::new(2)),
             flights: Mutex::default(),
             missing: Mutex::default(),
+            rasters: Mutex::default(),
         }
+    }
+
+    pub fn set_theme(&self, payload: &crate::theme::ThemePayload) {
+        let colour = |role| {
+            let value = payload.role_argb(role).unwrap_or_default();
+            [(value >> 16) as u8, (value >> 8) as u8, value as u8]
+        };
+        let state = TintState {
+            revision: payload.rev,
+            ramp: TintRamp {
+                background: colour("surface"),
+                accent: colour("primary"),
+                foreground: colour("on-surface"),
+            },
+            strength: payload.settings.tint_strength,
+            enabled: payload.settings.tint_artwork,
+            everywhere: payload.settings.tint_everywhere,
+        };
+        let mut cache = self.rasters.lock().unwrap();
+        if cache.theme.is_none_or(|old| state.revision >= old.revision) {
+            cache.theme = Some(state);
+        }
+    }
+
+    pub fn warm_tints(app: &App) {
+        let state = app.core.covers.tint_state(false);
+        let Some(state) = state else { return };
+        let app = app.clone();
+        app.clone().core.runtime.spawn_blocking(move || {
+            let originals: Vec<_> = {
+                let rasters = app.core.covers.rasters.lock().unwrap();
+                rasters
+                    .images
+                    .iter()
+                    .filter(|(key, _)| key.2 == 0)
+                    .map(|(key, image)| (key.clone(), image.clone()))
+                    .collect()
+            };
+            for (key, mut image) in originals {
+                if app.core.covers.tint_state(false) != Some(state) {
+                    break;
+                }
+                tint(&mut image, state.ramp, state.strength);
+                let mut rasters = app.core.covers.rasters.lock().unwrap();
+                if rasters.theme != Some(state) {
+                    break;
+                }
+                rasters.put(
+                    (
+                        key.0,
+                        key.1,
+                        state.revision.saturating_add(1),
+                        state.strength,
+                    ),
+                    image,
+                );
+            }
+        });
+    }
+
+    fn tint_state(&self, player: bool) -> Option<TintState> {
+        self.rasters
+            .lock()
+            .unwrap()
+            .theme
+            .filter(|s| s.enabled && s.strength > 0 && (!player || s.everywhere))
     }
 
     fn flight(&self, key: &Path) -> Arc<Flight> {
@@ -471,9 +573,14 @@ impl crate::CoversApi<'_> {
         const SIZE: u32 = 256;
         let permit = self.0.core.covers.decode_slot(SIZE).await?;
         let cover = get(self.0, id, SIZE).await?;
+        let state = self.0.core.covers.tint_state(true);
         blocking(move || {
             let _permit = permit;
-            blur_background(&cover.bytes)
+            let mut image = blur_background(&cover.bytes)?;
+            if let Some(state) = state {
+                tint(&mut image, state.ramp, state.strength);
+            }
+            Ok(image)
         })
         .await
     }
@@ -489,26 +596,75 @@ impl crate::CoversApi<'_> {
         let paths = [size, 192, 256, SIZE, 144, 96, 48, 1024]
             .map(|edge| cache_path(&cache.dir, account, id, edge));
         let permit = cache.decode_slot(size).await?;
+        let state = cache.tint_state(false);
         blocking(move || {
             let _permit = permit;
             paths
                 .iter()
                 .find_map(|path| disk_cover(path))
-                .map(|cover| rgba(cover.bytes, size))
+                .map(|cover| {
+                    let mut image = rgba(cover.bytes, size)?;
+                    if let Some(state) = state {
+                        tint(&mut image, state.ramp, state.strength);
+                    }
+                    Ok(image)
+                })
                 .transpose()
         })
         .await
     }
 
-    /// Return a decoded cover for native image widgets. Small sources retain their dimensions.
+    /// Return a decoded cover for native image widgets.
     pub async fn rgba(&self, id: &str, size: u32) -> Result<RgbaImage, Failure> {
-        let permit = self.0.core.covers.decode_slot(size).await?;
+        self.rgba_for(id, size, false).await
+    }
+
+    /// Now Playing honours the grids-and-lists-only setting.
+    pub async fn player_rgba(&self, id: &str, size: u32) -> Result<RgbaImage, Failure> {
+        self.rgba_for(id, size, true).await
+    }
+
+    async fn rgba_for(&self, id: &str, size: u32, player: bool) -> Result<RgbaImage, Failure> {
+        let cache = &self.0.core.covers;
+        let state = cache.tint_state(player);
+        let permit = cache.decode_slot(size).await?;
         let cover = get(self.0, id, size).await?;
-        blocking(move || {
+        let key = (
+            cover.path.clone(),
+            size,
+            state.map_or(0, |s| s.revision.saturating_add(1)),
+            state.map_or(0, |s| s.strength),
+        );
+        if let Some(image) = cache.rasters.lock().unwrap().images.get(&key).cloned() {
+            return Ok(image);
+        }
+        let original_key = (cover.path.clone(), size, 0, 0);
+        let original = cache
+            .rasters
+            .lock()
+            .unwrap()
+            .images
+            .get(&original_key)
+            .cloned();
+        let (original, result) = blocking(move || {
             let _permit = permit;
-            rgba(cover.bytes, size)
+            let original = match original {
+                Some(image) => image,
+                None => rgba(cover.bytes, size)?,
+            };
+            let mut result = original.clone();
+            if let Some(state) = state {
+                tint(&mut result, state.ramp, state.strength);
+            }
+            Ok((original, result))
         })
-        .await
+        .await?;
+        let mut rasters = cache.rasters.lock().unwrap();
+        rasters.put(original_key, original);
+        if state.is_some() {
+            rasters.put(key, result.clone());
+        }
+        Ok(result)
     }
 }
 
@@ -539,6 +695,23 @@ mod tests {
         let mut half = original;
         tint(&mut half, ramp, 50);
         assert_eq!(&half.pixels[..4], &[120, 115, 110, 7]);
+    }
+
+    #[test]
+    fn raster_cache_keys_include_revision_and_strength() {
+        let mut cache = RasterCache::default();
+        let source = PathBuf::from("account-cover");
+        let original = RgbaImage {
+            width: 1,
+            height: 1,
+            pixels: vec![1, 2, 3, 255],
+        };
+        cache.put((source.clone(), 48, 0, 0), original.clone());
+        cache.put((source.clone(), 48, 2, 50), original.clone());
+        assert!(cache.images.contains_key(&(source.clone(), 48, 2, 50)));
+        assert!(!cache.images.contains_key(&(source.clone(), 48, 3, 50)));
+        assert!(!cache.images.contains_key(&(source.clone(), 48, 2, 51)));
+        assert_eq!(cache.images.get(&(source, 48, 0, 0)), Some(&original));
     }
 
     #[test]
