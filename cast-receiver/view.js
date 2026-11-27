@@ -49,7 +49,7 @@ async function albumArt(scene, url, customAccent) {
 }
 
 function build(media) {
-  const scene = template.content.firstElementChild.cloneNode(true);
+  const scene = document.importNode(template.content.firstElementChild, true);
   const el = Object.fromEntries([...scene.querySelectorAll("[class]")].map(node => [node.classList[0], node]));
   const meta = media.metadata || {}, custom = media.customData || {};
   el.title.textContent = meta.title || "Unknown track";
@@ -124,6 +124,9 @@ export function show(media, next, state) {
       }
       tracks.append(incoming.scene);
       incoming.activeCue = -1;
+      // The queue can advance while paused. Position lyrics after the incoming
+      // scene has a layout, even if CAF sends no further clock event.
+      if (incoming.clock) tick(incoming.clock.position, incoming.clock.duration);
       idle.hidden = true;
       if (previous) {
         const duration = parseFloat(getComputedStyle(incoming.scene).getPropertyValue("--fade"));
@@ -149,6 +152,7 @@ export function show(media, next, state) {
 
 export function tick(position, duration) {
   if (!current) return;
+  current.clock = { position, duration };
   const { el, cues } = current;
   el.position.textContent = clock(position);
   el.duration.textContent = clock(duration);
