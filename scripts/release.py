@@ -67,6 +67,15 @@ def version_files(version: str) -> None:
         changelog.write_text(old.replace("Notable changes to Patina Player are documented here.\n", f"Notable changes to Patina Player are documented here.\n\n{heading}\n\n- Release candidate; see the staged artifacts and release notes.\n", 1))
 
 
+PROOF_EVIDENCE = (".png", ".webp", ".jpg", ".jpeg", ".gif", ".xwd", ".log", ".json", ".gz", ".txt", ".wav", ".flac", ".mp3")
+
+
+def is_proof_evidence(name: str) -> bool:
+    """Screenshots, logs and traces under proof folders are review evidence, not source."""
+    parts = name.split("/")
+    return any(part in ("proof", "proofs") for part in parts[:-1]) and name.lower().endswith(PROOF_EVIDENCE)
+
+
 def make_source_tarball(version: str, destination: Path) -> None:
     tracked = run("git", "ls-files", "-z", capture=True).split("\0")
     prefix = f"patina-player-{version}"
@@ -75,6 +84,8 @@ def make_source_tarball(version: str, destination: Path) -> None:
             with tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as archive:
                 for name in tracked:
                     if not name or name.startswith(("target/", "app/node_modules/", "dist/", "packaging/aur/")):
+                        continue
+                    if is_proof_evidence(name):
                         continue
                     path = ROOT / name
                     if path.is_file():
