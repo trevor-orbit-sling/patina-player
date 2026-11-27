@@ -1,4 +1,6 @@
-//! Omarchy stores the active palette in current/theme/colors.toml.
+//! Omarchy stores the active palette in current/theme/colors.toml. Newer releases keep `current`
+//! under ~/.local/state/omarchy, older ones under ~/.config/omarchy; themes without colors.toml
+//! fall back to their alacritty.toml.
 use notify::{RecursiveMode, Watcher};
 use serde::Deserialize;
 use std::{
@@ -23,7 +25,11 @@ struct Colours {
 }
 
 fn colour(value: &str) -> Option<u32> {
-    let hex = value.strip_prefix('#')?;
+    let value = value.trim().trim_matches('"').trim_matches('\'');
+    let hex = value
+        .strip_prefix('#')
+        .or_else(|| value.strip_prefix("0x"))
+        .or_else(|| value.strip_prefix("0X"))?;
     (hex.len() == 6)
         .then(|| u32::from_str_radix(hex, 16).ok())
         .flatten()
@@ -32,6 +38,10 @@ fn colour(value: &str) -> Option<u32> {
 
 /// Read the current palette. Invalid or incomplete files are ignored.
 pub fn read_omarchy_palette(current: &Path) -> Option<OmarchyPalette> {
+    read_colors_toml(current).or_else(|| read_alacritty(current))
+}
+
+fn read_colors_toml(current: &Path) -> Option<OmarchyPalette> {
     let text = std::fs::read_to_string(current.join("theme/colors.toml")).ok()?;
     let colours: Colours = toml::from_str(&text).ok()?;
     Some(OmarchyPalette {
@@ -41,12 +51,47 @@ pub fn read_omarchy_palette(current: &Path) -> Option<OmarchyPalette> {
     })
 }
 
-pub fn omarchy_current_dir() -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
+/// Older themes ship only terminal colours: use Alacritty's primary background/foreground and
+/// its normal blue (or cursor colour) as the accent.
+fn read_alacritty(current: &Path) -> Option<OmarchyPalette> {
+    let text = std::fs::read_to_string(current.join("theme/alacritty.toml")).ok()?;
+    let doc: toml::Table = toml::from_str(&text).ok()?;
+    let colors = doc.get("colors")?.as_table()?;
+    let pick = |section: &str, key: &str| {
+        colors
+            .get(section)
+            .and_then(|v| v.as_table())
+            .and_then(|t| t.get(key))
+            .and_then(|v| v.as_str())
+            .and_then(colour)
+    };
+    Some(OmarchyPalette {
+        background: pick("primary", "background")?,
+        foreground: pick("primary", "foreground")?,
+        accent: pick("normal", "blue").or_else(|| pick("cursor", "cursor"))?,
+    })
+}
+
+fn base(var: &str, fallback: &str) -> Option<PathBuf> {
+    std::env::var_os(var)
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(config.join("omarchy/current"))
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(fallback)))
+}
+
+/// The active theme's `current` directory: the state location used by newer Omarchy releases
+/// first, then the older config location.
+pub fn omarchy_current_dir() -> Option<PathBuf> {
+    let candidates = [
+        base("XDG_STATE_HOME", ".local/state").map(|p| p.join("omarchy/current")),
+        base("XDG_CONFIG_HOME", ".config").map(|p| p.join("omarchy/current")),
+    ];
+    candidates
+        .iter()
+        .flatten()
+        .find(|dir| dir.join("theme").exists())
+        .or_else(|| candidates.iter().flatten().find(|dir| dir.exists()))
+        .cloned()
 }
 
 /// Watch the parent as Omarchy replaces the entire theme directory during a switch.
@@ -110,6 +155,25 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(changed.accent, 0xff1e66f5);
+    }
+
+    #[test]
+    fn alacritty_fallback_and_hex_forms() {
+        let dir = tempfile::Builder::new()
+            .prefix(".omarchy-alacritty-")
+            .tempdir_in(env!("CARGO_MANIFEST_DIR"))
+            .unwrap();
+        std::fs::create_dir(dir.path().join("theme")).unwrap();
+        std::fs::write(
+            dir.path().join("theme/alacritty.toml"),
+            "[colors.primary]\nbackground = '0x1a1b26'\nforeground = \"#c0caf5\"\n[colors.normal]\nblue = '#7aa2f7'\n",
+        )
+        .unwrap();
+        let p = read_omarchy_palette(dir.path()).unwrap();
+        assert_eq!(
+            (p.accent, p.background, p.foreground),
+            (0xff7aa2f7, 0xff1a1b26, 0xffc0caf5)
+        );
     }
 
     #[test]
