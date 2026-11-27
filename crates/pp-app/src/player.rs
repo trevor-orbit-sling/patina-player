@@ -253,7 +253,7 @@ impl Media {
         }
     }
 
-    fn cached_waveform(&self) -> Option<pp_audio::Waveform> {
+    pub(crate) fn cached_waveform(&self) -> Option<pp_audio::Waveform> {
         self.cache.waveform(&self.waveform_key()).ok().flatten()
     }
 
@@ -1368,10 +1368,12 @@ impl Playback {
         }
         self.waveform_checked = Some(Instant::now());
         let Some(engine) = &self.engine else { return };
-        let id = engine
-            .audio
-            .current_track()
-            .or_else(|| self.view.current.as_ref().and_then(|row| engine.id_for(&row.queue_id)));
+        let id = engine.audio.current_track().or_else(|| {
+            self.view
+                .current
+                .as_ref()
+                .and_then(|row| engine.id_for(&row.queue_id))
+        });
         let source = engine.audio.current_source();
         let changed = self.waveform_track != id
             || matches!((&self.waveform_source, source), (Some(old), Some(new)) if !Arc::ptr_eq(old, new));

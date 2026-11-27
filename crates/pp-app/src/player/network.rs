@@ -1,5 +1,5 @@
 use super::*;
-use crate::cast::{Command, Remote};
+use crate::cast::{CastTrack, Command, Remote};
 use pp_cast::{Input, PCM_CHANNELS, PCM_RATE, Playback as ReceiverState};
 
 const FORMAT: pp_audio::AudioSpec = pp_audio::AudioSpec {
@@ -471,9 +471,12 @@ impl Playback {
             remote.send(Command::Load {
                 media: Box::new(entry.receiver_media(remote.input)),
                 next: next.map(|entry| Box::new(entry.receiver_media(remote.input))),
-                track: remote
-                    .patina_screen
-                    .then(|| Box::new(entry.public.track.clone())),
+                track: remote.patina_screen.then(|| {
+                    Box::new(CastTrack {
+                        track: entry.public.track.clone(),
+                        source: entry.media.as_ref().clone(),
+                    })
+                }),
                 position: Duration::from_secs_f64(position),
                 autoplay: playing,
             })?;
@@ -641,6 +644,27 @@ mod tests {
             assert!(params.contains_key("t") && params.contains_key("s"));
             assert!(!params.contains_key("p"));
             assert!(media.mp3_url.is_some() && media.cover_url.is_some());
+            if self.input == Input::MediaUrl {
+                if media.title == "First" {
+                    assert!(!media.tv.waveform.is_empty() && media.tv.waveform.len() <= 200);
+                    assert!(
+                        media
+                            .tv
+                            .waveform
+                            .iter()
+                            .all(|sample| (0.0..=1.0).contains(sample))
+                    );
+                } else {
+                    assert!(
+                        media.tv.waveform.is_empty(),
+                        "uncached track got a waveform"
+                    );
+                }
+                assert_eq!(media.tv.font.as_deref(), Some("Inter"));
+                assert_eq!(media.tv.radius, Some(18.0));
+                let theme = media.tv.theme.as_ref().unwrap();
+                assert_eq!(Some(theme.primary.as_str()), media.tv.accent.as_deref());
+            }
             self.record(format!("load {} {position:?} {play}", media.title))
         }
 
@@ -725,6 +749,30 @@ mod tests {
     #[test]
     fn url_receiver_uses_normal_transport_intents_and_advances_the_application_queue() {
         let profile = tempfile::tempdir().unwrap();
+        let cache_dir = profile.path().join("cache");
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let app = runtime.block_on(async {
+            let app = crate::App::open(
+                profile.path(),
+                &cache_dir,
+                tokio::runtime::Handle::current(),
+                crate::BuildInfo::default(),
+            )
+            .unwrap();
+            app.theme()
+                .set(crate::theme::ThemeSettings {
+                    font: crate::theme::FontChoice::Inter,
+                    radius: 1.5,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            app
+        });
         let client = pp_subsonic::Client::new(
             "http://127.0.0.1:1",
             "test",
@@ -736,7 +784,21 @@ mod tests {
             },
         )
         .unwrap();
-        let cache = StreamCache::new(profile.path().join("cache"), 1024).unwrap();
+        let cache = StreamCache::new(&cache_dir, 1024).unwrap();
+        let waveform_cache = pp_audio::WaveformCache::new(cache_dir.join("waveforms")).unwrap();
+        let cached_audio = profile.path().join("fixture.mp3");
+        std::fs::write(
+            &cached_audio,
+            include_bytes!("../../../pp-audio/tests/fixtures/short-silence.mp3"),
+        )
+        .unwrap();
+        assert!(waveform_cache.request("First", Arc::new(pp_audio::LocalFile::new(cached_audio))));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while cache.waveform("First").unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(cache.waveform("First").unwrap().is_some());
+        assert!(cache.waveform("Second").unwrap().is_none());
         let tracks = vec![
             track("First", cache.clone(), client.clone()),
             track("Second", cache.clone(), client.clone()),
@@ -753,7 +815,7 @@ mod tests {
             kind: DeviceKind::Tv,
             address: "127.0.0.1:1".parse().unwrap(),
         };
-        let mut remote = Remote::start(
+        let remote = Remote::start_patina_test(
             device,
             Box::new(Receiver {
                 input: Input::MediaUrl,
@@ -762,9 +824,9 @@ mod tests {
                 stop_allowed: Arc::new(AtomicBool::new(true)),
                 waiting: Arc::new(AtomicBool::new(false)),
             }),
+            &app,
         )
         .unwrap();
-        remote.patina_screen = true;
         let settings = crate::settings::Settings::load(profile.path());
         let (state, view) = watch::channel(Snapshot::default());
         let (events, _) = tokio::sync::broadcast::channel(16);
@@ -854,6 +916,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         expect("load Second 0ns true");
+        println!("Cached LOAD carried a waveform; the uncached LOAD was sent with no analysis.");
         assert_eq!(view.borrow().state.index, 1);
         assert_eq!(view.borrow().state.volume, 0.6);
         assert_eq!(view.borrow().state.position_secs, 0.0);

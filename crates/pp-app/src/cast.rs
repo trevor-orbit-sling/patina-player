@@ -1,5 +1,5 @@
 //! Route selection and the network side of the playback worker.
-use crate::{App, CastApi, Core, Failure, library::Track};
+use crate::{App, CastApi, Core, Failure, library::Track, theme::FontChoice};
 use pp_cast::{Input, Media, Renderer, Status};
 use std::{
     sync::{Arc, Weak, mpsc},
@@ -31,6 +31,11 @@ pub(crate) fn local_cast_unavailable() -> Failure {
 
 const TV_SCREEN: &str = "cast.tvScreen";
 
+pub(crate) struct CastTrack {
+    pub track: Track,
+    pub source: crate::player::Media,
+}
+
 struct CastScreen {
     app: Weak<Core>,
     runtime: tokio::runtime::Handle,
@@ -38,12 +43,26 @@ struct CastScreen {
 }
 
 impl CastScreen {
-    fn decorate(&self, media: &mut Media, track: &Track) {
+    fn decorate(&self, media: &mut Media, cast_track: &CastTrack) {
+        // This is a bounded, cache-only read. A miss uses the receiver's plain
+        // progress bar and never requests analysis or waits for it to finish.
+        if let Some(cached) = cast_track.source.cached_waveform() {
+            let peaks = crate::player::Waveform::from(cached).peaks;
+            let count = peaks.len().min(200);
+            media.tv.waveform = (0..count)
+                .map(|index| {
+                    let span =
+                        &peaks[index * peaks.len() / count..(index + 1) * peaks.len() / count];
+                    span.iter().sum::<f32>() / span.len() as f32
+                })
+                .collect();
+        }
+        let track = &cast_track.track;
         let Some(core) = self.app.upgrade() else {
             return;
         };
         let app = App { core };
-        let (accent, lyrics) = self.runtime.block_on(async {
+        let (appearance, lyrics) = self.runtime.block_on(async {
             tokio::join!(
                 tokio::time::timeout(Duration::from_secs(3), async {
                     let cover = match track.cover_id.as_deref() {
@@ -54,11 +73,10 @@ impl CastScreen {
                     tokio::task::spawn_blocking(move || {
                         app.core
                             .theme
-                            .accent_for_cover(cover.map(|cover| cover.bytes))
+                            .payload_for_cover(cover.map(|cover| cover.bytes))
                     })
                     .await
                     .ok()
-                    .flatten()
                 }),
                 tokio::time::timeout(Duration::from_secs(3), async {
                     if self.show_lyrics {
@@ -74,7 +92,32 @@ impl CastScreen {
                 }),
             )
         });
-        media.tv.accent = accent.ok().flatten();
+        if let Some(appearance) = appearance.ok().flatten() {
+            let role = |name: &str| {
+                appearance
+                    .tokens
+                    .get(&format!("--md-sys-color-{name}"))
+                    .cloned()
+            };
+            let palette = || {
+                Some(pp_cast::TvTheme {
+                    surface: role("surface")?,
+                    on_surface: role("on-surface")?,
+                    on_surface_variant: role("on-surface-variant")?,
+                    primary: role("primary")?,
+                })
+            };
+            media.tv.accent = role("primary");
+            media.tv.theme = palette();
+            media.tv.radius = Some(12.0 * appearance.settings.radius);
+            media.tv.font = match appearance.settings.font {
+                FontChoice::System | FontChoice::Noto | FontChoice::NotoSans => Some("Noto Sans"),
+                FontChoice::Inter => Some("Inter"),
+                FontChoice::JetbrainsMono | FontChoice::Mono => Some("JetBrains Mono"),
+                _ => None,
+            }
+            .map(str::to_owned);
+        }
         if let Some(lyrics) = lyrics.ok().flatten() {
             let offset = lyrics.offset_ms.saturating_add(lyrics.adjustment_ms);
             media.tv.lyrics = lyrics
@@ -264,7 +307,7 @@ pub(crate) enum Command {
     Load {
         media: Box<Media>,
         next: Option<Box<Media>>,
-        track: Option<Box<Track>>,
+        track: Option<Box<CastTrack>>,
         position: Duration,
         autoplay: bool,
     },
@@ -341,6 +384,23 @@ impl Remote {
     #[cfg(test)]
     pub(crate) fn start(device: Device, renderer: Box<dyn Renderer>) -> Result<Self, Failure> {
         Self::start_with_screen(device, renderer, None)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn start_patina_test(
+        device: Device,
+        renderer: Box<dyn Renderer>,
+        app: &App,
+    ) -> Result<Self, Failure> {
+        Self::start_with_screen(
+            device,
+            renderer,
+            Some(CastScreen {
+                app: Arc::downgrade(&app.core),
+                runtime: app.core.runtime.clone(),
+                show_lyrics: false,
+            }),
+        )
     }
 
     fn start_with_screen(

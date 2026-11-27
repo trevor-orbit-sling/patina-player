@@ -589,6 +589,26 @@ fn media_item(media: &Media, screen: TvScreen, mp3: bool) -> Result<Value> {
                 codec => codec.to_ascii_uppercase(),
             });
         }
+        if !media.tv.waveform.is_empty() && media.tv.waveform.iter().all(|value| value.is_finite())
+        {
+            data["waveform"] = json!(
+                media
+                    .tv
+                    .waveform
+                    .iter()
+                    .map(|value| (f64::from(*value).clamp(0.0, 1.0) * 100.0).round() / 100.0)
+                    .collect::<Vec<_>>()
+            );
+        }
+        if let Some(font) = &media.tv.font {
+            data["font"] = json!(font);
+        }
+        if let Some(radius) = media.tv.radius.filter(|value| value.is_finite()) {
+            data["radius"] = json!(radius.clamp(0.0, 24.0));
+        }
+        if let Some(theme) = &media.tv.theme {
+            data["theme"] = json!(theme);
+        }
         if screen == TvScreen::Lyrics && !media.tv.lyrics.is_empty() {
             let lyrics = Value::Array(
                 media
@@ -1238,6 +1258,15 @@ mod tests {
                     t_ms: 1200,
                     line: "A timed line".into(),
                 }],
+                waveform: vec![0.123, 0.876],
+                font: Some("Inter".into()),
+                radius: Some(18.0),
+                theme: Some(crate::TvTheme {
+                    surface: "#182120".into(),
+                    on_surface: "#edf1ef".into(),
+                    on_surface_variant: "#bec9c5".into(),
+                    primary: "#83d5c6".into(),
+                }),
             },
         };
         let next = Media {
@@ -1268,10 +1297,21 @@ mod tests {
             let data = &load["media"]["customData"];
             assert_eq!(data["accent"], "#83d5c6");
             assert_eq!(data["quality"], quality);
+            assert_eq!(data["waveform"], json!([0.12, 0.88]));
+            assert_eq!(data["font"], "Inter");
+            assert_eq!(data["radius"], 18.0);
+            assert_eq!(
+                data["theme"],
+                json!({
+                    "surface":"#182120", "onSurface":"#edf1ef",
+                    "onSurfaceVariant":"#bec9c5", "primary":"#83d5c6"
+                })
+            );
             assert_eq!(data["lyrics"], json!([{"t_ms":1200,"line":"A timed line"}]));
             assert_eq!(load["queueData"]["items"][0]["media"], load["media"]);
             let preview = &load["queueData"]["items"][1];
             assert_eq!(preview["autoplay"], false);
+            assert!(preview["media"]["customData"].get("waveform").is_none());
             assert_eq!(
                 preview["media"]["metadata"],
                 json!({
@@ -1426,7 +1466,14 @@ mod tests {
             artist: String::new(),
             album: String::new(),
             duration: None,
-            tv: Default::default(),
+            tv: crate::TvMetadata {
+                waveform: if id == "first" {
+                    vec![0.1234, 0.8]
+                } else {
+                    Vec::new()
+                },
+                ..Default::default()
+            },
         };
         cast.load_with_next(
             &track("first"),
@@ -1449,6 +1496,12 @@ mod tests {
         drop(cast);
         let loads = mock.join().unwrap();
         assert_eq!(loads.len(), 2);
+        assert_eq!(
+            loads[0]["media"]["customData"]["waveform"],
+            json!([0.12, 0.8])
+        );
+        assert!(loads[1]["media"]["customData"].get("waveform").is_none());
+
         assert_eq!(loads[1]["media"]["metadata"]["title"], "fifth");
         assert_eq!(loads[1]["media"]["contentType"], "audio/flac");
         assert_eq!(loads[1]["queueData"]["items"][1]["preloadTime"], 10);
