@@ -11,6 +11,11 @@ export XDG_STATE_HOME="$proof_xdg/state"
 export XDG_DATA_HOME="$proof_xdg/data"
 export PATINA_CONFIG_DIR="$XDG_CONFIG_HOME/patina-player"
 capture="/proof/${name}-first-frame.xwd"
+# xvfb-run can return before the X server accepts clients on slow runners.
+for _ in $(seq 1 100); do
+  xwininfo -root >/dev/null 2>&1 && break
+  sleep 0.2
+done
 patina-player-native >"$log" 2>&1 &
 app_pid=$!
 trap '
