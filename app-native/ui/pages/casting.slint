@@ -110,7 +110,11 @@ export component CastingPanel inherits VerticalLayout {
                     }
                 }
                 if PlayOnModel.pairing-code != "": Caption {
-                    text: "In Music Assistant, choose Start setup → Pair device. Paste the code, then turn on the Patina live input.";
+                    text: "In Music Assistant, go to Settings → Players → Patina Player → Start setup. Choose Pair device and paste the pairing token.";
+                    wrap: word-wrap;
+                }
+                if PlayOnModel.pairing-code == "": Caption {
+                    text: "In Music Assistant, select a speaker or group. Open Browse and press Play on Sendspin Source (Patina Player). If there are several inputs, open Sendspin Source first.";
                     wrap: word-wrap;
                 }
                 HorizontalLayout {

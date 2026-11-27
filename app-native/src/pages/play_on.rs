@@ -24,7 +24,7 @@ pub fn state(view: &View, state: &pp_app::player::PlayerState) {
         model.set_playing(status == Status::Playing);
         model.set_pairing_status(match &pairing {
             Some(Pairing::Code(_)) => "Waiting for pairing",
-            Some(Pairing::Paired) => "Paired · Choose Patina live input",
+            Some(Pairing::Paired) => "Paired · Waiting for input approval",
             Some(Pairing::Connected) => "Connected",
             None => "",
         }.into());
