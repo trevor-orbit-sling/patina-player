@@ -27,9 +27,10 @@ use std::{
 };
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use snow::{Builder, TransportState};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use x25519_dalek::{PublicKey, StaticSecret};
@@ -47,7 +48,6 @@ const SENTINEL_PSK: [u8; 32] = [
     0x1b, 0x5e, 0x24, 0xdb, 0xc1, 0xae, 0xd9, 0x5f, 0xc2, 0xa5, 0xa3, 0x38, 0xa9, 0x0c, 0x05, 0xdf,
     0x44, 0xbd, 0x10, 0xf5, 0xec, 0x1f, 0x4c, 0xd6, 0x6c, 0xbf, 0x86, 0x27, 0x27, 0x67, 0xb9, 0xd3,
 ];
-const SENTINEL_PSK_ID: &str = "GFsV9tLaSQm9HcFWpKsgYQOr7wFTvNUtkmFwuVz3zoo";
 const NOISE_NAME: &str = "Noise_KKpsk2_25519_ChaChaPoly_SHA256";
 
 #[derive(Clone, Debug)]
@@ -303,6 +303,96 @@ impl Drop for Sendspin {
 struct Identity {
     private: Vec<u8>,
     public_id: String,
+    pairing_psk: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+struct TimeFilter {
+    offset_us: f64,
+    drift: f64,
+    p_oo: f64,
+    p_od: f64,
+    p_dd: f64,
+    last_update_us: i64,
+    count: usize,
+    use_drift: bool,
+}
+
+impl Default for TimeFilter {
+    fn default() -> Self {
+        Self {
+            offset_us: 0.0,
+            drift: 0.0,
+            p_oo: f64::INFINITY,
+            p_od: 0.0,
+            p_dd: 0.0,
+            last_update_us: 0,
+            count: 0,
+            use_drift: false,
+        }
+    }
+}
+
+impl TimeFilter {
+    fn update(&mut self, time_added_us: i64, measurement_us: f64, max_error_us: f64) {
+        if time_added_us <= self.last_update_us || max_error_us <= 0.0 {
+            return;
+        }
+        let dt = (time_added_us - self.last_update_us) as f64;
+        self.last_update_us = time_added_us;
+        let variance = (0.5 * max_error_us).powi(2);
+        if self.count == 0 {
+            self.offset_us = measurement_us;
+            self.p_oo = variance;
+            self.drift = 0.0;
+            self.count = 1;
+            return;
+        }
+        if self.count == 1 {
+            self.drift = (measurement_us - self.offset_us) / dt;
+            self.p_dd = (self.p_oo + variance) / dt.powi(2);
+            self.offset_us = measurement_us;
+            self.p_oo = variance;
+            self.count = 2;
+            return;
+        }
+
+        let predicted_offset = self.offset_us + self.drift * dt;
+        let mut p_oo = self.p_oo + 2.0 * self.p_od * dt + self.p_dd * dt.powi(2);
+        let mut p_od = self.p_od + self.p_dd * dt;
+        let mut p_dd = self.p_dd + 1e-22 * dt;
+        let residual = measurement_us - predicted_offset;
+        if self.count < 100 {
+            self.count += 1;
+        } else if residual.abs() > 3.0 * max_error_us {
+            p_oo *= 4.0;
+            p_od *= 4.0;
+            p_dd *= 4.0;
+        }
+        let innovation = p_oo + variance;
+        let k_o = p_oo / innovation;
+        let k_d = p_od / innovation;
+        self.offset_us = predicted_offset + k_o * residual;
+        self.drift += k_d * residual;
+        self.p_oo = p_oo - k_o * p_oo;
+        self.p_od = p_od - k_d * p_oo;
+        self.p_dd = p_dd - k_d * p_od;
+        self.use_drift = self.drift.powi(2) > 4.0 * self.p_dd;
+    }
+
+    fn server_time(&self, client_us: i64) -> i64 {
+        let drift = if self.use_drift { self.drift } else { 0.0 };
+        round_away(self.offset_us + drift * (client_us - self.last_update_us) as f64)
+            .saturating_add(client_us)
+    }
+}
+
+fn round_away(value: f64) -> i64 {
+    if value >= 0.0 {
+        (value + 0.5).floor() as i64
+    } else {
+        (value - 0.5).ceil() as i64
+    }
 }
 
 fn identity_path() -> Result<PathBuf> {
@@ -318,24 +408,7 @@ fn identity_path() -> Result<PathBuf> {
 
 fn load_identity() -> Result<Identity> {
     let path = identity_path()?;
-    let private = match fs::read(&path) {
-        Ok(bytes) if bytes.len() == 32 => bytes,
-        Ok(_) => {
-            return Err(Error(
-                "Sendspin identity file must contain exactly 32 bytes".into(),
-            ));
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let params = NOISE_NAME.parse().map_err(err)?;
-            let pair = Builder::new(params).generate_keypair().map_err(err)?;
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).map_err(err)?;
-            }
-            write_identity(&path, &pair.private)?;
-            pair.private
-        }
-        Err(error) => return Err(err(error)),
-    };
+    let private = load_or_create_secret(&path)?;
     let secret: [u8; 32] = private
         .as_slice()
         .try_into()
@@ -343,14 +416,138 @@ fn load_identity() -> Result<Identity> {
     let public = PublicKey::from(&StaticSecret::from(secret))
         .to_bytes()
         .to_vec();
+    let pairing_path = path.with_extension("pairing-psk");
+    let pairing_psk = load_or_create_secret(&pairing_path)?;
+    let token_path = path.with_extension("pairing-token");
+    let token = pairing_token(&public, &pairing_psk);
+    match fs::read_to_string(&token_path) {
+        Ok(existing) if existing.trim_end() == token => {}
+        Ok(_) => {
+            return Err(Error(
+                "Sendspin pairing token file does not match this identity".into(),
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            write_secret(&token_path, token.as_bytes())?
+        }
+        Err(error) => return Err(err(error)),
+    }
     Ok(Identity {
         private,
         public_id: URL_SAFE_NO_PAD.encode(&public),
+        pairing_psk,
     })
 }
 
+fn load_or_create_secret(path: &std::path::Path) -> Result<Vec<u8>> {
+    match fs::read(path) {
+        Ok(secret) if secret.len() == 32 => Ok(secret),
+        Ok(_) => Err(Error(format!(
+            "{} must contain exactly 32 bytes",
+            path.display()
+        ))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let params = NOISE_NAME.parse().map_err(err)?;
+            let pair = Builder::new(params).generate_keypair().map_err(err)?;
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).map_err(err)?;
+            }
+            write_secret(path, &pair.private)?;
+            Ok(pair.private)
+        }
+        Err(error) => Err(err(error)),
+    }
+}
+
+fn psk_id(psk: &[u8]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"sendspin-psk-id-v1");
+    digest.update(psk);
+    URL_SAFE_NO_PAD.encode(digest.finalize())
+}
+
+fn pairing_token(public: &[u8], pairing_psk: &[u8]) -> String {
+    let mut payload = Vec::with_capacity(public.len() + pairing_psk.len());
+    payload.extend_from_slice(public);
+    payload.extend_from_slice(pairing_psk);
+    let body = data_encoding::BASE32_NOPAD
+        .encode(&payload)
+        .replace('2', "9");
+    format!("SP:0{body}")
+}
+
+fn make_responder(
+    identity: &Identity,
+    server_static: &[u8],
+    prologue: &[u8],
+    psk: &[u8],
+) -> Result<snow::HandshakeState> {
+    let psk: &[u8; 32] = psk
+        .try_into()
+        .map_err(|_| Error("Sendspin PSK must contain exactly 32 bytes".into()))?;
+    let params = NOISE_NAME.parse().map_err(err)?;
+    Builder::new(params)
+        .local_private_key(&identity.private)
+        .map_err(err)?
+        .remote_public_key(server_static)
+        .map_err(err)?
+        .prologue(prologue)
+        .map_err(err)?
+        .psk(2, psk)
+        .map_err(err)?
+        .build_responder()
+        .map_err(err)
+}
+
+fn load_long_term_psk(server_id: &str) -> Result<Option<Vec<u8>>> {
+    let path = identity_path()?.with_extension("pairings.json");
+    let contents = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(err(error)),
+    };
+    let records: HashMap<String, String> = serde_json::from_str(&contents).map_err(err)?;
+    records
+        .get(server_id)
+        .map(|encoded| {
+            let psk = URL_SAFE_NO_PAD.decode(encoded).map_err(err)?;
+            if psk.len() != 32 {
+                return Err(Error(
+                    "stored Sendspin long-term PSK must contain 32 bytes".into(),
+                ));
+            }
+            Ok(psk)
+        })
+        .transpose()
+}
+
+fn save_long_term_psk(server_id: &str, psk: &[u8]) -> Result<()> {
+    let path = identity_path()?.with_extension("pairings.json");
+    let mut records: HashMap<String, String> = match fs::read_to_string(&path) {
+        Ok(contents) => serde_json::from_str(&contents).map_err(err)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => HashMap::new(),
+        Err(error) => return Err(err(error)),
+    };
+    records.insert(server_id.to_owned(), URL_SAFE_NO_PAD.encode(psk));
+    let bytes = serde_json::to_vec(&records).map_err(err)?;
+    write_private_file(&path, &bytes)
+}
+
+fn remove_long_term_psk(server_id: &str) -> Result<()> {
+    let path = identity_path()?.with_extension("pairings.json");
+    let mut records: HashMap<String, String> = match fs::read_to_string(&path) {
+        Ok(contents) => serde_json::from_str(&contents).map_err(err)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(err(error)),
+    };
+    if records.remove(server_id).is_some() {
+        write_private_file(&path, &serde_json::to_vec(&records).map_err(err)?)?;
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
-fn write_identity(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+fn write_secret(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let mut file = fs::OpenOptions::new()
@@ -363,7 +560,26 @@ fn write_identity(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-fn write_identity(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+fn write_secret(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    fs::write(path, bytes).map_err(err)
+}
+
+#[cfg(unix)]
+fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(err)?;
+    file.write_all(bytes).map_err(err)
+}
+
+#[cfg(not(unix))]
+fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     fs::write(path, bytes).map_err(err)
 }
 
@@ -475,8 +691,12 @@ async fn connected(
     }
     let server_id = server_init["payload"]["server_id"]
         .as_str()
-        .ok_or_else(|| Error("Sendspin server/init omitted server_id".into()))?;
-    let server_static = URL_SAFE_NO_PAD.decode(server_id).map_err(err)?;
+        .ok_or_else(|| Error("Sendspin server/init omitted server_id".into()))?
+        .to_owned();
+    let server_static = URL_SAFE_NO_PAD.decode(&server_id).map_err(err)?;
+    if server_static.len() != 32 {
+        return Err(Error("Sendspin server_id must decode to 32 bytes".into()));
+    }
     let noise_json = recv_text(&mut stream).await?;
     let noise_envelope: Value = serde_json::from_slice(&noise_json).map_err(err)?;
     if msg_type(&noise_envelope) != Some("noise/handshake") {
@@ -490,28 +710,49 @@ async fn connected(
         )
         .map_err(err)?;
     let prologue = [init_bytes.as_slice(), server_init_bytes.as_slice()].concat();
-    let noise_params = NOISE_NAME.parse().map_err(err)?;
-    let mut handshake = Builder::new(noise_params)
-        .local_private_key(&identity.private)
-        .map_err(err)?
-        .remote_public_key(&server_static)
-        .map_err(err)?
-        .prologue(&prologue)
-        .map_err(err)?
-        .psk(2, &SENTINEL_PSK)
-        .map_err(err)?
-        .build_responder()
-        .map_err(err)?;
+    let mut probe = make_responder(identity, &server_static, &prologue, &SENTINEL_PSK)?;
     let mut inner = vec![0; 1024];
-    let inner_len = handshake
+    let inner_len = probe
         .read_message(&handshake_data, &mut inner)
         .map_err(err)?;
     let server_psk: Value = serde_json::from_slice(&inner[..inner_len]).map_err(err)?;
-    if server_psk["psk_category"].as_str() != Some("sn")
-        || server_psk["psk_id"].as_str() != Some(SENTINEL_PSK_ID)
-    {
+    let category = server_psk["psk_category"]
+        .as_str()
+        .ok_or_else(|| Error("Sendspin Noise challenge omitted psk_category".into()))?;
+    let claimed_psk_id = server_psk["psk_id"]
+        .as_str()
+        .ok_or_else(|| Error("Sendspin Noise challenge omitted psk_id".into()))?;
+    let candidate = match category {
+        "sn" => Some(SENTINEL_PSK.to_vec()),
+        "pr" => Some(identity.pairing_psk.clone()),
+        "lt" => load_long_term_psk(&server_id)?,
+        _ => {
+            return Err(Error(
+                "Sendspin Noise challenge has unknown PSK category".into(),
+            ));
+        }
+    };
+    let selected = candidate
+        .filter(|candidate| psk_id(candidate) == claimed_psk_id)
+        .unwrap_or_else(|| SENTINEL_PSK.to_vec());
+    let matched_category = if selected == SENTINEL_PSK {
+        "sn"
+    } else {
+        category
+    };
+    let (mut handshake, inner_len) = if selected == SENTINEL_PSK {
+        (probe, inner_len)
+    } else {
+        let mut handshake = make_responder(identity, &server_static, &prologue, &selected)?;
+        let inner_len = handshake
+            .read_message(&handshake_data, &mut inner)
+            .map_err(err)?;
+        (handshake, inner_len)
+    };
+    let matched_payload: Value = serde_json::from_slice(&inner[..inner_len]).map_err(err)?;
+    if matched_payload["psk_id"].as_str() != Some(claimed_psk_id) {
         return Err(Error(
-            "Sendspin server requires pairing; this backend currently accepts unpaired Sentinel sessions only".into(),
+            "Sendspin Noise PSK challenge did not validate".into(),
         ));
     }
     let mut response = vec![0; 1024];
@@ -520,10 +761,19 @@ async fn connected(
     let response_json =
         json!({"type":"noise/handshake", "payload":{"data":URL_SAFE_NO_PAD.encode(response)}});
     send_text(&mut sink, &response_json).await?;
+    let handshake_hash = handshake.get_handshake_hash().to_vec();
     let mut transport = handshake.into_transport_mode().map_err(err)?;
     let server_hello = recv_encrypted_json(&mut stream, &mut transport).await?;
     if msg_type(&server_hello) != Some("server/hello") {
         return Err(Error("expected Sendspin server/hello".into()));
+    }
+    let codecs = server_hello["payload"]["source@v1_support"]["supported_codecs"]
+        .as_array()
+        .ok_or_else(|| Error("Sendspin server does not advertise source@v1 support".into()))?;
+    if !codecs.iter().any(|codec| codec.as_str() == Some("pcm")) {
+        return Err(Error(
+            "Sendspin server does not advertise the required PCM source codec".into(),
+        ));
     }
     let client_hello = json!({
         "type":"client/hello",
@@ -531,40 +781,99 @@ async fn connected(
             "name": CLIENT_NAME,
             "device_info": {"product_name":"Patina Player", "manufacturer":"Patina", "software_version":env!("CARGO_PKG_VERSION")},
             "supported_roles":["source@v1"],
-            "supported_pair_methods":{"pairing_psk":{}},
+            "supported_pair_methods":{"pairing_psk":{"locations":["operator"]}},
             "unpaired_access":{"enabled":true}
         }
     });
     send_encrypted_json(&mut sink, &mut transport, &client_hello).await?;
-    let activation = recv_encrypted_json(&mut stream, &mut transport).await?;
+    let mut activation = recv_encrypted_json(&mut stream, &mut transport).await?;
     if msg_type(&activation) != Some("server/activate") {
         return Err(Error("expected Sendspin server/activate".into()));
+    }
+    if activation["payload"]["activities"]
+        .as_array()
+        .is_some_and(|activities| {
+            activities
+                .iter()
+                .any(|activity| activity.as_str() == Some("pairing"))
+        })
+    {
+        if matched_category != "pr"
+            || activation["payload"]["pairing"]["method"].as_str() != Some("pairing_psk")
+        {
+            return Err(Error(
+                "Sendspin server selected a pairing flow this preview client does not offer".into(),
+            ));
+        }
+        let long_term_psk = random_secret()?;
+        send_encrypted_json(
+            &mut sink,
+            &mut transport,
+            &json!({"type":"client/pair-init","payload":{"pairing_index":1}}),
+        )
+        .await?;
+        send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client/pair-finalize","payload":{"long_term_psk":URL_SAFE_NO_PAD.encode(&long_term_psk)}})).await?;
+        let finalized = recv_encrypted_json(&mut stream, &mut transport).await?;
+        if msg_type(&finalized) != Some("server/pair-finalize") {
+            return Err(Error("Sendspin pairing did not finalize".into()));
+        }
+        save_long_term_psk(&server_id, &long_term_psk)?;
+        let (next_transport, next_activation) = receive_rehandshake(
+            &mut sink,
+            &mut stream,
+            transport,
+            identity,
+            &server_static,
+            &handshake_hash,
+            &long_term_psk,
+        )
+        .await?;
+        transport = next_transport;
+        activation = next_activation;
     }
     let roles = activation["payload"]["active_roles"].as_array();
     let active =
         roles.is_some_and(|roles| roles.iter().any(|role| role.as_str() == Some("source@v1")));
     if !active {
-        return Err(Error(
-            "Sendspin server did not activate source@v1; approve this Patina source in the server"
-                .into(),
-        ));
+        return Err(Error(format!(
+            "Sendspin server did not activate source@v1; pair this client using the protected token at {} and enable its Live Input",
+            identity_path()?.with_extension("pairing-token").display()
+        )));
     }
+    let mut time_filter = TimeFilter::default();
+    let first_burst_started = Instant::now();
+    sync_clock_burst(
+        &mut sink,
+        &mut stream,
+        &mut transport,
+        clock_origin,
+        &mut time_filter,
+    )
+    .await?;
     let mut playing = desired_playing.load(Ordering::SeqCst);
     send_encrypted_json(
         &mut sink,
         &mut transport,
-        &json!({"type":"client/state","payload":{"available":true,"source":{"signal":if playing {"present"} else {"absent"}}}}),
+        &json!({"type":"client/state","payload":{"available":true,"source":{"signal":"present"}}}),
     )
     .await?;
 
-    let mut server_offset_us = 0i64;
-    let mut next_time = Instant::now();
+    let mut next_time_burst = first_burst_started + Duration::from_secs(10);
     let mut queue_id: Option<String> = None;
     let mut opened = false;
     let mut source_active = active;
+    let mut playback_active =
+        activation["payload"]["activities"]
+            .as_array()
+            .is_some_and(|activities| {
+                activities
+                    .iter()
+                    .any(|activity| activity.as_str() == Some("playback"))
+            });
     let mut volume = 1.0;
     let mut muted = false;
     let mut pending = VecDeque::<(Vec<i16>, Instant)>::new();
+    let mut next_pcm_send = Instant::now();
     loop {
         if shutdown.load(Ordering::SeqCst) {
             return Ok(());
@@ -585,7 +894,6 @@ async fn connected(
                 Command::Load(id) => queue_id = Some(id),
                 Command::Play => {
                     playing = true;
-                    send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client/state","payload":{"available":true,"source":{"signal":"present"}}})).await?;
                 }
                 action @ (Command::Pause | Command::Seek | Command::Stop) => {
                     let was_playing = playing;
@@ -604,14 +912,13 @@ async fn connected(
                     if is_stop {
                         queue_id = None;
                     }
-                    send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client/state","payload":{"available":true,"source":{"signal":"absent"}}})).await?;
-                    if playing {
-                        send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client/state","payload":{"available":true,"source":{"signal":"present"}}})).await?;
-                    }
                 }
                 Command::Volume(value) => volume = value,
                 Command::Mute(value) => muted = value,
                 Command::Pcm(mut samples, captured_at) if playing => {
+                    if captured_at.elapsed() > Duration::from_millis(250) {
+                        continue;
+                    }
                     let gain = if muted { 0.0 } else { volume };
                     for sample in &mut samples {
                         *sample = (*sample as f32 * gain)
@@ -624,15 +931,17 @@ async fn connected(
                 Command::Pcm(_, _) => {}
             }
         }
-        if Instant::now() >= next_time {
-            let sent = clock_origin.elapsed().as_micros() as i64;
-            send_encrypted_json(
+        if Instant::now() >= next_time_burst {
+            let burst_started = Instant::now();
+            sync_clock_burst(
                 &mut sink,
+                &mut stream,
                 &mut transport,
-                &json!({"type":"client/time","payload":{"client_transmitted":sent}}),
+                clock_origin,
+                &mut time_filter,
             )
             .await?;
-            next_time = Instant::now() + Duration::from_secs(1);
+            next_time_burst = burst_started + Duration::from_secs(10);
         }
         tokio::select! {
             incoming = stream.next() => {
@@ -643,20 +952,15 @@ async fn connected(
                         if plaintext.first() == Some(&0) {
                             let message: Value = serde_json::from_slice(&plaintext[1..]).map_err(err)?;
                             match msg_type(&message) {
-                                Some("server/time") => {
-                                    let now = clock_origin.elapsed().as_micros() as i64;
-                                    let payload = &message["payload"];
-                                    if let (Some(client_sent), Some(server_recv), Some(server_sent)) = (payload["client_transmitted"].as_i64(), payload["server_received"].as_i64(), payload["server_transmitted"].as_i64()) {
-                                        server_offset_us = ((server_recv + server_sent) - (client_sent + now)) / 2;
-                                    }
-                                }
+                                Some("server/time") => {}
                                 Some("server/command") => {
-                                    if source_active && message["payload"]["source"]["command"].as_str() == Some("start") && playing && !opened {
+                                    if source_active && playback_active && message["payload"]["source"]["command"].as_str() == Some("start") && !opened {
                                         send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/start","payload":{"source":{"codec":"pcm","sample_rate":PCM_RATE,"channels":PCM_CHANNELS,"bit_depth":16}}})).await?;
                                         opened = true;
                                     } else if message["payload"]["source"]["command"].as_str() == Some("stop") && opened {
                                         send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/end","payload":{"roles":["source"]}})).await?;
                                         opened = false;
+                                        pending.clear();
                                     }
                                 }
                                 Some("server/activate") => {
@@ -664,16 +968,34 @@ async fn connected(
                                     if let Some(roles) = roles {
                                         source_active = roles.iter().any(|role| role.as_str() == Some("source@v1"));
                                     }
-                                    if !source_active && opened {
+                                    if let Some(activities) = message["payload"]["activities"].as_array() {
+                                        playback_active = activities.iter().any(|activity| activity.as_str() == Some("playback"));
+                                    }
+                                    if (!source_active || !playback_active) && opened {
                                         send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/end","payload":{"roles":["source"]}})).await?;
                                         opened = false;
+                                        pending.clear();
                                     }
                                 }
+                                Some("server/unpair") => {
+                                    remove_long_term_psk(&server_id)?;
+                                    send_encrypted_json(
+                                        &mut sink,
+                                        &mut transport,
+                                        &json!({"type":"client/goodbye","payload":{"reason":"unpaired"}}),
+                                    )
+                                    .await?;
+                                    return Err(Error("Sendspin server removed this pairing".into()));
+                                }
                                 Some("server/state") | Some("group/update") => {
-                                    let playback = message["payload"]["group"]["playback_state"].as_str();
-                                    let position = message["payload"]["group"]["position_ms"].as_u64().unwrap_or(0);
-                                    let state = match playback { Some("playing") => Playback::Playing, Some("paused") => Playback::Paused, _ => Playback::Buffering };
-                                    let _ = events.send(Ok(Some(Status { queue_id: queue_id.clone(), playback: state, position: Duration::from_millis(position), volume: Some(volume), muted: Some(muted) })));
+                                    let playback = message["payload"]["playback_state"].as_str();
+                                    let state = match playback {
+                                        Some("playing") => Playback::Playing,
+                                        Some("stopped") if queue_id.is_some() => Playback::Paused,
+                                        Some("stopped") => Playback::Ended,
+                                        _ => Playback::Buffering,
+                                    };
+                                    let _ = events.send(Ok(Some(Status { queue_id: queue_id.clone(), playback: state, position: Duration::ZERO, volume: Some(volume), muted: Some(muted) })));
                                 }
                                 _ => {}
                             }
@@ -685,18 +1007,88 @@ async fn connected(
                 }
             }
             _ = tokio::time::sleep(Duration::from_millis(10)) => {
-                if opened && !pending.is_empty() {
+                if opened && !pending.is_empty() && Instant::now() >= next_pcm_send {
                     let (chunk, captured_at) = pending.pop_front().expect("pending PCM item exists");
-                    let timestamp = (captured_at.saturating_duration_since(clock_origin).as_micros() as i64 + server_offset_us).max(0);
+                    if captured_at.elapsed() > Duration::from_millis(150) {
+                        continue;
+                    }
+                    let client_timestamp = captured_at.saturating_duration_since(clock_origin).as_micros() as i64;
+                    let timestamp = time_filter.server_time(client_timestamp).max(0);
                     let payload = encode_pcm_chunk(timestamp, &chunk);
                     let mut encrypted = vec![0; payload.len() + 64];
                     let length = transport.write_message(&payload, &mut encrypted).map_err(err)?;
                     encrypted.truncate(length);
                     sink.send(Message::Binary(encrypted.into())).await.map_err(err)?;
+                    let frames = chunk.len() / PCM_CHANNELS;
+                    next_pcm_send += Duration::from_micros((frames as u64 * 1_000_000) / PCM_RATE as u64);
+                    next_pcm_send = next_pcm_send.max(Instant::now());
                 }
             }
         }
     }
+}
+
+fn random_secret() -> Result<Vec<u8>> {
+    let params = NOISE_NAME.parse().map_err(err)?;
+    Builder::new(params)
+        .generate_keypair()
+        .map(|keypair| keypair.private)
+        .map_err(err)
+}
+
+async fn receive_rehandshake<S, R>(
+    sink: &mut S,
+    stream: &mut R,
+    mut old_transport: TransportState,
+    identity: &Identity,
+    server_static: &[u8],
+    old_handshake_hash: &[u8],
+    long_term_psk: &[u8],
+) -> Result<(TransportState, Value)>
+where
+    S: Sink<Message> + Unpin,
+    S::Error: std::fmt::Display,
+    R: Stream<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    let request = recv_encrypted_json(stream, &mut old_transport).await?;
+    if msg_type(&request) != Some("noise/handshake") {
+        return Err(Error(
+            "Sendspin server omitted the post-pairing re-handshake".into(),
+        ));
+    }
+    let encoded = request["payload"]["data"]
+        .as_str()
+        .ok_or_else(|| Error("Sendspin re-handshake omitted Noise data".into()))?;
+    let handshake_data = URL_SAFE_NO_PAD.decode(encoded).map_err(err)?;
+    let mut handshake = make_responder(identity, server_static, old_handshake_hash, long_term_psk)?;
+    let mut inner = vec![0; 1024];
+    let inner_len = handshake
+        .read_message(&handshake_data, &mut inner)
+        .map_err(err)?;
+    let payload: Value = serde_json::from_slice(&inner[..inner_len]).map_err(err)?;
+    if payload["psk_category"].as_str() != Some("lt")
+        || payload["psk_id"].as_str() != Some(psk_id(long_term_psk).as_str())
+    {
+        return Err(Error(
+            "Sendspin re-handshake did not select the new pairing record".into(),
+        ));
+    }
+    let mut response = vec![0; 1024];
+    let response_len = handshake.write_message(b"{}", &mut response).map_err(err)?;
+    response.truncate(response_len);
+    let response = json!({
+        "type":"noise/handshake",
+        "payload":{"data":URL_SAFE_NO_PAD.encode(response)}
+    });
+    send_encrypted_json(sink, &mut old_transport, &response).await?;
+    let mut new_transport = handshake.into_transport_mode().map_err(err)?;
+    let activation = recv_encrypted_json(stream, &mut new_transport).await?;
+    if msg_type(&activation) != Some("server/activate") {
+        return Err(Error(
+            "Sendspin re-handshake did not end in server/activate".into(),
+        ));
+    }
+    Ok((new_transport, activation))
 }
 
 fn encode_pcm_chunk(timestamp_us: i64, samples: &[i16]) -> Vec<u8> {
@@ -762,6 +1154,87 @@ where
             }
         }
     }
+}
+
+async fn sync_clock_burst<S, R>(
+    sink: &mut S,
+    stream: &mut R,
+    transport: &mut TransportState,
+    clock_origin: Instant,
+    filter: &mut TimeFilter,
+) -> Result<()>
+where
+    S: Sink<Message> + Unpin,
+    S::Error: std::fmt::Display,
+    R: Stream<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    let mut best: Option<(f64, f64, i64)> = None;
+    for _ in 0..8 {
+        let sent_at = clock_origin.elapsed().as_micros() as i64;
+        let request = json!({
+            "type": "client/time",
+            "payload": {"client_transmitted": sent_at}
+        });
+        send_encrypted_json(sink, transport, &request).await?;
+        let response = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let message = stream
+                    .next()
+                    .await
+                    .ok_or_else(|| Error("Sendspin websocket closed during time sync".into()))?
+                    .map_err(err)?;
+                match message {
+                    Message::Binary(bytes) => {
+                        let plain = decrypt(transport, bytes.as_ref())?;
+                        if plain.first() != Some(&0) {
+                            continue;
+                        }
+                        let message: Value = serde_json::from_slice(&plain[1..]).map_err(err)?;
+                        if msg_type(&message) == Some("server/time")
+                            && message["payload"]["client_transmitted"].as_i64() == Some(sent_at)
+                        {
+                            break Ok(message);
+                        }
+                    }
+                    Message::Ping(bytes) => sink.send(Message::Pong(bytes)).await.map_err(err)?,
+                    Message::Close(_) => {
+                        break Err(Error("Sendspin server closed during time sync".into()));
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        let Ok(Ok(reply)) = response else {
+            continue;
+        };
+        let received_at = clock_origin.elapsed().as_micros() as i64;
+        let payload = &reply["payload"];
+        let (Some(server_received), Some(server_transmitted)) = (
+            payload["server_received"].as_i64(),
+            payload["server_transmitted"].as_i64(),
+        ) else {
+            continue;
+        };
+        let round_trip = (received_at - sent_at).max(0);
+        let server_work = (server_transmitted - server_received).max(0);
+        let max_error = (round_trip - server_work) / 2;
+        if max_error <= 0 {
+            continue;
+        }
+        let offset = ((server_received - sent_at) + (server_transmitted - received_at)) / 2;
+        let offset = offset as f64;
+        if best.is_none_or(|(best_error, _, _)| (max_error as f64) < best_error) {
+            best = Some((max_error as f64, offset, received_at));
+        }
+    }
+    let Some((max_error, offset, received_at)) = best else {
+        return Err(Error(
+            "Sendspin server did not complete clock synchronization".into(),
+        ));
+    };
+    filter.update(received_at, offset, max_error);
+    Ok(())
 }
 
 async fn recv_text<S>(stream: &mut S) -> Result<Vec<u8>>
@@ -838,5 +1311,33 @@ mod tests {
     fn sentinel_constant_matches_spec() {
         let hash = Sha256::digest(b"sendspin-sentinel-psk-v1");
         assert_eq!(hash.as_slice(), SENTINEL_PSK);
+    }
+
+    #[test]
+    fn pairing_token_round_trips_reference_encoding_without_printing_key_material() {
+        let client_key: Vec<u8> = (0..32).collect();
+        let pairing_psk: Vec<u8> = (0xe0..=0xff).collect();
+        let token = pairing_token(&client_key, &pairing_psk);
+        assert_eq!(
+            token,
+            "SP:0AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQTCQKRMFYYDENBWHA5DYP6BYPC4PSOLZXH5DU6V97M5XXO74HR6LZ7J5PW674PT6X37T6757Y"
+        );
+        assert!(token.starts_with("SP:0"));
+        assert!(!token.contains('='));
+        assert!(!token[4..].contains('2'));
+        let body = token[4..].replace('9', "2");
+        let decoded = data_encoding::BASE32_NOPAD.decode(body.as_bytes()).unwrap();
+        assert_eq!(&decoded[..32], client_key);
+        assert_eq!(&decoded[32..], pairing_psk);
+    }
+
+    #[test]
+    fn clock_filter_maps_captured_samples_into_the_server_time_domain() {
+        let mut filter = TimeFilter::default();
+        filter.update(1_000_000, 25_000.0, 100.0);
+        assert_eq!(filter.count, 1);
+        assert_eq!(filter.server_time(2_000_000), 2_025_000);
+        filter.update(2_000_000, 25_000.0, 100.0);
+        assert_eq!(filter.server_time(2_000_000), 2_025_000);
     }
 }
