@@ -1,16 +1,126 @@
 # Patina Player
 
-A desktop music player for Subsonic and Navidrome servers, for Linux.
-Part of the PATINA family. Inspired by [Symfonium](https://symfonium.app/), the Android player;
-not affiliated with it.
+A fast, native Linux music player for Navidrome and other Subsonic servers.
 
-Status: early development. See [roadmap.md](roadmap.md).
+[![App licence: GPL-3.0-only](https://img.shields.io/badge/licence-GPL--3.0--only-315c52)](LICENSE)
 
-For a headless Rust-core memory probe, see [the probe instructions](crates/pp-audio/examples/README-ram-core.md).
+![Patina Player showing album covers on Home and the next tracks in the queue](docs/screenshots/home.webp)
 
-Licence: GPL-3.0-only for the shipped application; reusable libraries are GPL-3.0-or-later.
+Patina Player is part of PATINA, Trevor Anderson’s Rust firmware project for the iPod. [Symfonium](https://symfonium.app/), the Android music player, inspired its album browsing, playback controls and artwork colours. The two projects are independent.
 
-Linux release binaries are built in Ubuntu 22.04 (glibc 2.35), so the bundled
-executable requires glibc 2.35 or newer. This covers Ubuntu 22.04 and newer and
-Debian 13; the AppImage still uses the host's system libraries for its native
-windowing and font stack.
+We chose Rust and Slint to keep the player light. With the album grid open and idle, the Slint prototype used about a fifth of the memory of the WebKitGTK player. [Memory measurements and test conditions](design/plans/2026-11-24-native-bakeoff.md)
+
+After the first sync, you can browse and search your music from a local index. Your password stays in the desktop’s Secret Service keyring. Server writes start off. You can turn on play reporting and still keep your favourites local. Choose the permissions for each server in **Settings → Server**.
+
+## Listening
+
+- **For You** shows tracks you keep coming back to and albums you haven’t played. Play a whole shelf, shuffle it or add it to the queue.
+- **Albums** play gaplessly. Match loudness with ReplayGain, set the EQ for your headphones or crossfade between songs. Smart fades preserve the joins between consecutive tracks on an album.
+- **Jump** searches your local library. Press **Ctrl+K**, type a title or artist, then press **Enter** to open it. **Shift+Enter** plays it now and **Ctrl+Enter** puts it next in the queue.
+
+| For You | Album | Jump |
+| --- | --- | --- |
+| [![For You showing On repeat and Never played](docs/screenshots/for-you.webp)](docs/screenshots/for-you.webp) | [![Night Ferry with its eight tracks in album order](docs/screenshots/album.webp)](docs/screenshots/album.webp) | [![Jump results for Night Ferry with keyboard shortcuts](docs/screenshots/jump.webp)](docs/screenshots/jump.webp) |
+
+Open **Now Playing** from the transport bar to follow synced lyrics over the blurred cover. Click a line to hear it again.
+
+![The current lyric highlighted over the artwork for Night Ferry](docs/screenshots/now-playing.webp)
+
+In **Settings → Appearance**, pick a Material palette from the playing cover, choose a seed colour or follow your Omarchy theme. You can tint the covers too. Adjust the strength or keep the original art in Now Playing.
+
+| Appearance | Albums with artwork tint enabled |
+| --- | --- |
+| [![Appearance settings with Match Omarchy theme enabled](docs/screenshots/appearance.webp)](docs/screenshots/appearance.webp) | [![Album covers in the warm colours of the active Omarchy theme](docs/screenshots/tinted-artwork.webp)](docs/screenshots/tinted-artwork.webp) |
+
+## Install
+
+Until the first public release, [build from source](#build-from-source). The [GitHub Releases page](https://github.com/trevor-orbit-sling/patina-player/releases) is the download location for x86_64 Linux packages. Release binaries need **glibc 2.35 or newer** and use the desktop’s windowing, font and audio libraries.
+
+| Format | After downloading the package |
+| --- | --- |
+| AppImage | Run `chmod +x patina-player-*-x86_64.AppImage`, then `./patina-player-*-x86_64.AppImage`. |
+| Debian / Ubuntu | `sudo apt install ./patina-player_*_amd64.deb` |
+| Fedora | `sudo dnf install ./patina-player-*.x86_64.rpm` |
+| Arch / Omarchy | The [AUR recipes](packaging/aur/) are awaiting publication. `patina-player-bin` uses the release binary and `patina-player` builds from source. |
+
+On **aarch64**, build from source. The player runs on an M1 Mac under Arch Linux ARM. Windows and macOS are not supported yet.
+
+## Build from source
+
+Install the native build dependencies for your distribution. The lists below were checked against clean x86_64 Podman containers running Debian 13, Fedora 45 and Arch Linux.
+
+**Debian 13 / Ubuntu**
+
+```sh
+sudo apt update
+sudo apt install --no-install-recommends build-essential ca-certificates curl pkg-config \
+  cmake clang libclang-dev libasound2-dev libpipewire-0.3-dev libdbus-1-dev \
+  libglib2.0-dev libfontconfig1-dev libegl-dev libwayland-dev libx11-dev libxkbcommon-x11-dev
+```
+
+**Fedora 45**
+
+```sh
+sudo dnf install gcc gcc-c++ make ca-certificates curl-minimal pkgconf-pkg-config \
+  cmake clang clang-devel alsa-lib-devel pipewire-devel dbus-devel glib2-devel \
+  fontconfig-devel libglvnd-devel wayland-devel libX11-devel libxkbcommon-x11-devel
+```
+
+**Arch Linux**
+
+```sh
+sudo pacman -Syu --needed base-devel ca-certificates curl pkgconf cmake clang \
+  alsa-lib libpipewire glib2 fontconfig libglvnd wayland libx11 libxkbcommon-x11
+```
+
+Install rustup if you need it, then build from the repository root. The repository pins the compiler version in [rust-toolchain.toml](rust-toolchain.toml).
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --default-toolchain none
+. "$HOME/.cargo/env"
+cargo build --release --locked -p patina-player-native
+./target/release/patina-player-native
+```
+
+If you use `just`, run `just cargo build --release --locked -p patina-player-native` to take the shared build lock.
+
+For local x86_64 packages, install `cargo-deb`, `cargo-generate-rpm` and `appimagetool`, then run `PATINA_SKIP_NATIVE_BUILD=1 just bundle` after the release build above. These packages use your system’s glibc. See the [release guide](packaging/RELEASE.md) for distribution builds and signing.
+
+## How it works
+
+```mermaid
+flowchart LR
+    UI["app-native · Slint"] <--> App["pp-app"]
+    App <--> Library["pp-library · SQLite"]
+    Library <-->|sync| Client["pp-subsonic"]
+    Client <--> Server["Music server"]
+    App --> Audio["pp-audio"]
+    Server -->|stream| Audio
+    Audio --> Output["Audio device"]
+```
+
+The Slint window sends actions to `pp-app`, the UI-independent Rust core. `pp-subsonic` talks to the server. `pp-library` mirrors its catalogue in SQLite so browsing and Jump can read from disk. `pp-audio` decodes with Symphonia and handles gapless playback, ReplayGain, EQ and crossfades.
+
+The other crates in [crates/](crates/) include `pp-theme` for Material 3 colours, `pp-desktop` for MPRIS, desktop portals and Omarchy, `pp-styles` for style files and `pp-ui` for shared Slint controls. The [native shell](app-native/ARCHITECTURE.md) lives in `app-native/`. The earlier Tauri and Svelte frontend lives in `app/`.
+
+## Development
+
+Use the [local Navidrome fixture](dev/navidrome/README.md) for development. `just navidrome-up` starts the container on `127.0.0.1:4533`. Run `just navidrome-seed` to generate the large test library, and `just navidrome-down` to stop it.
+
+| Command | Purpose |
+| --- | --- |
+| `just quick pp-audio` | Run Clippy and tests for one crate. |
+| `just native-interactions` | Exercise the native player against the seeded server in a private headless session. |
+| `just check` | Check formatting, lint and test the workspace, audit dependencies, then check and build the web frontend. The full check also needs the Tauri/WebKitGTK 4.1 development libraries, `cargo-deny`, Node and pnpm. Run `(cd app && pnpm install --frozen-lockfile)` first. |
+
+On a shared machine, use the locked `just` recipes. They run one Cargo build at a time across worktrees, with four compiler jobs. Keep hand-written Rust free of `unsafe`. Use a separate profile, session bus and audio sink for UI tests. Leave personal servers and desktop sessions out of proofs. For a bug report, include the version and the steps to reproduce it. [Contributor rules](AGENTS.md) · [Logs and input tracing](docs/DEBUGGING.md)
+
+## Roadmap
+
+Plans include a live Now Playing layout editor, offline album pinning and a gallery for sharing styles. The [roadmap](roadmap.md) tracks the work and how to test it.
+
+## Licence and credits
+
+The app and its Slint UI crates use **GPL-3.0-only**, the GPL option for Slint. The reusable Rust core libraries use **GPL-3.0-or-later**. [Full licence text](LICENSE)
+
+Thanks to Symfonium for the inspiration, Slint for the native UI, Symphonia for audio decoding and the `material-colors` Rust port of Google’s Material Color Utilities. The [Lucide icon licence](crates/pp-ui/assets/icons/LICENSE) covers ISC and the MIT-licensed Feather designs. The bundled Google Fonts use the [SIL Open Font License 1.1](THIRD-PARTY-NOTICES.md).
