@@ -5,6 +5,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -41,8 +42,9 @@ def capture(url):
     tab = new_tab()
     activate_tab(tab)  # Hidden tabs can defer image decoding and compositor animations.
     errors = []
-    def inspect_events():
-        for event in drain_events():
+    desktop_dir = os.environ.get("PATINA_DESKTOP_PROOF")
+    def inspect_events(events=None):
+        for event in drain_events() if events is None else events:
             method, params = event["method"], event["params"]
             if (method == "Runtime.exceptionThrown" or
                 (method == "Runtime.consoleAPICalled" and params["type"] == "error") or
@@ -53,6 +55,19 @@ def capture(url):
     def save(state, size):
         data = cdp("Page.captureScreenshot", format="webp", quality=92)["data"]
         (PROOF / f"{state}-{size}.webp").write_bytes(base64.b64decode(data))
+        if desktop_dir and size == "1920x1080" and state in ("playing", "lyrics", "long", "pale", "dark", "idle"):
+            from io import BytesIO
+            from PIL import Image
+            path = PROOF / "look" / (state + ".png")
+            pair = Image.new("RGB", (3840, 1080))
+            with Image.open(Path(desktop_dir) / f"desktop-{state}.png") as native:
+                assert native.size == (1920, 1080)
+                pair.paste(native)
+            shot = base64.b64decode(cdp("Page.captureScreenshot", format="png")["data"])
+            with Image.open(BytesIO(shot)) as tv:
+                assert tv.size == (1920, 1080)
+                pair.paste(tv, (1920, 0))
+            pair.save(path)
 
     try:
         for domain in ("Runtime", "Network", "Log", "Page"):
@@ -79,19 +94,20 @@ def capture(url):
                     assert js("!document.querySelector('#idle').checkVisibility()")
                     assert js("document.body.dataset.state") == ("PAUSED" if scene == "paused" else "PLAYING")
                     assert js("document.querySelector('.lyrics').hidden") == (scene != "lyrics")
-                    assert js("document.querySelector('.next').hidden") == (scene == "lyrics")
+                    assert js("document.querySelector('.next').hidden") is False
                     placement = js("""(() => {
                       const rect = s => document.querySelector(s).getBoundingClientRect();
-                      const cover = rect('.sleeve'), lyrics = !document.querySelector('.lyrics').hidden;
+                      const cover = rect('.sleeve'), info = rect('.info');
                       return {
-                        top: Math.abs(rect('.title').top - cover.top),
-                        bottom: Math.abs(rect(lyrics ? '.times' : '.next').bottom - cover.bottom),
-                        factsGap: (rect('.rail').top - rect('.quality').bottom) / innerHeight,
-                        fullVeil: rect('.info').left >= rect('.veil').left + .48 * rect('.veil').width
+                        gap: (info.left - cover.right) / innerWidth,
+                        center: Math.abs((info.top + info.bottom) - (cover.top + cover.bottom)),
+                        inset: Math.min(info.top, innerHeight - info.bottom) / innerHeight,
+                        ordered: rect('.quality').bottom <= rect('.rail').top &&
+                          rect('.times').bottom <= rect('.next').top
                       };
                     })()""")
-                    assert placement["top"] < 1 and placement["bottom"] < 1, placement
-                    assert 0 <= placement["factsGap"] <= .02 and placement["fullVeil"], placement
+                    assert .04 < placement["gap"] < .07 and placement["center"] < 1, placement
+                    assert placement["inset"] > .045 and placement["ordered"], placement
                     if scene == "lyrics":
                         assert js("document.querySelector('.current').textContent") == "I count the windows on the hillside"
                         assert js("""(() => {
@@ -115,14 +131,13 @@ def capture(url):
                     for color in colors[2:]:
                         lowest = min(lowest, contrast(color, colors[0], colors[1]))
                     if scene == "lyrics":
-                        masked = js("""(() => {
-                          const style = s => getComputedStyle(document.querySelector(s));
-                          return [style('.lines p').color, Number(style('.lyrics').getPropertyValue('--lyric-mask-alpha'))];
-                        })()""")
-                        lowest = min(lowest, contrast(masked[0], colors[0], colors[1], masked[1]))
+                        assert js("document.querySelector('.cue-count').textContent") == "Line 7 of 14"
+                        assert js("getComputedStyle(document.querySelector('.current')).color === getComputedStyle(document.querySelector('.title')).color")
                     assert lowest >= 4.5, lowest
                 save(scene, size)
                 inspect_events()
+                if width == 1920 and scene == "playing":
+                    runpy.run_path(str(PROOF / "look" / "trace.py"))["measure"](PROOF / "look", inspect_events)
                 if scene == "playing":
                     # Freeze the actual compositor animation between two decoded sleeves.
                     js("""new Promise(resolve => {
@@ -170,6 +185,8 @@ def capture(url):
           tick(80, 272);
           return last === 'Your coat still smells of cedar' && active() === 'One last lamp along the quay';
         })""")
+        runpy.run_path(str(PROOF / "look" / "check_sender.py"))["check"](url)
+        inspect_events()
         # Advance Chromium's clock through the mock cycle and ten-minute pause.
         goto_url(url + "/?mock")
         wait_for_load()
