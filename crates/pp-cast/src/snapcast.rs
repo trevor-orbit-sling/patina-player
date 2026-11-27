@@ -12,11 +12,11 @@ use std::{
 };
 
 use mdns_sd::{ServiceDaemon, ServiceEvent};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::{
-    Device, Error, Input, Media, Playback, Protocol, Renderer, Result, Status, PCM_CHANNELS,
-    PCM_RATE,
+    Device, Error, Input, Media, PCM_CHANNELS, PCM_RATE, Playback, Protocol, Renderer, Result,
+    Status,
 };
 
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
@@ -100,12 +100,13 @@ fn browse(timeout: Duration) -> Result<Vec<Device>> {
     while Instant::now() < deadline {
         match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
             Ok(ServiceEvent::ServiceResolved(info)) => {
-                for ip in info.get_addresses() {
+                for scoped in info.get_addresses() {
+                    let ip = scoped.to_ip_addr();
                     if ip.is_unspecified() {
                         continue;
                     }
                     // Snapcast advertises its audio-client port; JSON-RPC defaults to 1705.
-                    let address = SocketAddr::new(*ip, 1705);
+                    let address = SocketAddr::new(ip, 1705);
                     if devices.iter().any(|d: &Device| d.address == address) {
                         continue;
                     }
@@ -117,13 +118,8 @@ fn browse(timeout: Duration) -> Result<Vec<Device>> {
                     });
                 }
             }
-            Ok(ServiceEvent::SearchStopped(_)) | Err(mdns_sd::Error::Again) => break,
+            Ok(ServiceEvent::SearchStopped(_)) | Err(_) => break,
             Ok(_) => {}
-            Err(error) => {
-                let _ = daemon.stop_browse(SERVICE);
-                let _ = daemon.shutdown();
-                return Err(failure("discovery", error));
-            }
         }
     }
     let _ = daemon.stop_browse(SERVICE);
@@ -459,10 +455,12 @@ mod tests {
                 .write_all(b"{\"method\":\"notification\"}\n{\"id\":1,\"error\":{\"code\":-1}}\n")
                 .unwrap();
         });
-        assert!(rpc(address, "Server.GetStatus", json!({}))
-            .unwrap_err()
-            .to_string()
-            .contains("control error"));
+        assert!(
+            rpc(address, "Server.GetStatus", json!({}))
+                .unwrap_err()
+                .to_string()
+                .contains("control error")
+        );
         server.join().unwrap();
     }
 }
