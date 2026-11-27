@@ -605,6 +605,23 @@ per-frame cost. Done: tinted covers in grids/rows/Now Playing match the active t
 performance unchanged, toggling off restores originals instantly. Proof: screenshots with two
 themes, scroll timing before/after.
 
+### N.14 Play on: Google Cast, Sendspin, Snapcast (Trevor, 2026-11-27)
+
+A "Play on" device picker in the transport and Now Playing (like Symfonium's), listing devices
+found on the network, with queue, seek, volume, media keys and Now Playing state kept in sync while
+casting, and a clean hand-back to local playback.
+- **Google Cast:** mDNS discovery (_googlecast._tcp), CastV2 to the Default Media Receiver with the
+  Subsonic stream URL (the device streams from the server; token-auth URL, transcode option when the
+  device lacks the codec), metadata + cover, queue advance, seek, volume, status polling.
+- **Sendspin** (Music Assistant's open multi-room protocol, technical preview): Patina acts as the
+  source and streams its own post-DSP audio (gapless, EQ, ReplayGain, crossfade preserved) with clock
+  sync; behind an "experimental" label until the spec settles.
+- **Snapcast:** feed a Snapcast server (TCP/pipe stream source + JSON-RPC control, or Patina as the
+  server if simpler) so multi-room Snapcast clients play in sync.
+Done: each protocol discovered, plays, pauses, seeks, changes volume and track, recovers from the
+device disappearing; proofs with real receivers where possible (Sendspin reference client and
+snapclient in containers; Google Cast needs Trevor's device for the final check).
+
 ### Future: AI DJ (idea, Trevor 2026-11-25; not scheduled)
 
 Similarity sources, cheapest first:
