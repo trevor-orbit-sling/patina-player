@@ -60,7 +60,6 @@ pages = {
     "Now Playing": "Progress bars",
     "Shortcuts": "Navigation",
     "About": "Report a problem",
-    "Styles": "Import style",
 }
 
 
@@ -419,42 +418,7 @@ def about_and_styles(w, h):
         Path((s.profile / "opened-folder").read_text().strip())
         == Path(s.env["XDG_STATE_HOME"]) / "patina-player/logs"
     )
-    tab("Styles")
-    s.fill("Style file", str(s.profile / "absent.json"))
-    s.press("Review style")
-    wait_for(lambda: any("No such file" in n for n, _, _ in s.nodes()), "import error")
-    shot("style-error", w, h)
-    sample = ROOT / "crates/pp-styles/tests/fixtures"
-    s.fill("Style file", str(sample / "legacy-player.json"))
-    s.press("Review style")
-    s.find("Workshop radio")
-    shot("conversion-report", w, h)
-    reveal("Apply style")
-    s.press("Apply style")
-    s.find("Style applied.")
-    s.press("Dismiss")
-    target = Path(s.env["HOME"]) / f"roundtrip-{os.getpid()}.json"
-    reveal("Export style as")
-    fill_and_check("Export style as", "~/" + target.name)
-    reveal("Export style")
-    s.press("Export style")
-    wait_for(target.is_file, "style export")
-    assert json.loads(target.read_text())["metadata"]["name"] == "Workshop radio"
-    s.press("Dismiss")
-    value = json.loads((sample / "native.json").read_text())
-    value["metadata"]["name"] = "図書館 🎹 " + ("Midnight録音🎼 " * 13).strip()
-    fixture = s.profile / "long.patina-style"
-    fixture.write_text(json.dumps(value))
-    tab("General")
-    tab("Styles")
-    s.fill("Style file", str(fixture))
-    s.press("Review style")
-    s.find(value["metadata"]["name"])
-    shot("long-style-name", w, h)
-    print(
-        "General, lyrics, ReplayGain, AutoEQ, diagnostics ZIP, both style formats and export exercised",
-        flush=True,
-    )
+    print("Diagnostics exercised", flush=True)
 
 
 def output_write_failure(w, h):
@@ -636,14 +600,6 @@ try:
             s.find("Cache cleared.")
             shot("toast-" + mode.lower(), w, h)
             s.press("Dismiss")
-            tab("Styles")
-            s.fill(
-                "Style file",
-                str(ROOT / "crates/pp-styles/tests/fixtures/legacy-player.json"),
-            )
-            s.press("Review style")
-            s.find("Workshop radio")
-            shot("report-" + mode.lower(), w, h)
         if os.getenv("PP_SETTINGS_OUTPUT_FAULT"):
             output_write_failure(w, h)
         elif os.getenv("PP_SETTINGS_FILES_ONLY"):

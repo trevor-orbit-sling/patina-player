@@ -159,8 +159,6 @@ pub enum FontChoice {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ThemeSettings {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub schemes: Option<Box<pp_styles::Schemes>>,
     pub mode: ThemeMode,
     pub source: ColourSource,
     pub match_omarchy: bool,
@@ -183,7 +181,6 @@ pub struct ThemeSettings {
 impl Default for ThemeSettings {
     fn default() -> Self {
         Self {
-            schemes: None,
             mode: ThemeMode::default(),
             source: ColourSource::default(),
             match_omarchy: false,
@@ -324,7 +321,15 @@ impl ThemeState {
         let settings = file
             .as_deref()
             .and_then(|file| fs::read(file).ok())
-            .and_then(|bytes| serde_json::from_slice::<ThemeSettings>(&bytes).ok())
+            .and_then(|bytes| {
+                let mut value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+                if value.get("schemes").is_some_and(|v| !v.is_null())
+                    && value.get("source").and_then(|v| v.as_str()) == Some("theme")
+                {
+                    value["source"] = serde_json::json!("custom");
+                }
+                serde_json::from_value::<ThemeSettings>(value).ok()
+            })
             .unwrap_or_default()
             .sanitised();
         Self(Mutex::new(Inner {
@@ -475,19 +480,6 @@ impl Inner {
         };
 
         let base_scheme = || {
-            if !settings.match_omarchy
-                && settings.source == ColourSource::Theme
-                && let Some(pair) = &settings.schemes
-            {
-                let roles = if mode == Mode::Light {
-                    &pair.light
-                } else {
-                    &pair.dark
-                };
-                if let Ok(tokens) = pp_theme::fixed_scheme(roles.tokens(), mode) {
-                    return tokens;
-                }
-            }
             let mut tokens = scheme(base_seed, user_variant);
             if settings.match_omarchy
                 && let Some(palette) = self.omarchy
@@ -1228,6 +1220,19 @@ mod tests {
         fs::write(dir.join(SETTINGS_FILE), b"{ nonsense").unwrap();
         assert_eq!(state(Some(&dir)).lock().settings, ThemeSettings::default());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn saved_imported_scheme_falls_back_without_losing_other_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(SETTINGS_FILE),
+            br#"{"source":"theme","schemes":{"light":{},"dark":{}},"font":"inter"}"#,
+        )
+        .unwrap();
+        let settings = state(Some(dir.path())).lock().settings.clone();
+        assert_eq!(settings.source, ColourSource::default());
+        assert_eq!(settings.font, FontChoice::Inter);
     }
 
     #[test]

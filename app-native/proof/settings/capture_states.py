@@ -14,10 +14,10 @@ from session import ROOT, Session
 out = Path(__file__).resolve().parent
 session = Session("settings-models-" + str(os.getpid()))
 cases = {
-    "loading": ["General", "Playback", "Now Playing", "About", "Styles"],
-    "empty": ["Playback", "About", "Styles"],
-    "error": ["General", "Playback", "Now Playing", "About", "Styles"],
-    "worst": ["General", "Playback", "Now Playing", "Shortcuts", "About", "Styles"],
+    "loading": ["General", "Playback", "Now Playing", "About"],
+    "empty": ["Playback", "About"],
+    "error": ["General", "Playback", "Now Playing", "About"],
+    "worst": ["General", "Playback", "Now Playing", "Shortcuts", "About"],
 }
 try:
     session.prepare()

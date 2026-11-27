@@ -38,7 +38,7 @@ navigation (Ctrl+K Jump), multi-pane layout, drag and drop, and media-key/MPRIS 
 ## Target State
 
 - v0.1: Trevor uses Patina Player as his daily desktop player against his Navidrome server.
-- v0.2: Styles can be built in the app, saved, shared and imported, including converted Symfonium styles.
+- v0.2: Styles can be built in the app, saved, shared and imported, without Symfonium conversion.
 - v0.3: A community style gallery and the remaining Symfonium favourites.
 - Every release ships as AppImage, .deb and .rpm, built by one command, GPL-3.0-or-later.
 
@@ -48,7 +48,7 @@ navigation (Ctrl+K Jump), multi-pane layout, drag and drop, and media-key/MPRIS 
    with `cargo deny` (licences, advisories) and reviewed before adding. The webview gets a strict CSP,
    loads no remote code, and can only call the typed commands we expose (Tauri capabilities allowlist).
    Passwords live in the system keyring, never in config files or logs.
-2. **Rust owns the truth.** Network, database, audio, colour maths and style conversion are Rust.
+2. **Rust owns the truth.** Network, database, audio, colour maths are Rust.
    The Svelte/TypeScript front end only renders state and sends intents.
 3. **Instant beats clever.** Browsing and search read the local database, never the network. Any
    interaction that takes over 100 ms shows progress; scrolling never drops below 60 fps on 100k tracks.
@@ -69,7 +69,6 @@ patina-player/
     pp-library    SQLite mirror of the server library (rusqlite), FTS5 search, incremental sync.
     pp-audio      Stream cache, decode, resample, gapless queue, ReplayGain, DSP, output (cpal/PipeWire).
     pp-theme      Material 3 colour engine (material-colors crate) + style documents + CSS token export.
-    pp-styles     Style format, validation, Symfonium converter, conversion report.
     pp-desktop    MPRIS (mpris-server/zbus), notifications, tray, single instance.
   app/            Tauri 2 shell (Rust) + Svelte 5 + TypeScript front end, plain CSS custom properties.
   packaging/      AppImage, deb, rpm via Tauri bundler; desktop file, icons, AppStream metadata.
@@ -685,38 +684,7 @@ Proof method:
 
 ### 2.2 Symfonium style converter
 
-Goal: open a Symfonium style file and get the closest Patina Player style, with a clear report.
-
-User stories:
-- As a Symfonium user, I want to import my favourite community style, so that the desktop app matches my phone.
-
-Behavior:
-- Colour themes: full conversion (all 27 roles, light and dark).
-- Application styles: theme settings (`a.*`) fully; list/grid/page settings (`d.*`) where a desktop
-  equivalent exists.
-- Now playing styles: map the landscape configuration (closest to desktop), falling back to portrait;
-  strings, icon slots, cover options, progress style, background options.
-- Report screen: Converted / Approximated / Skipped, with the Symfonium setting name for each.
-- Icon packs (APK) are rejected with a friendly message.
-
-Pseudocode:
-```text
-convert(file):
-  doc = parse_json(file)
-  if doc.schemes -> colors(doc)
-  else style = parse_json(doc.style); sections i, a, d; parse nested JSON strings
-  for each (key, value): rule = mapping_table[key]
-     rule ? apply(rule, value) -> report.converted/approximated : report.skipped(key)
-  return (patina_style, report)
-```
-
-Definition of done:
-- All six sample files convert without errors; colour themes reproduce exactly; the report lists
-  every skipped key.
-- Side-by-side screenshots (phone vs desktop) for three styles reviewed by Trevor.
-
-Proof method:
-- Golden-file tests using the local samples (fixtures stay out of the public repo); screenshots.
+Removed on 2026-11-27 at Trevor’s request.
 
 ### 2.3 Now Playing editor
 

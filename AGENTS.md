@@ -8,7 +8,7 @@ Read `roadmap.md` first. For any UI work also read `design/DESIGN.md` and match 
 
 ## Rules
 - No `unsafe` in our code (`unsafe_code = "forbid"` workspace lint). Do not relax it.
-- Rust owns network, database, audio, colour maths and style conversion. The UI renders state and sends intents.
+- Rust owns network, database, audio, and colour maths. The UI renders state and sends intents.
 - No new Tauri plugins or capabilities without saying why in your final report. Keep the CSP strict; no remote scripts, fonts or images.
 - No colour literals in UI code outside the theme token layer.
 - Never contact Trevor's real music server. Use the local Navidrome container (`dev/navidrome/`).
