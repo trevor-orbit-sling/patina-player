@@ -675,6 +675,20 @@ Pseudocode:
 - Done condition: a fresh user with no server adds a folder of 10,000 files and browses, searches, shuffles and plays within a minute of scanning; edits on disk appear without restarting; a server user sees no change unless they add a folder.
 - Proof method: generated test library (tagged FLAC/MP3/Opus with art and .lrc), headless screenshots of onboarding and the library, scan timing with load recorded, interaction run, and a Chromecast mock test for local-file casting.
 
+### N.19 Jellyfin and Emby servers (Trevor, 2026-11-28, after launch)
+
+A third source kind beside Subsonic servers and music folders, feeding the same library mirror: sign-in with username/password (token kept in the keyring), albums, artists, tracks, playlists, genres, streaming with server-side transcoding, artwork, lyrics (Jellyfin 10.9+), favourites and play reporting. Emby shares most of the API and comes almost free.
+
+- Done condition: a user signs in to a Jellyfin server and browses, searches, shuffles, plays, casts and sees lyrics exactly as with Navidrome; Subsonic users see no change.
+- Proof method: Podman Jellyfin with a generated test library; sync timing; headless screenshots; interaction run; Cast mock LOAD from a Jellyfin stream URL.
+
+### N.20 Flatpak (Trevor, 2026-11-28, after launch)
+
+Flatpak manifest built in CI from vendored cargo sources, with the sandbox permissions casting, MPRIS, PipeWire and the Omarchy theme need; then a Flathub submission.
+
+- Done condition: the Flatpak installs on Fedora and Ubuntu, plays audio, shows media keys, finds Cast devices and reads the Omarchy theme; Flathub review opened.
+- Proof method: CI artefact installed in clean Fedora and Ubuntu VMs or containers; checklist screenshots.
+
 ## Phase 2: v0.2 Make it yours
 
 ### 2.1 Style format
