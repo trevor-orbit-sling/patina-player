@@ -82,6 +82,8 @@ pub struct GoogleCast {
     request: u64,
     queue_id: Option<String>,
     status: Option<Status>,
+    fallback_load: Option<Value>,
+    media_failed: bool,
     volume: Option<f32>,
     muted: Option<bool>,
     closed: bool,
@@ -130,29 +132,6 @@ impl GoogleCast {
         ) {
             return Err(err(format!("Cast receiver error: {}", value["type"])));
         }
-        if value["type"] == "MEDIA_STATUS"
-            && value["status"].as_array().is_some_and(|items| {
-                items
-                    .iter()
-                    .any(|item| item["playerState"] == "IDLE" && item["idleReason"] == "ERROR")
-            })
-        {
-            return Err(err("Cast receiver reported a playback error"));
-        }
-        if value["type"] == "RECEIVER_STATUS"
-            && !self.session.is_empty()
-            && !value["status"]["applications"]
-                .as_array()
-                .is_some_and(|apps| {
-                    apps.iter().any(|app| {
-                        app["appId"] == "CC1AD845"
-                            && app["sessionId"] == self.session
-                            && app["transportId"] == self.transport
-                    })
-                })
-        {
-            return Err(err("Default Media Receiver session ended"));
-        }
         self.update(&value);
         Ok(value)
     }
@@ -172,6 +151,7 @@ impl GoogleCast {
             return;
         };
         self.media_session = s["mediaSessionId"].as_i64().or(self.media_session);
+        self.media_failed |= s["playerState"] == "IDLE" && s["idleReason"] == "ERROR";
         let playback = match s["playerState"].as_str() {
             Some("PLAYING") => Playback::Playing,
             Some("PAUSED") => Playback::Paused,
@@ -194,14 +174,38 @@ impl GoogleCast {
     }
     fn wait_for(&mut self, request: u64) -> Result<Value> {
         // The socket timeout bounds each read; a cap also bounds unsolicited messages.
+        let deadline = Instant::now() + IO_TIMEOUT;
         for _ in 0..64 {
+            if Instant::now() >= deadline {
+                break;
+            }
             let value = self.receive()?;
             if value["requestId"].as_u64() == Some(request) {
                 return Ok(value);
             }
         }
-        Err(err("Cast response limit exceeded"))
+        Err(err("Cast receiver did not respond in time"))
     }
+    fn load_item(&mut self, payload: Value) -> Result<bool> {
+        self.media_session = None;
+        self.status = None;
+        self.media_failed = false;
+        self.command(&self.transport.clone(), MEDIA, payload)?;
+        let reply = self.wait_for(self.request)?;
+        Ok(reply["type"] != "LOAD_FAILED" && !self.media_failed && self.media_session.is_some())
+    }
+
+    fn load_mp3(&mut self) -> Result<()> {
+        let payload = self
+            .fallback_load
+            .take()
+            .ok_or_else(|| err("Cast receiver rejected media"))?;
+        if !self.load_item(payload)? {
+            return Err(err("Cast receiver rejected MP3 fallback"));
+        }
+        Ok(())
+    }
+
     fn media_command(&mut self, kind: &str, extra: Value) -> Result<()> {
         let id = self
             .media_session
@@ -250,6 +254,8 @@ impl Renderer for GoogleCast {
             request: 0,
             queue_id: None,
             status: None,
+            fallback_load: None,
+            media_failed: false,
             volume: None,
             muted: None,
             closed: false,
@@ -316,28 +322,19 @@ impl Renderer for GoogleCast {
             item["duration"] = json!(duration.as_secs_f64());
         }
         self.queue_id = Some(media.queue_id.clone());
-        self.media_session = None;
-        self.command(&self.transport.clone(), MEDIA, json!({"type":"LOAD","sessionId":self.session,"media":item,"autoplay":autoplay,"currentTime":position.as_secs_f64()}))?;
-        let reply = self.wait_for(self.request)?;
-        if reply["type"] == "LOAD_FAILED" {
-            let is_mp3 = matches!(
-                mime.to_ascii_lowercase().as_str(),
-                "audio/mpeg" | "audio/mp3"
-            );
-            let fallback = media
-                .mp3_url
-                .as_ref()
-                .filter(|_| !is_mp3)
-                .ok_or_else(|| err("Cast receiver rejected media"))?;
-            item["contentId"] = json!(fallback);
-            item["contentType"] = json!("audio/mpeg");
-            self.command(&self.transport.clone(), MEDIA, json!({"type":"LOAD","sessionId":self.session,"media":item,"autoplay":autoplay,"currentTime":position.as_secs_f64()}))?;
-            if self.wait_for(self.request)?["type"] == "LOAD_FAILED" {
-                return Err(err("Cast receiver rejected MP3 fallback"));
-            }
-        }
-        if self.media_session.is_none() {
-            return Err(err("Cast LOAD returned no media session"));
+        let payload = json!({"type":"LOAD","sessionId":self.session,"media":item,"autoplay":autoplay,"currentTime":position.as_secs_f64()});
+        self.fallback_load = media
+            .mp3_url
+            .as_ref()
+            .filter(|_| !matches!(mime, "audio/mpeg" | "audio/mp3"))
+            .map(|fallback| {
+                let mut payload = payload.clone();
+                payload["media"]["contentId"] = json!(fallback);
+                payload["media"]["contentType"] = json!("audio/mpeg");
+                payload
+            });
+        if !self.load_item(payload)? {
+            self.load_mp3()?;
         }
         Ok(())
     }
@@ -354,7 +351,13 @@ impl Renderer for GoogleCast {
         if self.media_session.is_none() {
             return Ok(());
         }
-        self.media_command("STOP", json!({}))
+        self.media_command("STOP", json!({}))?;
+        self.media_session = None;
+        self.queue_id = None;
+        self.status = None;
+        self.fallback_load = None;
+        self.media_failed = false;
+        Ok(())
     }
     fn set_volume(&mut self, volume: f32) -> Result<()> {
         if !volume.is_finite() || !(0.0..=1.0).contains(&volume) {
@@ -379,12 +382,36 @@ impl Renderer for GoogleCast {
     }
     fn poll(&mut self) -> Result<Option<Status>> {
         self.command("receiver-0", RECEIVER, json!({"type":"GET_STATUS"}))?;
-        self.wait_for(self.request)?;
+        let reply = self.wait_for(self.request)?;
+        if !reply["status"]["applications"]
+            .as_array()
+            .is_some_and(|apps| {
+                apps.iter().any(|app| {
+                    app["appId"] == "CC1AD845"
+                        && app["sessionId"] == self.session
+                        && app["transportId"] == self.transport
+                })
+            })
+        {
+            return Err(err("Default Media Receiver session ended"));
+        }
         if self.media_session.is_some() {
             self.command(&self.transport.clone(), MEDIA, json!({"type":"GET_STATUS"}))?;
             self.wait_for(self.request)?;
         }
-        Ok(self.status.clone())
+        if self.media_failed {
+            self.load_mp3()?;
+        }
+        let mut status = self.status.clone().unwrap_or(Status {
+            queue_id: None,
+            playback: Playback::Paused,
+            position: Duration::ZERO,
+            volume: None,
+            muted: None,
+        });
+        status.volume = self.volume;
+        status.muted = self.muted;
+        Ok(Some(status))
     }
     fn disconnect(&mut self) -> Result<()> {
         if self.closed {
@@ -852,6 +879,8 @@ mod tests {
             request: 0,
             queue_id: None,
             status: None,
+            fallback_load: None,
+            media_failed: false,
             volume: None,
             muted: None,
             closed: true,
