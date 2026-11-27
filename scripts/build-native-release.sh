@@ -20,6 +20,7 @@ if [[ "$engine" == podman ]]; then userns=(--userns=keep-id); fi
 "$engine" run --rm "${userns[@]}" --user "$(id -u):$(id -g)" \
   --security-opt label=disable \
   -e CARGO_BUILD_JOBS=4 -e LASTFM_API_KEY -e LASTFM_SHARED_SECRET \
+  -e CARGO_PROFILE_RELEASE_LTO -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS \
   -e CARGO_HOME=/work/target/container-cargo \
   -e RUSTUP_HOME=/opt/rustup \
   -e PATH=/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \

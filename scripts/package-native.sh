@@ -17,7 +17,10 @@ fi
 mkdir -p target/debian
 cargo deb -o "target/debian/patina-player_${VERSION}_${deb_arch}.deb" -p patina-player-native --no-build --no-strip
 mkdir -p target/generate-rpm
-(cd app-native && cargo generate-rpm --arch "$arch" --auto-req find-requires --output "../target/generate-rpm/patina-player-native-${VERSION}-1.${arch}.rpm")
+# RPM versions cannot contain "-"; a pre-release such as 0.1.0-rc1 becomes 0.1.0~rc1,
+# which also sorts before the final 0.1.0.
+rpm_version="${VERSION//-/\~}"
+(cd app-native && cargo generate-rpm --arch "$arch" --auto-req find-requires --set-metadata "version = \"$rpm_version\"" --output "../target/generate-rpm/patina-player-native-${VERSION}-1.${arch}.rpm")
 
 APPDIR="$ROOT/target/AppDir"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/metainfo" "$APPDIR/usr/share/icons/hicolor/128x128/apps" "$APPDIR/usr/share/licenses/patina-player-native"

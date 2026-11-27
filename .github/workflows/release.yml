@@ -39,11 +39,16 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
             tool_sha: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
+            # Fat LTO runs the 16 GB ARM runner out of memory; thin LTO keeps most of the gain.
+            lto: thin
+            codegen_units: 16
     runs-on: ${{ matrix.runner }}
     env:
       ARCH: ${{ matrix.arch }}
       VERSION: ${{ needs.tag.outputs.version }}
       CARGO_BUILD_JOBS: 4
+      CARGO_PROFILE_RELEASE_LTO: ${{ matrix.lto || 'true' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ matrix.codegen_units || 1 }}
     steps:
       - uses: actions/checkout@v4
         with:
