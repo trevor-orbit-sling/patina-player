@@ -661,6 +661,21 @@ Besides acting as a Sendspin source, let Patina drive Music Assistant through it
 - Done condition: from the Play on menu a user can pick an MA speaker or group, change its volume, and group two speakers, against a local MA container; failure states are explained in plain words.
 - Proof method: Podman MA server with two virtual players; scripted test that groups, plays, changes volume and ungroups; screenshots.
 
+### N.18 Music folders on this computer (Trevor, 2026-11-27)
+
+A server stays the main experience; local folders are for people without Navidrome. First run offers "Connect a server" first and "Play music from a folder" second. A local library is a source like a server: same library views, Jump, shuffle, Now Playing, lyrics (embedded or .lrc beside the file), and theming.
+
+Pseudocode:
+- Settings → Library → Add folder (portal file chooser, read-only access).
+- Scan: walk folders, read tags with a pure-Rust tag reader, embedded or folder.jpg/cover.* art, ReplayGain tags; store in the same SQLite mirror under a `local:` source; FTS5 search.
+- Watch folders for changes (inotify) and rescan changed files only; manual "Rescan".
+- Playback reads files directly (no network). Favourites, ratings and play counts stay local.
+- Casting a local track: Patina serves that one file over the LAN on a random port with a per-session token, only while casting.
+- Mixed mode: a server and folders side by side; the source switcher shows both.
+
+- Done condition: a fresh user with no server adds a folder of 10,000 files and browses, searches, shuffles and plays within a minute of scanning; edits on disk appear without restarting; a server user sees no change unless they add a folder.
+- Proof method: generated test library (tagged FLAC/MP3/Opus with art and .lrc), headless screenshots of onboarding and the library, scan timing with load recorded, interaction run, and a Chromecast mock test for local-file casting.
+
 ## Phase 2: v0.2 Make it yours
 
 ### 2.1 Style format
