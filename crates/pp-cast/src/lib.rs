@@ -9,6 +9,9 @@ use std::{net::SocketAddr, time::Duration};
 pub const PCM_RATE: u32 = 48_000;
 pub const PCM_CHANNELS: usize = 2;
 
+mod sendspin;
+pub use sendspin::Sendspin;
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Protocol {
     GoogleCast,
