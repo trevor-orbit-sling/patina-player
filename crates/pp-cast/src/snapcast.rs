@@ -109,12 +109,11 @@ fn browse(timeout: Duration) -> Result<Vec<Device>> {
     while Instant::now() < deadline {
         match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
             Ok(ServiceEvent::ServiceResolved(info)) => {
-                for ip in info.get_addresses() {
-                    if ip.to_ip_addr().is_unspecified() {
-                        continue;
-                    }
-                    // Snapcast advertises its audio-client port; JSON-RPC defaults to 1705.
-                    let address = match ip {
+                let address = info
+                    .get_addresses()
+                    .iter()
+                    .filter(|ip| !ip.to_ip_addr().is_unspecified())
+                    .map(|ip| match ip {
                         ScopedIp::V6(v6) => SocketAddr::V6(SocketAddrV6::new(
                             *v6.addr(),
                             1705,
@@ -122,13 +121,15 @@ fn browse(timeout: Duration) -> Result<Vec<Device>> {
                             v6.scope_id().index,
                         )),
                         _ => SocketAddr::new(ip.to_ip_addr(), 1705),
-                    };
-                    if devices.iter().any(|d: &Device| d.address == address) {
-                        continue;
-                    }
+                    })
+                    .min_by_key(|address| (address.is_ipv6(), *address));
+                if let Some(address) = address {
+                    let instance = info.get_fullname();
+                    let id = format!("snapcast:{instance}");
+                    devices.retain(|device: &Device| device.id != id && device.address != address);
                     devices.push(Device {
-                        id: format!("snapcast:{address}"),
-                        name: info.get_fullname().to_owned(),
+                        id,
+                        name: instance.trim_end_matches("._snapcast._tcp.local.").into(),
                         protocol: Protocol::Snapcast,
                         address,
                     });
