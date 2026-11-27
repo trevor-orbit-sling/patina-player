@@ -866,7 +866,7 @@ mod tests {
         assert!(
             commands
                 .iter()
-                .any(|(_, v)| v["type"] == "SEEK" && v["currentTime"] == 12)
+                .any(|(_, v)| v["type"] == "SEEK" && v["currentTime"].as_f64() == Some(12.0))
         );
     }
     #[test]

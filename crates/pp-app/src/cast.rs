@@ -22,8 +22,10 @@ impl Backend {
 }
 
 // One list drives discovery and connection.
-const BACKENDS: &[(Protocol, Backend)] =
-    &[(Protocol::GoogleCast, Backend::new::<pp_cast::GoogleCast>())];
+const BACKENDS: &[(Protocol, Backend)] = &[
+    (Protocol::GoogleCast, Backend::new::<pp_cast::GoogleCast>()),
+    (Protocol::Snapcast, Backend::new::<pp_cast::Snapcast>()),
+];
 
 fn failed(message: &'static str) -> Failure {
     Failure::new("play-on", message)
