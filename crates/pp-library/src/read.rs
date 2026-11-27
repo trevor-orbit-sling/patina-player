@@ -127,7 +127,7 @@ pub struct ArtistDetail {
 impl Reader {
     pub fn servers(&self) -> Result<Vec<Server>> {
         let mut stmt = self.db.prepare(
-            "SELECT id,address,username,info,options,last_sync FROM servers ORDER BY id",
+            "SELECT id,address,username,info,options,last_sync FROM servers WHERE source_kind='subsonic' ORDER BY id",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((

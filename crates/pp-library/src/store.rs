@@ -262,8 +262,12 @@ impl<'a, 'db> Batch<'a, 'db> {
             self.credits(row, "track", &t.artists, t.artist_id.as_deref())?;
             self.credits(row, "album", album_refs, a.artist_id.as_deref())?;
         }
-        for id in existing {
-            self.delete("track", &id)?;
+        // The local scanner reconciles file identity before rebuilding affected
+        // albums. An edited file can move between albums in the same transaction.
+        if self.server != crate::local::SOURCE_ID {
+            for id in existing {
+                self.delete("track", &id)?;
+            }
         }
         Ok(())
     }

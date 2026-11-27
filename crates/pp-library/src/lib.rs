@@ -2,6 +2,7 @@
 //! connection. All public read operations are offline.
 #![forbid(unsafe_code)]
 mod history;
+pub mod local;
 pub use history::{HistoryKind, HistoryShelf};
 mod read;
 mod search;
@@ -79,7 +80,7 @@ impl Library {
         db.pragma_update(None, "journal_mode", "WAL")?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version > 4 {
+        if version > 5 {
             return Err(Error::NewerSchema);
         }
         if version < 1 {
@@ -99,6 +100,10 @@ impl Library {
         if version < 4 {
             tx.execute_batch(include_str!("history.sql"))?;
             tx.pragma_update(None, "user_version", 4)?;
+        }
+        if version < 5 {
+            tx.execute_batch(include_str!("local.sql"))?;
+            tx.pragma_update(None, "user_version", 5)?;
         }
         tx.commit()?;
         Ok(library)

@@ -4390,6 +4390,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "lofty"
+version = "0.25.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35d45c446382e04663705aa8e786157f64ef1fa85755d410121ffbf08f54b0db"
+dependencies = [
+ "byteorder",
+ "data-encoding",
+ "flate2",
+ "lofty_attr",
+ "log",
+ "ogg_pager",
+ "paste",
+]
+
+[[package]]
+name = "lofty_attr"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fdbca1b60ba7cea959ffc84ac27f3dbdbacd6dfda168c7eabbc00e48654bb9fd"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5431,6 +5457,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ogg_pager"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "166611b491f939446e64c6be930843a31eb8e6798204ec3e9f57e084c18e7446"
+dependencies = [
+ "byteorder",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6020,9 +6055,12 @@ name = "pp-library"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "lofty",
  "pp-subsonic",
+ "rayon",
  "reqwest 0.12.28",
  "rusqlite",
+ "rustix 1.1.6",
  "rustls",
  "serde",
  "serde_json",
@@ -6030,12 +6068,14 @@ dependencies = [
  "strsim",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
  "tiny_http",
  "tokio",
  "tokio-util",
  "tracing",
  "unicode-normalization",
  "url",
+ "walkdir",
 ]
 
 [[package]]
