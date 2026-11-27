@@ -593,6 +593,18 @@ opacity only; never block input mid-animation; 180 Hz-smooth.
 Done: each animation present in light/dark, interruptible, zero dropped input; CPU idle unchanged;
 `just native-interactions` passes during playback. Proof: frame strips per animation + reduced-motion run.
 
+### N.13 Tint artwork to theme (Trevor, 2026-11-27)
+
+Optional duotone/gradient-map recolouring of album art so every cover matches the theme
+(Omarchy or Material). Settings > Appearance: "Tint artwork to theme" (off by default), strength
+(0-100%, blending the original colours back in), and where (everywhere / grids and lists only,
+keeping Now Playing in true colour). Implementation: in Rust when covers are decoded/resized:
+luminance -> three-stop ramp (background tone -> accent -> foreground), blended by strength,
+cached per cover x theme revision; theme switches re-tint cached covers in the background; no
+per-frame cost. Done: tinted covers in grids/rows/Now Playing match the active theme, scrolling
+performance unchanged, toggling off restores originals instantly. Proof: screenshots with two
+themes, scroll timing before/after.
+
 ### Future: AI DJ (idea, Trevor 2026-11-25; not scheduled)
 
 Similarity sources, cheapest first:
