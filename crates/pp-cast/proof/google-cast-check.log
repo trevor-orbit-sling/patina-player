@@ -1,0 +1,6 @@
+N.14 Google Cast local proof status
+
+Command: just quick pp-cast
+First run: clippy compilation failed with E0407 because a discovery helper had accidentally been placed in the Renderer implementation. The duplicate helper was removed.
+Corrected rerun: queued on /run/user/1000/patina-player-heavy.lock behind another worktree's container build at commit time. It has not yet produced a result. The command writes its output to /tmp/patina-google-quick.log.
+Additional review changes (LOAD fallback, idempotent stop, receiver-app loss) are included in the queued run if it starts after these edits. No physical device, music server, or desktop was used. No cargo-deny check was completed in this slice.
