@@ -847,6 +847,10 @@ impl Player {
         self.controls.muted.load(SeqCst)
     }
 
+    pub fn is_paused(&self) -> bool {
+        self.controls.paused.load(SeqCst)
+    }
+
     pub fn set_paused(&mut self, paused: bool) {
         self.controls.paused.store(paused, SeqCst);
         self.refresh_state();

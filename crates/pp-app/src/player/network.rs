@@ -254,6 +254,9 @@ impl Playback {
             return self.apply_remote_intent(&command);
         }
         let cast_url = self.is_url_receiver();
+        if self.view.current.is_none() && matches!(intent, Play | Pause | Stop) {
+            return Ok(Some(()));
+        }
         let command = match intent {
             Volume(value) => {
                 if !value.is_finite() {
@@ -309,13 +312,7 @@ impl Playback {
             }
             _ => return Ok(None),
         };
-        // A newly selected receiver may be idle before it has a queue.
-        if !cast_url
-            || self.view.current.is_some()
-            || matches!(command, Command::Volume(_) | Command::Mute(_))
-        {
-            self.remote_command(command)?;
-        }
+        self.remote_command(command)?;
         Ok(Some(()))
     }
 
@@ -387,15 +384,10 @@ impl Playback {
             };
             let playing = match remote.input {
                 Input::MediaUrl => self.remote_status == Status::Playing,
-                Input::Pcm => {
-                    !self.stopped
-                        && self.engine.as_ref().is_some_and(|engine| {
-                            matches!(
-                                engine.state,
-                                pp_audio::PlayerState::Playing | pp_audio::PlayerState::Buffering
-                            )
-                        })
-                }
+                Input::Pcm => self
+                    .engine
+                    .as_ref()
+                    .is_some_and(|engine| !engine.audio.is_paused()),
             };
             remote.send(Command::Load(
                 entry.receiver_media(remote.input),

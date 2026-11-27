@@ -34,7 +34,25 @@ impl CastApi<'_> {
     pub async fn discover(&self) -> Vec<Device> {
         // Headless proof profiles must stay off the LAN.
         if cfg!(debug_assertions) && std::env::var("PP_HEADLESS").as_deref() == Ok("1") {
-            return Vec::new();
+            let socket = |name| {
+                std::env::var(name)
+                    .ok()?
+                    .parse::<std::net::SocketAddr>()
+                    .ok()
+                    .filter(|address| address.ip().is_loopback())
+            };
+            return match (
+                socket("PATINA_SNAPCAST_SERVER"),
+                socket("PATINA_SNAPCAST_SOURCE"),
+            ) {
+                (Some(address), Some(_)) => vec![Device {
+                    id: format!("proof:{address}"),
+                    name: "Proof receiver".into(),
+                    protocol: Protocol::Snapcast,
+                    address,
+                }],
+                _ => Vec::new(),
+            };
         }
         let tasks: Vec<_> = BACKENDS
             .iter()

@@ -935,7 +935,7 @@ impl Playback {
                 }
             }
             Output(selection) => {
-                self.preferred_device = match &selection {
+                let preferred_device = match &selection {
                     DeviceSelection::Device(id) => Some(id.clone()),
                     DeviceSelection::SystemDefault => None,
                 };
@@ -957,6 +957,7 @@ impl Playback {
                 } else {
                     self.engine = Some(self.open_engine(selection)?);
                 }
+                self.preferred_device = preferred_device;
             }
             Favourite(track_id, favourite) => {
                 if let Some(engine) = &mut self.engine {

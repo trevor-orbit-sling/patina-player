@@ -1308,27 +1308,6 @@ def browse(w):
     )
 
 
-def play_on(w):
-    w.playback(True)
-    for surface in ("transport", "now-playing"):
-        if surface == "now-playing":
-            w.click("Open Now Playing")
-            w.node("Back to library")
-        w.click("Play on")
-        w.node("This computer")
-        w.checked("This computer", True)
-        w.node(lambda label: label.startswith("No receivers found"))
-        w.screenshot(f"play-on-{surface}")
-        w.key(ESC)
-        w.absent("This computer")
-        w.key(ENTER)
-        w.node("This computer")
-        w.key(ENTER)
-        w.absent("This computer")
-        assert w.mpris("PlaybackStatus") == "Playing"
-        print(f"Play on {surface}: opens with keyboard, selects local output, Esc restores focus", flush=True)
-
-
 def queue_and_transport(w):
     w.click("Open Now Playing")
     w.click(lambda n: n.startswith("Next up · " + TRACK + "2"))
@@ -1862,8 +1841,12 @@ def main():
             } == {SERVER}
     else:
         config.mkdir()
+    receiver = None
     try:
         session.prepare()
+        if args.phase == "play-on":
+            from play_on import Receiver
+            receiver = Receiver(session.env)
         walk = Walk(session, args.binary)
         if args.phase in ("all", "input", "input-fuzz", "input-replacement", "input-badge", "input-focus", "playback-clicks", "refocus", "titlebar"):
             session.env["PATINA_DEBUG_INPUT"] = "0" if args.phase == "input" else "1"
@@ -1931,9 +1914,10 @@ def main():
             seed_playlist(walk)
             fuzz(walk, args.fuzz_surface, playing=not args.paused)
         elif args.phase == "play-on":
+            from play_on import exercise
             prepare_queue(walk, config, replay=replay, long_first=True)
             walk.loop_mode("Track")
-            play_on(walk)
+            exercise(walk, receiver)
         elif args.phase == "settings":
             prepare_queue(walk, config, replay=replay, long_first=True)
             walk.loop_mode("Track")
@@ -2000,6 +1984,8 @@ def main():
         raise
     finally:
         session.close()
+        if receiver:
+            receiver.close()
 
 
 if __name__ == "__main__":
