@@ -305,3 +305,33 @@ fn crossfade_applies_to_a_short_noncontiguous_track_queued_during_playback() {
         assert!((right - 0.5 * t).abs() < 0.000_001);
     }
 }
+
+#[test]
+fn network_sink_uses_the_dsp_output_and_leaves_volume_to_the_receiver() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("network.wav");
+    let frames = 4096;
+    write_wav(
+        &path,
+        RATE,
+        &vec![(WAV_SCALE / 2.0) as i32; frames * CHANNELS],
+    );
+    let (mut player, _device_output) = Player::new(spec(), frames).unwrap();
+    player
+        .set_dsp(DspSettings {
+            preamp_db: -6.0,
+            ..Default::default()
+        })
+        .unwrap();
+    player.set_volume(0.0);
+    player.set_muted(true);
+    let mut stream = player
+        .stream_output(spec(), &pp_audio::Spectrum::default())
+        .unwrap();
+    player.enqueue(LocalFile::new(path));
+    wait_for_buffer(&mut player, frames);
+    let mut pcm = vec![0; frames * CHANNELS];
+    assert_eq!(stream.render(&mut pcm), frames);
+    let expected = (16384.0_f32 * 10_f32.powf(-6.0 / 20.0)).round() as i16;
+    assert_eq!(pcm[frames * CHANNELS / 2], expected);
+}
