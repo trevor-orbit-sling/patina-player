@@ -647,6 +647,20 @@ Voice DJ (opt-in, bring your own keys, stored in the keyring): an LLM writes a s
 
 ---
 
+### N.16 Casting settings (Trevor, 2026-11-27)
+
+One "Casting" section in Settings instead of env vars and scattered toggles: TV screen choice (Patina, Patina with lyrics, Google standard), remembered devices and default output, Music Assistant / Sendspin pairing (code, status, forget), Snapcast server, stream format, and a "Find devices" refresh with a manual-address fallback.
+
+- Done condition: every casting option in N.14/N.15 is reachable from Settings → Casting; env vars remain only as advanced overrides; pairing can be forgotten and redone from there.
+- Proof method: headless screenshots of the section in each state; native interactions pass; mock receivers show the saved default being used on next launch.
+
+### N.17 Control Music Assistant (Trevor, 2026-11-27, after launch)
+
+Besides acting as a Sendspin source, let Patina drive Music Assistant through its WebSocket API: list MA players and groups, play/pause/volume per speaker, group and ungroup speakers, and send the current queue to an MA player. Needs an MA login token, stored in the system keyring.
+
+- Done condition: from the Play on menu a user can pick an MA speaker or group, change its volume, and group two speakers, against a local MA container; failure states are explained in plain words.
+- Proof method: Podman MA server with two virtual players; scripted test that groups, plays, changes volume and ungroups; screenshots.
+
 ## Phase 2: v0.2 Make it yours
 
 ### 2.1 Style format
