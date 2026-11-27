@@ -163,6 +163,15 @@ pub fn install(
                 window.dispatch_event(slint::platform::WindowEvent::PointerExited);
             }
             match event {
+                // Mouse side buttons (4/5) step through page history like a browser.
+                WindowEvent::MouseInput {
+                    state: ElementState::Pressed,
+                    button: button @ (MouseButton::Back | MouseButton::Forward),
+                    ..
+                } => {
+                    let delta = if *button == MouseButton::Back { -1 } else { 1 };
+                    ui.global::<pp_ui::Shell>().invoke_history(delta);
+                }
                 WindowEvent::MouseInput { state, .. } if state.is_pressed() => {
                     ui.global::<pp_ui::PointerInput>().set_keyboard(false)
                 }
