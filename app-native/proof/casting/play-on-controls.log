@@ -1,0 +1,10 @@
+Casting controls on main 55681f8.
+$ just native-interactions --phase play-on --replay interaction-pp-headless-QeYdXv
+[headless] before: nothing is mounted under /tmp/pp-headless-497u7W
+Transport volume slider reached Snapcast JSON-RPC
+Play on transport: keyboard open, Escape focus return, Tab and Enter select receiver
+MPRIS on Snapcast: pause, seek, volume, play and next passed
+Now Playing volume slider reached Snapcast JSON-RPC
+Play on Now Playing: selected receiver, keyboard hand-back and local volume restored
+Snapcast receiver loss returned to This computer during playback
+[headless] after: nothing is mounted under /tmp/pp-headless-497u7W

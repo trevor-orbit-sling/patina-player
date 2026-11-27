@@ -1,31 +1,24 @@
 //! Route selection and the network side of the playback worker.
-use crate::{CastApi, Failure};
+use crate::{App, CastApi, Core, Failure, library::Track};
 use pp_cast::{Input, Media, Renderer, Status};
-use std::{sync::mpsc, thread, time::Duration};
+use std::{
+    sync::{Arc, Weak, mpsc},
+    thread,
+    time::Duration,
+};
 
-pub use pp_cast::{Device, Protocol};
+pub use pp_cast::{Device, DeviceKind, Protocol, TvScreen};
 
-struct Backend {
-    discover: fn(Duration) -> pp_cast::Result<Vec<Device>>,
-    connect: fn(&Device) -> pp_cast::Result<Box<dyn Renderer>>,
-}
+mod settings;
+pub use pp_cast::Pairing;
+pub use settings::{CastingSettings, SnapcastSettings, device_key};
 
-impl Backend {
-    const fn new<R: Renderer + 'static>() -> Self {
-        Self {
-            discover: R::discover,
-            connect: |device| {
-                R::connect(device).map(|renderer| Box::new(renderer) as Box<dyn Renderer>)
-            },
-        }
-    }
-}
+type Discover = fn(Duration) -> pp_cast::Result<Vec<Device>>;
 
-// One list drives discovery and connection.
-const BACKENDS: &[(Protocol, Backend)] = &[
-    (Protocol::GoogleCast, Backend::new::<pp_cast::GoogleCast>()),
-    (Protocol::Sendspin, Backend::new::<pp_cast::Sendspin>()),
-    (Protocol::Snapcast, Backend::new::<pp_cast::Snapcast>()),
+const DISCOVERY: &[Discover] = &[
+    pp_cast::GoogleCast::discover,
+    pp_cast::Sendspin::discover,
+    pp_cast::Snapcast::discover,
 ];
 
 fn failed(message: &'static str) -> Failure {
@@ -34,6 +27,68 @@ fn failed(message: &'static str) -> Failure {
 
 pub(crate) fn local_cast_unavailable() -> Failure {
     failed("Casting music from this computer is coming soon")
+}
+
+const TV_SCREEN: &str = "cast.tvScreen";
+
+struct CastScreen {
+    app: Weak<Core>,
+    runtime: tokio::runtime::Handle,
+    show_lyrics: bool,
+}
+
+impl CastScreen {
+    fn decorate(&self, media: &mut Media, track: &Track) {
+        let Some(core) = self.app.upgrade() else {
+            return;
+        };
+        let app = App { core };
+        let (accent, lyrics) = self.runtime.block_on(async {
+            tokio::join!(
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    let cover = match track.cover_id.as_deref() {
+                        Some(id) => crate::covers::get(&app, id, crate::covers::SIZE).await.ok(),
+                        None => None,
+                    };
+                    let app = app.clone();
+                    tokio::task::spawn_blocking(move || {
+                        app.core
+                            .theme
+                            .accent_for_cover(cover.map(|cover| cover.bytes))
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                }),
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    if self.show_lyrics {
+                        app.lyrics()
+                            .for_track(track)
+                            .await
+                            .ok()
+                            .flatten()
+                            .filter(|lyrics| lyrics.synced)
+                    } else {
+                        None
+                    }
+                }),
+            )
+        });
+        media.tv.accent = accent.ok().flatten();
+        if let Some(lyrics) = lyrics.ok().flatten() {
+            let offset = lyrics.offset_ms.saturating_add(lyrics.adjustment_ms);
+            media.tv.lyrics = lyrics
+                .lines
+                .into_iter()
+                .filter_map(|line| {
+                    Some(pp_cast::TimedLine {
+                        t_ms: line.start?.saturating_sub(offset).max(0),
+                        line: line.value,
+                    })
+                })
+                .collect();
+        }
+    }
 }
 
 impl CastApi<'_> {
@@ -48,23 +103,47 @@ impl CastApi<'_> {
                     .ok()
                     .filter(|address| address.ip().is_loopback())
             };
-            return match (
+            let (Some(address), Some(_)) = (
                 socket("PATINA_SNAPCAST_SERVER"),
                 socket("PATINA_SNAPCAST_SOURCE"),
-            ) {
-                (Some(address), Some(_)) => vec![Device {
-                    id: format!("proof:{address}"),
-                    name: "Proof receiver".into(),
-                    protocol: Protocol::Snapcast,
-                    address,
-                }],
-                _ => Vec::new(),
+            ) else {
+                return Vec::new();
             };
+            let mut devices = vec![Device {
+                id: format!("proof:{address}"),
+                name: "Proof receiver".into(),
+                protocol: Protocol::Snapcast,
+                kind: DeviceKind::Multiroom,
+                address,
+            }];
+            if std::env::var("PP_PLAY_ON_FIXTURES").as_deref() == Ok("1") {
+                devices.extend(
+                    [
+                        ("Living Room TV", Protocol::GoogleCast, DeviceKind::Tv),
+                        ("Office Speaker", Protocol::GoogleCast, DeviceKind::Speaker),
+                        ("Downstairs", Protocol::GoogleCast, DeviceKind::SpeakerGroup),
+                        (
+                            "Music Assistant (d5369777-music-assistant)",
+                            Protocol::Sendspin,
+                            DeviceKind::MusicAssistant,
+                        ),
+                    ]
+                    .into_iter()
+                    .map(|(name, protocol, kind)| Device {
+                        id: format!("proof:{name}"),
+                        name: pp_cast::friendly_name(name, "Receiver"),
+                        protocol,
+                        kind,
+                        address: "127.0.0.1:0".parse().expect("loopback fixture"),
+                    }),
+                );
+            }
+            return devices;
         }
-        let tasks: Vec<_> = BACKENDS
+        let tasks: Vec<_> = DISCOVERY
             .iter()
-            .map(|(_, backend)| {
-                tokio::task::spawn_blocking(|| (backend.discover)(Duration::from_millis(1200)))
+            .map(|&discover| {
+                tokio::task::spawn_blocking(move || discover(Duration::from_millis(1200)))
             })
             .collect();
         let mut devices = Vec::new();
@@ -79,6 +158,30 @@ impl CastApi<'_> {
         devices
     }
 
+    pub fn tv_screen(&self) -> TvScreen {
+        match self
+            .0
+            .core
+            .settings
+            .get(TV_SCREEN)
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+        {
+            Some("lyrics") => TvScreen::Lyrics,
+            Some("google") => TvScreen::Google,
+            _ => TvScreen::Patina,
+        }
+    }
+
+    pub async fn set_tv_screen(&self, screen: TvScreen) -> Result<(), Failure> {
+        let value = match screen {
+            TvScreen::Patina => "patina",
+            TvScreen::Lyrics => "lyrics",
+            TvScreen::Google => "google",
+        };
+        self.0.settings().set(TV_SCREEN.into(), value.into()).await
+    }
+
     pub async fn select(&self, device: Device) -> Result<(), Failure> {
         let _selection = self.0.core.cast_selection.lock().await;
         if self.0.core.accounts.is_local() {
@@ -90,19 +193,61 @@ impl CastApi<'_> {
         {
             return Ok(());
         }
-        let backend = BACKENDS
-            .iter()
-            .find(|(protocol, _)| *protocol == device.protocol)
-            .ok_or_else(|| failed("This receiver type is unavailable."))?;
+        let snapcast = self.settings().snapcast;
+        let snap_source = if device.protocol == Protocol::Snapcast {
+            self.snapcast_source().await?
+        } else {
+            None
+        };
+        let profile = self.0.core.settings.directory().to_owned();
+        let remembered = device.clone();
+        let screen = self.tv_screen();
+        let app = Arc::downgrade(&self.0.core);
+        let runtime = self.0.core.runtime.clone();
         let session = tokio::task::spawn_blocking(move || {
-            let renderer = (backend.1.connect)(&device).map_err(|_| {
-                failed("Could not connect. Check that the receiver is still online.")
-            })?;
-            Remote::start(device, renderer)
+            let connect_error =
+                |_| failed("Could not connect. Check that the receiver is still online.");
+            let (renderer, screen): (Box<dyn Renderer>, _) = match device.protocol {
+                Protocol::GoogleCast => {
+                    let renderer = pp_cast::GoogleCast::connect_with_screen(&device, screen)
+                        .map_err(connect_error)?;
+                    let presentation = renderer.uses_patina_screen().then_some(CastScreen {
+                        app,
+                        runtime,
+                        show_lyrics: screen == TvScreen::Lyrics,
+                    });
+                    (Box::new(renderer), presentation)
+                }
+                Protocol::Sendspin => (
+                    Box::new(
+                        pp_cast::Sendspin::connect_with_profile(&device, &profile)
+                            .map_err(connect_error)?,
+                    ),
+                    None,
+                ),
+                Protocol::Snapcast => (
+                    Box::new(
+                        pp_cast::Snapcast::connect_configured(
+                            &device,
+                            snap_source,
+                            &snapcast.stream,
+                            snapcast.rate,
+                            snapcast.channels,
+                        )
+                        .map_err(connect_error)?,
+                    ),
+                    None,
+                ),
+            };
+            Remote::start_with_screen(device, renderer, screen)
         })
         .await
         .map_err(|_| failed("Could not start the receiver connection."))??;
-        self.0.core.control.route(Some(session)).await
+        self.0.core.control.route(Some(session)).await?;
+        if let Err(error) = self.remember(remembered).await {
+            tracing::warn!(message = %error.message, "Could not remember casting output");
+        }
+        Ok(())
     }
 
     pub async fn local(&self) -> Result<(), Failure> {
@@ -116,20 +261,41 @@ impl CastApi<'_> {
 }
 
 pub(crate) enum Command {
-    Load(Box<Media>, Duration, bool),
+    Load {
+        media: Box<Media>,
+        next: Option<Box<Media>>,
+        track: Option<Box<Track>>,
+        position: Duration,
+        autoplay: bool,
+    },
     Play,
     Pause,
     Seek(Duration),
     Stop,
     Volume(f32),
     Mute(bool),
-    Disconnect(mpsc::Sender<()>),
+    Disconnect(mpsc::Sender<bool>),
 }
 
 impl Command {
-    fn execute(self, renderer: &mut dyn Renderer) -> pp_cast::Result<()> {
+    fn execute(
+        self,
+        renderer: &mut dyn Renderer,
+        screen: Option<&CastScreen>,
+    ) -> pp_cast::Result<()> {
         match self {
-            Self::Load(media, position, autoplay) => renderer.load(&media, position, autoplay),
+            Self::Load {
+                mut media,
+                next,
+                track,
+                position,
+                autoplay,
+            } => {
+                if let (Some(screen), Some(track)) = (screen, track) {
+                    screen.decorate(&mut media, &track);
+                }
+                renderer.load_with_next(&media, next.as_deref(), position, autoplay)
+            }
             Self::Play => renderer.play(),
             Self::Pause => renderer.pause(),
             Self::Seek(position) => renderer.seek(position),
@@ -141,24 +307,53 @@ impl Command {
     }
 }
 
+pub(crate) const RECONNECTING: &str = "receiver-reconnecting";
+
+enum Update {
+    State(u64, Status),
+    Waiting(bool),
+    Pairing(Option<Pairing>),
+    Failed(bool),
+}
+
 pub(crate) struct Remote {
     pub device: Device,
     pub input: Input,
     pub loaded: Option<String>,
+    pub preview: Option<String>,
+    pub patina_screen: bool,
+    pub waiting: bool,
+    pub pairing: Option<Pairing>,
+    pub format: pp_audio::AudioSpec,
     pub local_volume: f32,
     pub local_muted: bool,
     pub output: Option<pp_audio::StreamOutput>,
     pub render_at: std::time::Instant,
     commands: mpsc::Sender<(u64, u64, Command)>,
     pcm: mpsc::SyncSender<(u64, Vec<i16>)>,
-    events: mpsc::Receiver<(u64, pp_cast::Result<Status>)>,
+    events: mpsc::Receiver<Update>,
     serial: u64,
     pcm_epoch: u64,
 }
 
 impl Remote {
-    pub(crate) fn start(device: Device, mut renderer: Box<dyn Renderer>) -> Result<Self, Failure> {
+    #[cfg(test)]
+    pub(crate) fn start(device: Device, renderer: Box<dyn Renderer>) -> Result<Self, Failure> {
+        Self::start_with_screen(device, renderer, None)
+    }
+
+    fn start_with_screen(
+        device: Device,
+        mut renderer: Box<dyn Renderer>,
+        screen: Option<CastScreen>,
+    ) -> Result<Self, Failure> {
+        let patina_screen = screen.is_some();
         let input = renderer.input();
+        let waiting = renderer.waiting_for_approval();
+        let pairing = renderer.pairing();
+        let (rate, channels) = renderer.pcm_format();
+        let format = pp_audio::AudioSpec { rate, channels };
+        let mut last_pairing = pairing.clone();
         let poll_every = match input {
             Input::MediaUrl => Duration::from_millis(400),
             Input::Pcm => Duration::from_millis(100),
@@ -172,56 +367,79 @@ impl Remote {
                 let mut serial = 0;
                 let mut pcm_epoch = 0;
                 let mut next_poll = std::time::Instant::now();
+                let mut waiting = waiting;
+                let mut stopped = false;
+                let mut failed_route = false;
+                let mut reported_loss = false;
                 loop {
                     let action = requests.recv_timeout(Duration::from_millis(5));
-                    match action {
+                    let result = match action {
                         Ok((_, _, Command::Disconnect(done))) => {
-                            let _ = renderer.disconnect();
-                            let _ = done.send(());
-                            return;
-                        }
-                        Ok((revision, epoch, command)) => {
-                            serial = revision;
-                            pcm_epoch = epoch;
-                            if let Err(error) = command.execute(&mut *renderer) {
-                                let _ = updates.send((serial, Err(error)));
-                                break;
+                            if !stopped {
+                                stopped = renderer.disconnect().is_ok();
                             }
-                            // Apply any newer transport edits before moving more audio.
+                            let _ = done.send(stopped);
                             continue;
                         }
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    }
-                    if input == Input::Pcm {
-                        // Only matching chunks belong to the current transport epoch.
-                        for (revision, block) in samples.try_iter().take(4) {
-                            if revision == pcm_epoch
-                                && let Err(error) = renderer.push_pcm(&block)
-                            {
-                                let _ = updates.send((serial, Err(error)));
-                                let _ = renderer.disconnect();
-                                return;
-                            }
+                        Ok((revision, epoch, command)) if !stopped && !failed_route => {
+                            serial = revision;
+                            pcm_epoch = epoch;
+                            command.execute(&mut *renderer, screen.as_ref())
                         }
-                    }
-                    if std::time::Instant::now() >= next_poll {
-                        next_poll = std::time::Instant::now() + poll_every;
-                        match renderer.poll() {
-                            Ok(Some(status)) => {
-                                if updates.send((serial, Ok(status))).is_err() {
-                                    break;
+                        Ok(_) => continue,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(mpsc::RecvTimeoutError::Timeout) if stopped || failed_route => continue,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            let approval = renderer.waiting_for_approval();
+                            if waiting != approval {
+                                waiting = approval;
+                                let _ = updates.send(Update::Waiting(approval));
+                            }
+                            let mut result = Ok(());
+                            if input == Input::Pcm {
+                                for (revision, block) in samples.try_iter().take(4) {
+                                    if revision == pcm_epoch && !waiting {
+                                        result = renderer.push_pcm(&block);
+                                        if result.is_err() {
+                                            break;
+                                        }
+                                    }
                                 }
                             }
-                            Ok(None) => {}
-                            Err(error) => {
-                                let _ = updates.send((serial, Err(error)));
-                                break;
+                            if result.is_ok() && std::time::Instant::now() >= next_poll {
+                                next_poll = std::time::Instant::now() + poll_every;
+                                let pairing = renderer.pairing();
+                                if pairing != last_pairing {
+                                    last_pairing.clone_from(&pairing);
+                                    let _ = updates.send(Update::Pairing(pairing));
+                                }
+                                match renderer.poll() {
+                                    Ok(Some(status)) => {
+                                        reported_loss = false;
+                                        let _ = updates.send(Update::State(serial, status));
+                                    }
+                                    Ok(None) => {}
+                                    Err(error) => result = Err(error),
+                                }
                             }
+                            result
                         }
+                    };
+                    if result.is_err() {
+                        // An unreachable URL receiver can still be audible. Keep its worker
+                        // alive to reattach, and let a confirmed stop release the output.
+                        let independent =
+                            renderer.may_play_independently() || renderer.waiting_for_approval();
+                        if !reported_loss || !independent {
+                            let _ = updates.send(Update::Failed(independent));
+                        }
+                        reported_loss = independent;
+                        failed_route = !independent;
                     }
                 }
-                let _ = renderer.disconnect();
+                if !stopped {
+                    let _ = renderer.disconnect();
+                }
             })
             .map_err(|_| failed("Could not start the receiver worker."))?;
         Ok(Self {
@@ -233,6 +451,11 @@ impl Remote {
             serial: 0,
             pcm_epoch: 0,
             loaded: None,
+            preview: None,
+            patina_screen,
+            waiting,
+            pairing,
+            format,
             local_volume: 1.0,
             local_muted: false,
             output: None,
@@ -251,29 +474,44 @@ impl Remote {
     }
 
     pub fn audio(&self, pcm: Vec<i16>) -> Result<(), Failure> {
-        self.pcm
-            .try_send((self.pcm_epoch, pcm))
-            .map_err(|_| failed("The receiver stopped accepting audio."))
+        match self.pcm.try_send((self.pcm_epoch, pcm)) {
+            Ok(()) | Err(mpsc::TrySendError::Full(_)) => Ok(()),
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                Err(failed("The receiver stopped accepting audio."))
+            }
+        }
     }
 
-    pub fn poll(&self) -> Result<Option<Status>, Failure> {
+    pub fn poll(&mut self) -> Result<Option<Status>, Failure> {
         let mut latest = None;
         loop {
             match self.events.try_recv() {
-                Ok((_, Err(_))) | Err(mpsc::TryRecvError::Disconnected) => {
+                Ok(Update::Failed(true)) => {
+                    return Err(Failure::new(
+                        RECONNECTING,
+                        "Receiver unreachable. Waiting to reconnect before changing output.",
+                    ));
+                }
+                Ok(Update::Failed(false)) | Err(mpsc::TryRecvError::Disconnected) => {
                     return Err(failed("The receiver connection ended."));
                 }
-                Ok((serial, Ok(status))) if serial == self.serial => latest = Some(status),
-                Ok(_) => {}
+                Ok(Update::Waiting(waiting)) => self.waiting = waiting,
+                Ok(Update::Pairing(pairing)) => self.pairing = pairing,
+                Ok(Update::State(serial, status)) if serial == self.serial => latest = Some(status),
+                Ok(Update::State(..)) => {}
                 Err(mpsc::TryRecvError::Empty) => return Ok(latest),
             }
         }
     }
 
-    pub fn disconnect(mut self) {
+    pub fn disconnect(&mut self) -> Result<(), Failure> {
         let (done, reply) = mpsc::channel();
-        if self.send(Command::Disconnect(done)).is_ok() {
-            let _ = reply.recv_timeout(Duration::from_millis(500));
+        self.send(Command::Disconnect(done))?;
+        match reply.recv_timeout(Duration::from_secs(20)) {
+            Ok(true) => Ok(()),
+            _ => Err(failed(
+                "Could not confirm that the receiver stopped. Try switching output again when it is reachable.",
+            )),
         }
     }
 }

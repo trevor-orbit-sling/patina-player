@@ -445,6 +445,16 @@
   .pp-menu__hint { font-size: var(--pp-text-xs); color: var(--md-sys-color-on-surface-variant); }
   .pp-menu__item:is(:hover, :focus-visible, .is-hover) .pp-menu__hint { color: inherit; }
   .pp-menu__sep { block-size: 1px; margin: var(--pp-space-1) var(--pp-space-2); background: var(--md-sys-color-outline-variant); }
+  .pp-play-on-picker { position: static; inline-size: min(368px, 100%); }
+  .pp-play-on-heading { display: flex; align-items: center; padding-inline-start: var(--pp-space-2); }
+  .pp-play-on-heading strong { flex: 1; }
+  .pp-play-on-row { block-size: 52px; }
+  .pp-play-on-row .pp-qrow__title { font-weight: 600; }
+  .pp-play-on-row[aria-pressed="true"] { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+  .pp-play-on-row[aria-pressed="true"] :is(.pp-qrow__sub, .pp-icon) { color: inherit; }
+  .pp-play-on-glyph { display: grid; place-items: center; flex: 0 0 34px; block-size: 34px; border-radius: var(--pp-radius-s); background: var(--md-sys-color-surface-container-high); }
+  .pp-play-on-row[aria-pressed="true"] .pp-play-on-glyph { background: transparent; }
+  .pp-play-on-active { color: var(--md-sys-color-primary); }
   .pp-menu__item--danger { color: var(--md-sys-color-error); }
   .pp-menu__item--danger .pp-icon { color: inherit; }
 

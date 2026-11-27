@@ -10,8 +10,9 @@ The pinned reference versions are `aiosendspin 11.0.0` and `sendspin 9.1.0`.
 The server is strict about spec compliance. The runner generates a private
 fixture identity in its temporary `target/` directory, mounts it into the
 server and client containers, derives the client ID with aiosendspin, and
-explicitly approves that identity for unpaired `source@v1` before the handshake.
-The server requests the source stream, decodes the PCM, then forwards it through
+leaves it connected for 180 seconds before approving it for unpaired `source@v1`.
+The proof counts transport connections to confirm approval reuses the original
+socket. The server requests the source stream, decodes the PCM, then forwards it through
 the reference server to the official player. The fixture explicitly trusts the
 player for `player@v1` and starts playback on `player.group`; it does not change
 source group membership.
@@ -47,24 +48,25 @@ binary; the normal command above remains the reproducible build path.
 
 ## Music Assistant technical-preview setup
 
-The backend discovers Sendspin servers over mDNS and does not expose a UI
-configuration screen. On first connection it creates a stable client identity
-and an operator pairing token under the normal Patina config directory:
+Open **Settings → Casting**, find Music Assistant, and choose **Pair**.
+Use **Open Music Assistant** to go to Settings → Players on the discovered
+server. Open Patina’s **Start setup → Pair device** action, paste the code from
+Patina, then enable the **Sendspin Source** plugin and select Patina under
+**Live Inputs** for a player or group. The status updates in Patina as Music
+Assistant approves the input. Use **Forget pairing** to remove the stored
+credential, then pair again from the same settings page.
 
-- `$XDG_CONFIG_HOME/patina-player/sendspin-identity.pairing-token`, or
-- `~/.config/patina-player/sendspin-identity.pairing-token` when
-  `XDG_CONFIG_HOME` is unset.
-
-The file is owner-readable only on Unix. Copy its contents locally into
-Music Assistant's **Sendspin player → Start setup → Pair device** token field;
-do not paste it into chat, logs, screenshots, or diagnostics. Complete setup
-there, then enable the **Sendspin Source** plugin and choose the Live Input on a
-Music Assistant player or group. Music Assistant requires pairing for
-`source@v1`; unpaired approval alone does not expose the source. Its source
-provider and pairing workflow are still a technical preview. See the official
+The code is a private Sendspin pairing token. Advanced installations can
+override the saved identity path with `PATINA_SENDSPIN_IDENTITY` and the web
+address with `PATINA_MUSIC_ASSISTANT_URL`. See the official
 [Sendspin spec](https://github.com/Sendspin/spec), [Music Assistant Sendspin
 setup](https://www.music-assistant.io/player-support/sendspin/), and [Sendspin
 Source plugin](https://www.music-assistant.io/plugins/sendspin-source/).
+
+To exercise token pairing on a connection that has already been waiting, run
+`PP_SENDSPIN_PAIRING=1 bash proofs/sendspin/run.sh`. The fixture enters the
+token with the reference server's pairing API after 180 seconds, asserts one
+transport connection, and verifies the reference player receives the audio.
 
 Pause, seek, and stop flush the source stream and queued PCM. Natural queue
 track changes retain the open stream and buffered audio. Patina remains the

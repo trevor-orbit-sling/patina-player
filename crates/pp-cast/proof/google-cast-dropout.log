@@ -1,0 +1,12 @@
+flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" cargo test -p pp-cast delayed_pong_and_transient_loss_reattach_before_handoff -- --nocapture
+   Compiling pp-cast v0.1.0 (/home/trevor/Development/worktrees/patina-player-cast/crates/pp-cast)
+    Finished `test` profile [unoptimized] target(s) in 1.21s
+     Running unittests src/lib.rs (target/debug/build/pp-cast/a3cdfcc19bcd0a68/out/pp_cast-a3cdfcc19bcd0a68)
+
+running 1 test
+Delayed PONG and incoming PING preserved active playback.
+Three failed probes left remote playback ownership in place.
+Reattached original media session without loading, then confirmed media and app STOP.
+test google::tests::delayed_pong_and_transient_loss_reattach_before_handoff ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.79s

@@ -1,8 +1,12 @@
 //! Local integration proof runner for a paired Sendspin server on an isolated network.
 
-use std::{f32::consts::TAU, thread, time::Duration};
+use std::{
+    f32::consts::TAU,
+    thread,
+    time::{Duration, Instant},
+};
 
-use pp_cast::{Device, Media, PCM_CHANNELS, PCM_RATE, Renderer, Sendspin};
+use pp_cast::{Device, Media, PCM_CHANNELS, PCM_RATE, Pairing, Renderer, Sendspin};
 
 fn media(queue_id: &str, title: &str) -> Media {
     Media {
@@ -15,6 +19,7 @@ fn media(queue_id: &str, title: &str) -> Media {
         artist: "Patina fixture".into(),
         album: "Sendspin protocol proof".into(),
         duration: Some(Duration::from_secs(6)),
+        tv: Default::default(),
     }
 }
 
@@ -27,12 +32,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("discovered {} at {}", device.name, device.address);
 
     let mut renderer = Sendspin::connect(&device)?;
+    assert!(matches!(renderer.pairing(), Some(Pairing::Code(_))));
     renderer.load(
         &media("fixture-a", "Continuous fixture A"),
         Duration::ZERO,
         true,
     )?;
     renderer.play()?;
+
+    let waiting_since = Instant::now();
+    let approval_delay: u64 = std::env::var("PP_SENDSPIN_APPROVAL_DELAY")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(180);
+    println!("waiting for Music Assistant source approval");
+    while renderer.waiting_for_approval() {
+        assert!(waiting_since.elapsed() < Duration::from_secs(approval_delay + 30));
+        renderer.poll()?;
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert!(waiting_since.elapsed() >= Duration::from_secs(approval_delay));
+    assert!(matches!(renderer.pairing(), Some(Pairing::Connected)));
+    println!("source opened after the configured approval wait");
 
     let frames_per_chunk = PCM_RATE as usize / 10;
     let mut sample_index = 0usize;

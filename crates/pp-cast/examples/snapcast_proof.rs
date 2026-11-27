@@ -38,6 +38,7 @@ fn media(id: &str) -> Media {
         artist: String::new(),
         album: String::new(),
         duration: None,
+        tv: Default::default(),
     }
 }
 fn audio(renderer: &mut Snapcast, frequency: f32, seconds: u32) {

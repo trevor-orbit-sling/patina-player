@@ -409,6 +409,7 @@ mod tests {
             id: "fixture".into(),
             name: "Test receiver".into(),
             protocol: crate::cast::Protocol::GoogleCast,
+            kind: pp_cast::DeviceKind::Tv,
             address: "127.0.0.1:9".parse().unwrap(),
         };
         let refusal = app.cast().select(receiver).await.unwrap_err();

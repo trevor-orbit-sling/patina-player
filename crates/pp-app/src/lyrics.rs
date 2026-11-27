@@ -153,8 +153,15 @@ impl crate::LyricsApi<'_> {
         let Some(row) = state.current.filter(|row| row.queue_id == queue_id) else {
             return Ok(None);
         };
+        self.for_track(&row.track).await
+    }
+
+    pub(crate) async fn for_track(
+        &self,
+        track: &crate::library::Track,
+    ) -> Result<Option<TrackLyrics>, Failure> {
+        let app = self.0;
         let accounts = &app.core.accounts;
-        let track = row.track;
         if accounts.is_local() {
             let mirror = accounts.library.clone();
             let id = track.id.clone();

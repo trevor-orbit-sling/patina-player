@@ -5,6 +5,8 @@
 //! `PATINA_SNAPCAST_SERVER` (RPC socket), `PATINA_SNAPCAST_STREAM` (source ID),
 //! and `PATINA_SNAPCAST_SOURCE` (TCP source socket). The source defaults to the
 //! server host on port 4953, and the stream ID defaults to `Patina`.
+//! `PATINA_SNAPCAST_BUFFER_MS` can supply a custom global server buffer when
+//! the selected stream's URI does not publish it.
 use std::{
     io::{BufRead, BufReader, Write},
     net::{SocketAddr, SocketAddrV6, TcpStream},
@@ -15,18 +17,23 @@ use mdns_sd::{ScopedIp, ServiceDaemon, ServiceEvent};
 use serde_json::{Value, json};
 
 use crate::{
-    Device, Error, Input, Media, PCM_CHANNELS, PCM_RATE, Playback, Protocol, Renderer, Result,
-    Status,
+    Device, DeviceKind, Error, Input, Media, PCM_CHANNELS, PCM_RATE, Playback, Protocol, Renderer,
+    Result, Status,
 };
 
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
+const DEFAULT_BUFFER_MS: u64 = 1_000;
 const MAX_RPC_LINE: u64 = 1024 * 1024;
 
 pub struct Snapcast {
     device: Device,
     source: SocketAddr,
     stream_id: String,
+    rate: u32,
+    channels: usize,
     audio: Option<TcpStream>,
+    playout_delay: Duration,
+    audible_until: Option<Instant>,
     queue_id: Option<String>,
     position: Duration,
     playing: bool,
@@ -129,8 +136,12 @@ fn browse(timeout: Duration) -> Result<Vec<Device>> {
                     devices.retain(|device: &Device| device.id != id && device.address != address);
                     devices.push(Device {
                         id,
-                        name: instance.trim_end_matches("._snapcast._tcp.local.").into(),
+                        name: crate::friendly_name(
+                            instance.trim_end_matches("._snapcast._tcp.local."),
+                            "Snapcast server",
+                        ),
                         protocol: Protocol::Snapcast,
+                        kind: DeviceKind::Multiroom,
                         address,
                     });
                 }
@@ -153,6 +164,74 @@ fn browse(timeout: Duration) -> Result<Vec<Device>> {
 }
 
 impl Snapcast {
+    pub fn connect_configured(
+        device: &Device,
+        source: Option<SocketAddr>,
+        stream_id: &str,
+        rate: u32,
+        channels: usize,
+    ) -> Result<Self> {
+        if device.protocol != Protocol::Snapcast {
+            return Err(Error("Not a Snapcast device".into()));
+        }
+        let mut default_source = device.address;
+        default_source.set_port(4953);
+        let source = configured_socket("PATINA_SNAPCAST_SOURCE")?
+            .or(source)
+            .unwrap_or(default_source);
+        let stream_id =
+            std::env::var("PATINA_SNAPCAST_STREAM").unwrap_or_else(|_| stream_id.into());
+        if !matches!(rate, 44_100 | 48_000 | 96_000) || !matches!(channels, 1 | 2) {
+            return Err(Error(
+                "Snapcast supports 44.1, 48 or 96 kHz with mono or stereo signed 16-bit PCM".into(),
+            ));
+        }
+        let mut result = Self {
+            device: device.clone(),
+            source,
+            stream_id,
+            rate,
+            channels,
+            audio: None,
+            playout_delay: Duration::from_millis(DEFAULT_BUFFER_MS),
+            audible_until: None,
+            queue_id: None,
+            position: Duration::ZERO,
+            playing: false,
+            volume: 1.0,
+            muted: false,
+        };
+        let status = result.status()?;
+        let streams = status
+            .pointer("/server/streams")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error("Snapcast status has no streams".into()))?;
+        let stream = streams
+            .iter()
+            .find(|stream| stream["id"].as_str() == Some(&result.stream_id))
+            .ok_or_else(|| Error(format!("Snapcast stream '{}' not found", result.stream_id)))?;
+        let buffer_ms = stream
+            .pointer("/uri/query/buffer")
+            .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()))
+            .or_else(|| {
+                std::env::var("PATINA_SNAPCAST_BUFFER_MS")
+                    .ok()?
+                    .parse()
+                    .ok()
+            })
+            .unwrap_or(DEFAULT_BUFFER_MS);
+        let client_latency_ms = result
+            .clients(&status)?
+            .iter()
+            .filter_map(|client| client.pointer("/config/latency")?.as_i64())
+            .filter_map(|latency| u64::try_from(latency).ok())
+            .max()
+            .unwrap_or_default();
+        result.playout_delay = Duration::from_millis(buffer_ms.saturating_add(client_latency_ms));
+
+        result.open_audio()?;
+        Ok(result)
+    }
     fn open_audio(&mut self) -> Result<()> {
         let stream = TcpStream::connect_timeout(&self.source, IO_TIMEOUT)
             .map_err(|e| failure("source connection", e))?;
@@ -234,6 +313,7 @@ impl Renderer for Snapcast {
                 id: format!("snapcast:{address}"),
                 name: "Snapcast server".into(),
                 protocol: Protocol::Snapcast,
+                kind: DeviceKind::Multiroom,
                 address,
             });
         }
@@ -241,40 +321,11 @@ impl Renderer for Snapcast {
     }
 
     fn connect(device: &Device) -> Result<Self> {
-        if device.protocol != Protocol::Snapcast {
-            return Err(Error("Not a Snapcast device".into()));
-        }
-        let mut default_source = device.address;
-        default_source.set_port(4953);
-        let source = configured_socket("PATINA_SNAPCAST_SOURCE")?.unwrap_or(default_source);
-        let stream_id = std::env::var("PATINA_SNAPCAST_STREAM").unwrap_or_else(|_| "Patina".into());
-        let mut result = Self {
-            device: device.clone(),
-            source,
-            stream_id,
-            audio: None,
-            queue_id: None,
-            position: Duration::ZERO,
-            playing: false,
-            volume: 1.0,
-            muted: false,
-        };
-        let status = result.status()?;
-        let streams = status
-            .pointer("/server/streams")
-            .and_then(Value::as_array)
-            .ok_or_else(|| Error("Snapcast status has no streams".into()))?;
-        if !streams
-            .iter()
-            .any(|s| s.get("id").and_then(Value::as_str) == Some(&result.stream_id))
-        {
-            return Err(Error(format!(
-                "Snapcast stream '{}' not found",
-                result.stream_id
-            )));
-        }
-        result.open_audio()?;
-        Ok(result)
+        Self::connect_configured(device, None, "Patina", PCM_RATE, PCM_CHANNELS)
+    }
+
+    fn pcm_format(&self) -> (u32, usize) {
+        (self.rate, self.channels)
     }
     fn input(&self) -> Input {
         Input::Pcm
@@ -369,13 +420,11 @@ impl Renderer for Snapcast {
         }))
     }
     fn push_pcm(&mut self, samples: &[i16]) -> Result<()> {
-        if samples.len() > 96_000 {
+        if samples.len() > self.rate as usize * self.channels {
             return Err(Error("Snapcast PCM block exceeds one second".into()));
         }
-        if !samples.len().is_multiple_of(PCM_CHANNELS) {
-            return Err(Error(
-                "Snapcast PCM must contain complete stereo frames".into(),
-            ));
+        if !samples.len().is_multiple_of(self.channels) {
+            return Err(Error("Snapcast PCM must contain complete frames".into()));
         }
         if !self.playing {
             return Ok(());
@@ -390,16 +439,26 @@ impl Renderer for Snapcast {
                 .iter()
                 .flat_map(|sample| sample.to_le_bytes())
                 .collect();
+            let duration = Duration::from_secs_f64(
+                (chunk.len() / self.channels) as f64 / f64::from(self.rate),
+            );
+            // A partial TCP write can still reach the client. Account for that tail as well.
+            if let Some(deadline) = (Instant::now() + duration).checked_add(self.playout_delay) {
+                self.audible_until = self.audible_until.max(Some(deadline));
+            }
             audio
                 .write_all(&bytes)
                 .map_err(|e| failure("source write", e))?;
-            self.position +=
-                Duration::from_secs_f64((chunk.len() / PCM_CHANNELS) as f64 / f64::from(PCM_RATE));
+            self.position += duration;
         }
         Ok(())
     }
     fn disconnect(&mut self) -> Result<()> {
-        self.stop()
+        self.stop()?;
+        if let Some(deadline) = self.audible_until.take() {
+            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        }
+        Ok(())
     }
 }
 
@@ -419,6 +478,7 @@ mod tests {
             artist: String::new(),
             album: String::new(),
             duration: None,
+            tv: Default::default(),
         }
     }
 
@@ -436,13 +496,18 @@ mod tests {
             id: "test".into(),
             name: "test".into(),
             protocol: Protocol::Snapcast,
+            kind: DeviceKind::Multiroom,
             address,
         };
         let mut renderer = Snapcast {
             device,
             source: address,
             stream_id: "Patina".into(),
+            rate: PCM_RATE,
+            channels: PCM_CHANNELS,
             audio: None,
+            playout_delay: Duration::from_millis(DEFAULT_BUFFER_MS),
+            audible_until: None,
             queue_id: None,
             position: Duration::ZERO,
             playing: false,
@@ -464,8 +529,11 @@ mod tests {
         renderer.seek(Duration::from_secs(3)).unwrap();
         renderer.push_pcm(&[9, 9]).unwrap();
         assert_eq!(renderer.position, Duration::from_secs(3));
-        renderer.stop().unwrap();
+        let deadline = Instant::now() + Duration::from_millis(20);
+        renderer.audible_until = Some(deadline);
+        renderer.disconnect().unwrap();
         assert!(renderer.audio.is_none());
+        assert!(Instant::now() >= deadline);
     }
 
     #[test]
@@ -487,13 +555,18 @@ mod tests {
             id: "test".into(),
             name: "test".into(),
             protocol: Protocol::Snapcast,
+            kind: DeviceKind::Multiroom,
             address,
         };
         let mut renderer = Snapcast {
             device,
             source: address,
             stream_id: "Patina".into(),
+            rate: PCM_RATE,
+            channels: PCM_CHANNELS,
             audio: None,
+            playout_delay: Duration::from_millis(DEFAULT_BUFFER_MS),
+            audible_until: None,
             queue_id: None,
             position: Duration::ZERO,
             playing: false,

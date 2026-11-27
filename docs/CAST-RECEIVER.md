@@ -1,16 +1,18 @@
 # Patina on the TV
 
-Trevor has registered **Patina Player** as an unpublished Custom Web Receiver. Its App ID is `A9E4F378` and its registered HTTPS URL is [trevor-orbit-sling.github.io/patina-player/cast-receiver/](https://trevor-orbit-sling.github.io/patina-player/cast-receiver/).
+Trevor has registered **Patina Player** as an unpublished Custom Web Receiver. Its App ID is `A9E4F378` and its registered HTTPS URL is [trevor-orbit-sling.github.io/patina-cast-receiver/](https://trevor-orbit-sling.github.io/patina-cast-receiver/).
 
 ## Put it on the Chromecast
 
-1. **Host the receiver.** Once the GitHub repo exists, open **Settings → Pages → GitHub Actions** and choose the static-site workflow. Stage the repo’s `cast-receiver/` directory **inside** the Pages artifact as `cast-receiver/`, keeping `index.html`, the CSS, JS and assets together. The artifact root corresponds to `/patina-player/`. Preserve any existing Pages content. Open the registered URL with `?mock` to check the deployment. [GitHub Pages publishing sources](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+1. **Host the receiver.** The registered GitHub Pages URL serves the contents of `cast-receiver/` at its root. Keep `index.html`, CSS, JS and assets together. Open the registered URL with `?mock` to check the deployment. [GitHub Pages publishing sources](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 2. **Register a test device.** Google charges US$5 once for the developer account. Trevor has completed account and application registration. Under **Devices → Add New Device**, enter the Chromecast’s serial and a description. Allow at least 15 minutes, wait for **Ready for Testing**, then power-cycle the Chromecast. An unpublished App ID works on registered test devices. [Cast SDK Developer Console](https://cast.google.com/publish/) · [Google’s registration instructions](https://developers.google.com/cast/docs/registration)
 3. **Test, then publish later.** Launch the configured App ID from Patina on the same network. Check cover art, track changes, pause/resume, seek, volume, and queue control from the sender and Google Home. When ready for other devices, complete the app listing and publish the receiver in the console.
 
 ## Sender handoff
 
-The current CastV2 sender launches `CC1AD845` and loads individual tracks with a stream URL, MIME type, music metadata and optional duration and cover. Use the configured App ID for **launch, application selection and session polling**. When the setting is empty, keep using the Default Media Receiver (`CC1AD845`).
+In **Settings → Casting**, choose Patina, Patina with lyrics, or Google standard. The choice applies the next time Patina connects. The Patina modes launch `A9E4F378`. Google standard uses `CC1AD845`, which also takes over if the Patina launch fails.
+
+Use **Find devices** to discover Chromecast on your local network. If discovery misses the device, choose **Google Cast** under **Add by address** and enter the receiver’s IP address. The sender uses CastV2 on TCP 8009 unless you enter a port. [Google Cast discovery](https://developers.google.com/cast/docs/discovery)
 
 Keep the existing music metadata (`metadataType: 3`, `title`, `artist`, `albumName`, `images[].url`). Send optional fields on **`media.customData`** for each item, including a retry in a different format. Report the quality actually playing.
 
@@ -25,7 +27,7 @@ Keep the existing music metadata (`metadataType: 3`, `title`, `artist`, `albumNa
 }
 ```
 
-CAF owns playback and standard media commands. To populate **Next up**, deliver the upcoming items through a standard Cast queue with per-item metadata. Single-item loads leave the card hidden. Timestamped lyrics replace the card and follow playback and seeks. The TV uses the supplied accent or samples the cover and lightens the result for contrast. Use device-reachable HTTPS stream and cover URLs. Allow the Pages origin in the media server’s CORS configuration so the receiver can read cover pixels. [CAF queueing](https://developers.google.com/cast/docs/web_receiver/queueing)
+Patina sends the current item and a paused preview of the next item through a standard Cast queue. Patina starts the next track according to its playback queue. Timestamped lyrics replace the preview when available. The accent comes from the same Rust colour engine and cover as the desktop primary colour. Use device-reachable stream and cover URLs. [CAF queueing](https://developers.google.com/cast/docs/web_receiver/queueing)
 
 ## Local preview and proof
 
