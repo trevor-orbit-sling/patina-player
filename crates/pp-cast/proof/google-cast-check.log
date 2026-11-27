@@ -1,0 +1,20 @@
+flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" bash -c 'cargo clippy -p pp-cast --all-targets -- -D warnings && cargo test -p pp-cast'
+    Checking pp-cast v0.1.0 (/home/trevor/Development/worktrees/patina-player-cast-google/crates/pp-cast)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.27s
+   Compiling pp-cast v0.1.0 (/home/trevor/Development/worktrees/patina-player-cast-google/crates/pp-cast)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.38s
+     Running unittests src/lib.rs (target/debug/build/pp-cast/5a3ce3334fbed7cc/out/pp_cast-5a3ce3334fbed7cc)
+
+running 4 tests
+test google::tests::dns_parser_rejects_pointer_loop_and_malformed_frame ... ok
+test google::tests::transport_loss_is_reported ... ok
+test google::tests::discovery_parses_isolated_service_records ... ok
+test google::tests::mock_tls_receiver_commands_and_end ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s
+
+   Doc-tests pp_cast
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

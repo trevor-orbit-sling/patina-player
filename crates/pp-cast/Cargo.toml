@@ -1,0 +1,25 @@
+[package]
+name = "pp-cast"
+description = "Network playback renderers for Patina Player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+base64 = "0.22"
+data-encoding = "2"
+futures-util = "0.3"
+mdns-sd = "0.20"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+sha2 = "0.10"
+snow = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "net"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "handshake"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+
+[lints]
+workspace = true

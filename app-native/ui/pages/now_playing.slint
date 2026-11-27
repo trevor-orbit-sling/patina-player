@@ -5,6 +5,7 @@ import { QueueDrawer } from "queue.slint";
 import { InfoControl, SimilarArtist } from "info.slint";
 import { SpectrumModel, SpectrumView } from "spectrum.slint";
 import { LyricsModel, LyricsView } from "lyrics.slint";
+import { PlayOnControl } from "play_on.slint";
 import { QualityControl } from "quality.slint";
 import { Shell, Playback, CoverPose } from "../state.slint";
 
@@ -84,7 +85,11 @@ component TrackDetails inherits VerticalLayout {
         if NowPlayingModel.album != "": Caption { text: "·"; color: root.panel ? Theme.roles.on-surface-variant : Theme.art-quiet; }
         if NowPlayingModel.album != "": InfoControl { over-art: !root.panel; available-width: parent.width * 0.46; kind: "album"; name: NowPlayingModel.album; id: NowPlayingModel.album-id; label-size: Theme.text-m; }
     }
-    QualityControl { over-art: !root.panel; x: 0px; above: root.panel; }
+    HorizontalLayout {
+        alignment: start; spacing: Theme.space-2;
+        QualityControl { over-art: !root.panel; above: root.panel; }
+        PlayOnControl { over-art: !root.panel; above: root.panel; }
+    }
 
 }
 
@@ -214,6 +219,9 @@ export component NowPlayingPage inherits Rectangle {
     init => { self.load-track(); NowPlayingModel.load-next(self.next-id); }
 
     if Playback.queue-id == "": EmptyState { title: "Nothing is playing"; message: "Go back to the library and play an album or a track."; icon: Icons.disc-album; }
+    if Playback.queue-id == "": PlayOnControl {
+        x: Theme.space-4; y: Theme.space-4;
+    }
     if Playback.queue-id != "": scroll := Flickable {
         x: 0px; width: root.width - (root.queue-docked ? drawer.width : 0px); height: root.height;
         interactive: false;

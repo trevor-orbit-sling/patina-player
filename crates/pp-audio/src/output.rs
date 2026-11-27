@@ -105,6 +105,22 @@ impl DeviceOutput {
         Ok((player, device))
     }
 
+    /// Reattach a hardware sink to an existing player without rebuilding its queue.
+    pub fn attach(
+        player: &mut Player,
+        selection: DeviceSelection,
+        spectrum: Spectrum,
+    ) -> Result<Self> {
+        let device = find_device(&selection)?;
+        let config = device.default_output_config()?;
+        let (pipeline, output) = player.replacement_output(audio_spec(&config), &device.id()?)?;
+        let (sink, input) = Self::build(&device, config, output, selection, Some(spectrum))?;
+        sink.play()?;
+        sink.attach_spectrum(input);
+        player.attach_output(pipeline, Some(sink.active_device.clone()));
+        Ok(sink)
+    }
+
     pub fn description(&self) -> &str {
         &self.description
     }
@@ -144,7 +160,7 @@ impl DeviceOutput {
         }
         replacement.attach_spectrum(input);
         *self = replacement;
-        player.attach_output(pipeline, self.active_device.clone());
+        player.attach_output(pipeline, Some(self.active_device.clone()));
         player.emit(PlayerEvent::OutputChanged(self.description.clone()));
         Ok(())
     }
@@ -290,6 +306,36 @@ impl DeviceOutput {
             },
             input,
         ))
+    }
+}
+
+/// Caller-paced signed PCM from the same output stage as the hardware sink.
+/// The receiving device controls its own volume.
+pub struct StreamOutput {
+    output: Output,
+    tap: Tap,
+}
+
+impl StreamOutput {
+    pub(crate) fn new(output: Output, spectrum: &Spectrum) -> Self {
+        let (tap, input) = spectrum.tap(output.spec());
+        spectrum.attach(input);
+        Self { output, tap }
+    }
+
+    /// Render post-DSP PCM and transport fades, including silence on underrun.
+    pub fn render(&mut self, pcm: &mut [i16]) -> usize {
+        let mut capture = self.tap.begin(Duration::ZERO);
+        self.output.render_with_level(
+            pcm,
+            false,
+            |sample| (sample * 32768.0).round() as i16,
+            |pcm, level, epoch| {
+                if let Some(capture) = &mut capture {
+                    capture.push(pcm, level, epoch);
+                }
+            },
+        )
     }
 }
 

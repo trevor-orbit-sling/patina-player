@@ -50,7 +50,7 @@ pub use dsp::{DspError, DspSettings, EqBand, FilterKind, MAX_EQ_BANDS};
 pub use events::{PlayerEvent, PlayerState, ScrobbleSettings};
 pub use gain::{ReplayGain, ReplayGainMode, ReplayGainSettings};
 pub use lyrics::EmbeddedLyrics;
-pub use output::{DeviceId, DeviceOutput, DeviceSelection, OutputDevice};
+pub use output::{DeviceId, DeviceOutput, DeviceSelection, OutputDevice, StreamOutput};
 pub use player::{Output, Player, Position};
 pub use profile::DeviceProfile;
 pub use queue::{QueueItem, QueueSnapshot, Repeat, Shuffle, TrackId};

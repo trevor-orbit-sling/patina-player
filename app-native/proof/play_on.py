@@ -1,0 +1,134 @@
+"""Isolated native Play on walk using the real Snapcast backend and a loopback fixture."""
+
+import json
+import socketserver
+import threading
+
+from interactions import BUTTON_ROLES, ENTER, ESC, MPRIS_NAME, MPRIS_PATH, MPRIS_PLAYER, TAB, until
+from session import GLib
+
+
+class Server(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+
+class Control(socketserver.StreamRequestHandler):
+    def handle(self):
+        request = json.loads(self.rfile.readline())
+        fixture = self.server.fixture
+        if request["method"] == "Server.GetStatus":
+            result = {"server": {
+                "streams": [{"id": "Patina", "status": "playing"}],
+                "groups": [{"id": "proof", "stream_id": "Patina", "clients": [{
+                    "id": "proof-client", "connected": True,
+                    "config": {"volume": fixture.volume},
+                }]}],
+            }}
+        else:
+            assert request["method"] == "Client.SetVolume", request["method"]
+            fixture.volume = request["params"]["volume"]
+            result = {"volume": fixture.volume}
+        self.wfile.write(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}).encode() + b"\n")
+
+
+class Audio(socketserver.BaseRequestHandler):
+    def handle(self):
+        while block := self.request.recv(65536):
+            if any(block):
+                self.server.fixture.audio_bytes += len(block)
+
+
+class Receiver:
+    def __init__(self, env):
+        self.volume = {"percent": 100, "muted": False}
+        self.audio_bytes = 0
+        self.control = Server(("127.0.0.1", 0), Control)
+        self.source = Server(("127.0.0.1", 0), Audio)
+        for service in (self.control, self.source):
+            service.fixture = self
+            threading.Thread(target=service.serve_forever, daemon=True).start()
+        env["PATINA_SNAPCAST_SERVER"] = f"127.0.0.1:{self.control.server_address[1]}"
+        env["PATINA_SNAPCAST_SOURCE"] = f"127.0.0.1:{self.source.server_address[1]}"
+        env["PATINA_SNAPCAST_STREAM"] = "Patina"
+        self.available = True
+
+    def lose_control(self):
+        if self.available:
+            self.control.shutdown()
+            self.control.server_close()
+            self.available = False
+
+    def close(self):
+        self.lose_control()
+        self.source.shutdown()
+        self.source.server_close()
+
+
+def exercise(w, receiver):
+    def active(label):
+        return label.startswith("Play on · Proof receiver")
+
+    def position():
+        return w.mpris("Position") / 1_000_000
+
+    w.playback(True)
+    w.click("Play on")
+    w.node("This computer")
+    w.checked("This computer", True)
+    w.node("Proof receiver · Snapcast")
+    w.screenshot("play-on-transport")
+    w.key(ESC)
+    w.absent("This computer")
+    w.key(ENTER)
+    w.node("This computer")
+    w.key(TAB)
+    w.key(ENTER)
+    w.node(active, BUTTON_ROLES)
+    until(lambda: receiver.audio_bytes > 38400, "The receiver did not get post-DSP PCM")
+    assert w.mpris("PlaybackStatus") == "Playing"
+    print("Play on transport: keyboard open, Escape focus return, Tab and Enter select receiver", flush=True)
+
+    w.player_method("Pause")
+    until(lambda: w.mpris("PlaybackStatus") == "Paused", "MPRIS pause did not reach the remote route")
+    paused = position()
+    w.session.bus.call_sync(
+        MPRIS_NAME, MPRIS_PATH, MPRIS_PLAYER, "Seek",
+        GLib.Variant("(x)", (5_000_000,)), None, 0, 3000, None,
+    )
+    until(lambda: abs(position() - paused - 5.0) < 1.0, "MPRIS seek did not reach the remote route")
+    w.session.bus.call_sync(
+        MPRIS_NAME, MPRIS_PATH, "org.freedesktop.DBus.Properties", "Set",
+        GLib.Variant("(ssv)", (MPRIS_PLAYER, "Volume", GLib.Variant("d", 0.35))),
+        None, 0, 3000, None,
+    )
+    until(lambda: receiver.volume["percent"] == 35, "MPRIS volume did not reach Snapcast JSON-RPC")
+    w.player_method("Play")
+    until(lambda: w.mpris("PlaybackStatus") == "Playing", "Remote playback did not resume")
+    previous = receiver.audio_bytes
+    until(lambda: receiver.audio_bytes > previous + 19200, "PCM did not resume after MPRIS Play")
+    w.player_method("Next")
+    w.playing("Continuous Sine Part 1")
+    print("MPRIS on Snapcast: pause, seek, volume, play and next passed", flush=True)
+
+    w.click("Open Now Playing")
+    w.node("Back to library")
+    if w.lookup("Hide lyrics", BUTTON_ROLES):
+        w.click("Hide lyrics", BUTTON_ROLES)
+    w.click(active)
+    w.checked("Proof receiver · Snapcast", True)
+    w.screenshot("play-on-now-playing")
+    w.key(ENTER)
+    w.node("Play on", BUTTON_ROLES)
+    until(lambda: w.mpris("PlaybackStatus") == "Playing", "Local audio did not resume")
+    assert w.mpris("Volume") != 0.35, "Local output volume was not restored"
+    print("Play on Now Playing: selected receiver, keyboard hand-back and local volume restored", flush=True)
+
+    w.click("Play on", BUTTON_ROLES)
+    w.node("Proof receiver · Snapcast")
+    w.key(TAB)
+    w.key(ENTER)
+    w.node(active, BUTTON_ROLES)
+    receiver.lose_control()
+    w.node("Play on", BUTTON_ROLES)
+    until(lambda: w.mpris("PlaybackStatus") == "Playing", "Receiver loss did not return to local playback")
+    print("Snapcast receiver loss returned to This computer during playback", flush=True)

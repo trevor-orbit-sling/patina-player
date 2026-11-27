@@ -17,7 +17,7 @@ use crate::transition::{Envelope, Overlap, Transport};
 use crate::{
     AudioSpec, CrossfadeSettings, DeviceId, DeviceProfile, Download, DspSettings, Error,
     PlayerEvent, PlayerState, QueueItem, QueueSnapshot, Repeat, ReplayGainSettings, Result,
-    ScrobbleSettings, Shuffle, Source, TrackId, TransportFades, Waveform, WaveformCache,
+    ScrobbleSettings, Shuffle, Source, Spectrum, TrackId, TransportFades, Waveform, WaveformCache,
 };
 
 pub(crate) const MAX_CHANNELS: usize = 8;
@@ -154,6 +154,16 @@ impl Output {
         &mut self,
         output: &mut [T],
         convert: impl Fn(f32) -> T,
+        tap: impl FnMut(&[f32], f32, u64),
+    ) -> usize {
+        self.render_with_level(output, true, convert, tap)
+    }
+
+    pub(crate) fn render_with_level<T: Copy>(
+        &mut self,
+        output: &mut [T],
+        local_volume: bool,
+        convert: impl Fn(f32) -> T,
         mut tap: impl FnMut(&[f32], f32, u64),
     ) -> usize {
         let silence = convert(0.0);
@@ -168,7 +178,9 @@ impl Output {
             return 0;
         }
         self.dsp.update(&self.parameters);
-        let gain = if self.controls.muted.load(SeqCst) {
+        let gain = if !local_volume {
+            1.0
+        } else if self.controls.muted.load(SeqCst) {
             0.0
         } else {
             f32::from_bits(self.controls.volume.load(SeqCst)).powi(3)
@@ -471,7 +483,7 @@ impl Player {
         )
     }
 
-    pub(crate) fn attach_output(&mut self, pipeline: Pipeline, device: DeviceId) {
+    pub(crate) fn attach_output(&mut self, pipeline: Pipeline, device: Option<DeviceId>) {
         self.observe();
         let pending_seek = self.pending_seek.take();
         let pending_source = pending_seek
@@ -486,7 +498,7 @@ impl Player {
         });
         let old_rate = self.pipeline.spec.rate;
         self.pipeline = pipeline;
-        self.active_device = Some(device);
+        self.active_device = device;
         let profile = self.active_profile();
         self.pipeline.transport.configure(profile.transport_fades);
         self.gain.mode = profile.replay_gain;
@@ -513,6 +525,22 @@ impl Player {
             // or explicit playback command changes it.
             self.converter = None;
         }
+    }
+
+    /// Move the existing queue and DSP profile to a caller-driven PCM sink.
+    pub fn stream_output(
+        &mut self,
+        spec: AudioSpec,
+        spectrum: &Spectrum,
+    ) -> Result<crate::StreamOutput> {
+        let (pipeline, output) = Self::output_pair(
+            spec,
+            self.pipeline.producer.buffer().capacity(),
+            Arc::clone(&self.controls),
+            self.active_profile(),
+        )?;
+        self.attach_output(pipeline, self.active_device.clone());
+        Ok(crate::StreamOutput::new(output, spectrum))
     }
 
     /// Subscribes to ordered engine events. Subscribe before starting playback to
@@ -817,6 +845,10 @@ impl Player {
 
     pub fn is_muted(&self) -> bool {
         self.controls.muted.load(SeqCst)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.controls.paused.load(SeqCst)
     }
 
     pub fn set_paused(&mut self, paused: bool) {

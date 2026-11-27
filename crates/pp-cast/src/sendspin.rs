@@ -1,0 +1,1421 @@
+//! Sendspin 1.0 source backend.
+//!
+//! Patina is a source in this protocol: it streams the post-DSP PCM it receives
+//! from pp-app to a Sendspin server. The server, not this renderer, selects
+//! downstream speakers. Queue and track policy therefore remain in pp-app.
+//!
+//! The upstream `sendspin` Rust crate (0.4.0) is currently WIP and documents
+//! player/receiver sessions. It does not implement the source role or the
+//! current Noise KKpsk2 handshake. This backend implements the narrow source
+//! path against the normative Sendspin spec instead of pulling that crate's
+//! unrelated cpal output stack into pp-cast.
+
+#![forbid(unsafe_code)]
+
+use std::{
+    collections::{HashMap, VecDeque},
+    fs, io,
+    net::SocketAddr,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use futures_util::{Sink, SinkExt, Stream, StreamExt};
+use mdns_sd::{ServiceDaemon, ServiceEvent};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use snow::{Builder, TransportState};
+use tokio_tungstenite::{connect_async, tungstenite::Message};
+use x25519_dalek::{PublicKey, StaticSecret};
+
+use crate::{
+    Device, Error, Input, Media, PCM_CHANNELS, PCM_RATE, Playback, Protocol, Renderer, Result,
+    Status,
+};
+
+const SERVICE: &str = "_sendspin-server._tcp.local.";
+const CLIENT_NAME: &str = "Patina Player";
+const MAX_PCM_CHUNK_FRAMES: usize = PCM_RATE as usize / 10; // 100 ms; spec allows 5–150 ms.
+const PCM_QUEUE_CHUNKS: usize = 16; // bounded to 1.6 s of queued audio.
+const SENTINEL_PSK: [u8; 32] = [
+    0x1b, 0x5e, 0x24, 0xdb, 0xc1, 0xae, 0xd9, 0x5f, 0xc2, 0xa5, 0xa3, 0x38, 0xa9, 0x0c, 0x05, 0xdf,
+    0x44, 0xbd, 0x10, 0xf5, 0xec, 0x1f, 0x4c, 0xd6, 0x6c, 0xbf, 0x86, 0x27, 0x27, 0x67, 0xb9, 0xd3,
+];
+const NOISE_NAME: &str = "Noise_KKpsk2_25519_ChaChaPoly_SHA256";
+
+#[derive(Clone, Debug)]
+struct ServerRecord {
+    id: String,
+    path: String,
+    name: String,
+    address: SocketAddr,
+}
+
+fn records() -> &'static Mutex<HashMap<String, ServerRecord>> {
+    static RECORDS: OnceLock<Mutex<HashMap<String, ServerRecord>>> = OnceLock::new();
+    RECORDS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+enum Command {
+    Load(String),
+    Play,
+    Pause,
+    Seek,
+    Stop,
+    Volume(f32),
+    Mute(bool),
+    Pcm(Vec<i16>, Instant),
+    Disconnect,
+}
+
+/// Sendspin source renderer. Pairing and speaker selection are managed by the
+/// Sendspin server; pp-app remains the owner of the playback queue.
+pub struct Sendspin {
+    tx: SyncSender<Command>,
+    events: Receiver<Result<Option<Status>>>,
+    worker: Option<JoinHandle<()>>,
+    desired_playing: Arc<AtomicBool>,
+    shutdown: Arc<AtomicBool>,
+    queue_id: Option<String>,
+}
+
+impl Renderer for Sendspin {
+    fn discover(timeout: Duration) -> Result<Vec<Device>> {
+        let daemon = ServiceDaemon::new().map_err(err)?;
+        let receiver = daemon.browse(SERVICE).map_err(err)?;
+        let deadline = Instant::now() + timeout;
+        let mut found = HashMap::<String, ServerRecord>::new();
+        while Instant::now() < deadline {
+            match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(ServiceEvent::ServiceResolved(info)) => {
+                    let Some(path) = info.get_property_val_str("path") else {
+                        continue;
+                    };
+                    if !is_absolute_path(path) {
+                        continue;
+                    }
+                    let port = info.get_port();
+                    let name = info
+                        .get_property_val_str("name")
+                        .unwrap_or_else(|| info.get_fullname());
+                    for scoped_ip in info.get_addresses() {
+                        let ip = scoped_ip.to_ip_addr();
+                        if ip.is_loopback() || ip.is_unspecified() {
+                            continue;
+                        }
+                        let address = SocketAddr::new(ip, port);
+                        let id = info.get_fullname().to_string();
+                        found.insert(
+                            id.clone(),
+                            ServerRecord {
+                                id,
+                                path: path.to_owned(),
+                                name: name.to_owned(),
+                                address,
+                            },
+                        );
+                    }
+                }
+                Ok(ServiceEvent::SearchStopped(_)) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        let _ = daemon.stop_browse(SERVICE);
+        let _ = daemon.shutdown();
+        let mut catalog = records().lock().map_err(err)?;
+        catalog.clear();
+        catalog.extend(found.clone());
+        Ok(found
+            .into_values()
+            .map(|server| Device {
+                id: server.id,
+                name: server.name,
+                protocol: Protocol::Sendspin,
+                address: server.address,
+            })
+            .collect())
+    }
+
+    fn connect(device: &Device) -> Result<Self> {
+        if device.protocol != Protocol::Sendspin {
+            return Err(Error("device is not a Sendspin server".into()));
+        }
+        let record = records()
+            .lock()
+            .map_err(err)?
+            .get(&device.id)
+            .filter(|server| server.address == device.address)
+            .cloned()
+            .ok_or_else(|| Error("Sendspin discovery record expired; discover again".into()))?;
+        let identity = load_identity()?;
+        let (tx, rx) = mpsc::sync_channel(PCM_QUEUE_CHUNKS + 8);
+        let (event_tx, events) = mpsc::channel();
+        let desired_playing = Arc::new(AtomicBool::new(false));
+        let worker_playing = Arc::clone(&desired_playing);
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let worker_shutdown = Arc::clone(&shutdown);
+        let clock_origin = Instant::now();
+        let worker = thread::Builder::new()
+            .name("patina-sendspin".into())
+            .spawn(move || {
+                let runtime = match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(runtime) => runtime,
+                    Err(error) => {
+                        let _ = event_tx.send(Err(Error(format!("Sendspin runtime: {error}"))));
+                        return;
+                    }
+                };
+                runtime.block_on(run_session(
+                    record,
+                    identity,
+                    rx,
+                    worker_playing,
+                    worker_shutdown,
+                    clock_origin,
+                    event_tx,
+                ));
+            })
+            .map_err(err)?;
+        Ok(Self {
+            tx,
+            events,
+            worker: Some(worker),
+            desired_playing,
+            shutdown,
+            queue_id: None,
+        })
+    }
+
+    fn input(&self) -> Input {
+        Input::Pcm
+    }
+
+    fn load(&mut self, media: &Media, _position: Duration, _autoplay: bool) -> Result<()> {
+        // Natural track changes do not interrupt the source stream or discard
+        // queued PCM. The server sees one continuous source timeline.
+        self.queue_id = Some(media.queue_id.clone());
+        self.send(Command::Load(media.queue_id.clone()))
+    }
+
+    fn play(&mut self) -> Result<()> {
+        self.desired_playing.store(true, Ordering::SeqCst);
+        self.send(Command::Play)
+    }
+
+    fn pause(&mut self) -> Result<()> {
+        self.desired_playing.store(false, Ordering::SeqCst);
+        self.send(Command::Pause)
+    }
+
+    fn seek(&mut self, _position: Duration) -> Result<()> {
+        // A seek is a source discontinuity. Drop queued source samples and
+        // close the current source stream; the server must authorize a fresh
+        // start before further audio can be sent.
+        self.send(Command::Seek)
+    }
+
+    fn stop(&mut self) -> Result<()> {
+        self.desired_playing.store(false, Ordering::SeqCst);
+        self.queue_id = None;
+        self.send(Command::Stop)
+    }
+
+    fn set_volume(&mut self, volume: f32) -> Result<()> {
+        if !volume.is_finite() || !(0.0..=1.0).contains(&volume) {
+            return Err(Error("volume must be finite and between 0 and 1".into()));
+        }
+        self.send(Command::Volume(volume))
+    }
+
+    fn set_muted(&mut self, muted: bool) -> Result<()> {
+        self.send(Command::Mute(muted))
+    }
+
+    fn poll(&mut self) -> Result<Option<Status>> {
+        match self.events.try_recv() {
+            Ok(Ok(status)) => Ok(status),
+            Ok(Err(error)) => Err(error),
+            Err(TryRecvError::Empty) => Ok(None),
+            Err(TryRecvError::Disconnected) => Err(Error("Sendspin connection closed".into())),
+        }
+    }
+
+    fn push_pcm(&mut self, samples: &[i16]) -> Result<()> {
+        if !samples.len().is_multiple_of(PCM_CHANNELS) {
+            return Err(Error(
+                "Sendspin PCM must contain complete stereo frames".into(),
+            ));
+        }
+        if !self.desired_playing.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let chunk_samples = MAX_PCM_CHUNK_FRAMES * PCM_CHANNELS;
+        for chunk in samples.chunks(chunk_samples) {
+            self.tx
+                .try_send(Command::Pcm(chunk.to_vec(), Instant::now()))
+                .map_err(|error| match error {
+                    TrySendError::Full(_) => Error("Sendspin PCM queue is full".into()),
+                    TrySendError::Disconnected(_) => Error("Sendspin connection closed".into()),
+                })?;
+        }
+        Ok(())
+    }
+
+    fn disconnect(&mut self) -> Result<()> {
+        self.shutdown.store(true, Ordering::SeqCst);
+        let _ = self.send(Command::Disconnect);
+        if let Some(worker) = self.worker.take() {
+            worker
+                .join()
+                .map_err(|_| Error("Sendspin worker panicked".into()))?;
+        }
+        Ok(())
+    }
+}
+
+impl Sendspin {
+    fn send(&self, command: Command) -> Result<()> {
+        self.tx.try_send(command).map_err(|error| match error {
+            TrySendError::Full(_) => Error("Sendspin command queue is full".into()),
+            TrySendError::Disconnected(_) => Error("Sendspin connection closed".into()),
+        })
+    }
+}
+
+impl Drop for Sendspin {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+        let _ = self.tx.try_send(Command::Disconnect);
+    }
+}
+
+#[derive(Clone)]
+struct Identity {
+    private: Vec<u8>,
+    public_id: String,
+    pairing_psk: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+struct TimeFilter {
+    offset_us: f64,
+    drift: f64,
+    p_oo: f64,
+    p_od: f64,
+    p_dd: f64,
+    last_update_us: i64,
+    count: usize,
+    use_drift: bool,
+}
+
+impl Default for TimeFilter {
+    fn default() -> Self {
+        Self {
+            offset_us: 0.0,
+            drift: 0.0,
+            p_oo: f64::INFINITY,
+            p_od: 0.0,
+            p_dd: 0.0,
+            last_update_us: 0,
+            count: 0,
+            use_drift: false,
+        }
+    }
+}
+
+impl TimeFilter {
+    fn update(&mut self, time_added_us: i64, measurement_us: f64, max_error_us: f64) {
+        if time_added_us <= self.last_update_us || max_error_us <= 0.0 {
+            return;
+        }
+        let dt = (time_added_us - self.last_update_us) as f64;
+        self.last_update_us = time_added_us;
+        let variance = (0.5 * max_error_us).powi(2);
+        if self.count == 0 {
+            self.offset_us = measurement_us;
+            self.p_oo = variance;
+            self.drift = 0.0;
+            self.count = 1;
+            return;
+        }
+        if self.count == 1 {
+            self.drift = (measurement_us - self.offset_us) / dt;
+            self.p_dd = (self.p_oo + variance) / dt.powi(2);
+            self.offset_us = measurement_us;
+            self.p_oo = variance;
+            self.count = 2;
+            return;
+        }
+
+        let predicted_offset = self.offset_us + self.drift * dt;
+        let mut p_oo = self.p_oo + 2.0 * self.p_od * dt + self.p_dd * dt.powi(2);
+        let mut p_od = self.p_od + self.p_dd * dt;
+        let mut p_dd = self.p_dd + 1e-22 * dt;
+        let residual = measurement_us - predicted_offset;
+        if self.count < 100 {
+            self.count += 1;
+        } else if residual.abs() > 3.0 * max_error_us {
+            p_oo *= 4.0;
+            p_od *= 4.0;
+            p_dd *= 4.0;
+        }
+        let innovation = p_oo + variance;
+        let k_o = p_oo / innovation;
+        let k_d = p_od / innovation;
+        self.offset_us = predicted_offset + k_o * residual;
+        self.drift += k_d * residual;
+        self.p_oo = p_oo - k_o * p_oo;
+        self.p_od = p_od - k_d * p_oo;
+        self.p_dd = p_dd - k_d * p_od;
+        self.use_drift = self.drift.powi(2) > 4.0 * self.p_dd;
+    }
+
+    fn server_time(&self, client_us: i64) -> i64 {
+        let drift = if self.use_drift { self.drift } else { 0.0 };
+        round_away(self.offset_us + drift * (client_us - self.last_update_us) as f64)
+            .saturating_add(client_us)
+    }
+}
+
+fn round_away(value: f64) -> i64 {
+    if value >= 0.0 {
+        (value + 0.5).floor() as i64
+    } else {
+        (value - 0.5).ceil() as i64
+    }
+}
+
+fn identity_path() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("PATINA_SENDSPIN_IDENTITY") {
+        return Ok(PathBuf::from(path));
+    }
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .ok_or_else(|| Error("XDG_CONFIG_HOME or HOME is required for Sendspin identity".into()))?;
+    Ok(config.join("patina-player").join("sendspin-identity"))
+}
+
+fn load_identity() -> Result<Identity> {
+    let path = identity_path()?;
+    let private = load_or_create_secret(&path)?;
+    let secret: [u8; 32] = private
+        .as_slice()
+        .try_into()
+        .map_err(|_| Error("Sendspin identity file must contain exactly 32 bytes".into()))?;
+    let public = PublicKey::from(&StaticSecret::from(secret))
+        .to_bytes()
+        .to_vec();
+    let pairing_path = path.with_extension("pairing-psk");
+    let pairing_psk = load_or_create_secret(&pairing_path)?;
+    let token_path = path.with_extension("pairing-token");
+    let token = pairing_token(&public, &pairing_psk);
+    match fs::read_to_string(&token_path) {
+        Ok(existing) if existing.trim_end() == token => {}
+        Ok(_) => {
+            return Err(Error(
+                "Sendspin pairing token file does not match this identity".into(),
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            write_secret(&token_path, token.as_bytes())?
+        }
+        Err(error) => return Err(err(error)),
+    }
+    Ok(Identity {
+        private,
+        public_id: URL_SAFE_NO_PAD.encode(&public),
+        pairing_psk,
+    })
+}
+
+fn load_or_create_secret(path: &std::path::Path) -> Result<Vec<u8>> {
+    match fs::read(path) {
+        Ok(secret) if secret.len() == 32 => Ok(secret),
+        Ok(_) => Err(Error(format!(
+            "{} must contain exactly 32 bytes",
+            path.display()
+        ))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let params = NOISE_NAME.parse().map_err(err)?;
+            let pair = Builder::new(params).generate_keypair().map_err(err)?;
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).map_err(err)?;
+            }
+            write_secret(path, &pair.private)?;
+            Ok(pair.private)
+        }
+        Err(error) => Err(err(error)),
+    }
+}
+
+fn psk_id(psk: &[u8]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"sendspin-psk-id-v1");
+    digest.update(psk);
+    URL_SAFE_NO_PAD.encode(digest.finalize())
+}
+
+fn pairing_token(public: &[u8], pairing_psk: &[u8]) -> String {
+    let mut payload = Vec::with_capacity(public.len() + pairing_psk.len());
+    payload.extend_from_slice(public);
+    payload.extend_from_slice(pairing_psk);
+    let body = data_encoding::BASE32_NOPAD
+        .encode(&payload)
+        .replace('2', "9");
+    format!("SP:0{body}")
+}
+
+fn make_responder(
+    identity: &Identity,
+    server_static: &[u8],
+    prologue: &[u8],
+    psk: &[u8],
+) -> Result<snow::HandshakeState> {
+    let psk: &[u8; 32] = psk
+        .try_into()
+        .map_err(|_| Error("Sendspin PSK must contain exactly 32 bytes".into()))?;
+    let params = NOISE_NAME.parse().map_err(err)?;
+    Builder::new(params)
+        .local_private_key(&identity.private)
+        .map_err(err)?
+        .remote_public_key(server_static)
+        .map_err(err)?
+        .prologue(prologue)
+        .map_err(err)?
+        .psk(2, psk)
+        .map_err(err)?
+        .build_responder()
+        .map_err(err)
+}
+
+fn load_long_term_psk(server_id: &str) -> Result<Option<Vec<u8>>> {
+    let path = identity_path()?.with_extension("pairings.json");
+    let contents = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(err(error)),
+    };
+    let records: HashMap<String, String> = serde_json::from_str(&contents).map_err(err)?;
+    records
+        .get(server_id)
+        .map(|encoded| {
+            let psk = URL_SAFE_NO_PAD.decode(encoded).map_err(err)?;
+            if psk.len() != 32 {
+                return Err(Error(
+                    "stored Sendspin long-term PSK must contain 32 bytes".into(),
+                ));
+            }
+            Ok(psk)
+        })
+        .transpose()
+}
+
+fn save_long_term_psk(server_id: &str, psk: &[u8]) -> Result<()> {
+    let path = identity_path()?.with_extension("pairings.json");
+    let mut records: HashMap<String, String> = match fs::read_to_string(&path) {
+        Ok(contents) => serde_json::from_str(&contents).map_err(err)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => HashMap::new(),
+        Err(error) => return Err(err(error)),
+    };
+    records.insert(server_id.to_owned(), URL_SAFE_NO_PAD.encode(psk));
+    let bytes = serde_json::to_vec(&records).map_err(err)?;
+    write_private_file(&path, &bytes)
+}
+
+fn remove_long_term_psk(server_id: &str) -> Result<()> {
+    let path = identity_path()?.with_extension("pairings.json");
+    let mut records: HashMap<String, String> = match fs::read_to_string(&path) {
+        Ok(contents) => serde_json::from_str(&contents).map_err(err)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(err(error)),
+    };
+    if records.remove(server_id).is_some() {
+        write_private_file(&path, &serde_json::to_vec(&records).map_err(err)?)?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn write_secret(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(err)?;
+    file.write_all(bytes).map_err(err)
+}
+
+#[cfg(not(unix))]
+fn write_secret(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    fs::write(path, bytes).map_err(err)
+}
+
+#[cfg(unix)]
+fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(err)?;
+    file.write_all(bytes).map_err(err)
+}
+
+#[cfg(not(unix))]
+fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    fs::write(path, bytes).map_err(err)
+}
+
+async fn run_session(
+    server: ServerRecord,
+    identity: Identity,
+    commands: Receiver<Command>,
+    desired_playing: Arc<AtomicBool>,
+    shutdown: Arc<AtomicBool>,
+    clock_origin: Instant,
+    events: mpsc::Sender<Result<Option<Status>>>,
+) {
+    let result = session_loop(
+        server,
+        identity,
+        commands,
+        desired_playing,
+        shutdown,
+        clock_origin,
+        &events,
+    )
+    .await;
+    if let Err(error) = result {
+        let _ = events.send(Err(error));
+    }
+}
+
+async fn session_loop(
+    server: ServerRecord,
+    identity: Identity,
+    commands: Receiver<Command>,
+    desired_playing: Arc<AtomicBool>,
+    shutdown: Arc<AtomicBool>,
+    clock_origin: Instant,
+    events: &mpsc::Sender<Result<Option<Status>>>,
+) -> Result<()> {
+    let mut retry = Duration::from_millis(500);
+    loop {
+        if shutdown.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let url = format!("ws://{}{}", server.address, server.path);
+        match connect_async(&url).await {
+            Ok((socket, _)) => {
+                retry = Duration::from_millis(500);
+                if let Err(error) = connected(
+                    socket,
+                    &identity,
+                    &commands,
+                    &desired_playing,
+                    &shutdown,
+                    clock_origin,
+                    events,
+                )
+                .await
+                {
+                    let _ = events.send(Err(error));
+                }
+            }
+            Err(error) => {
+                let _ = events.send(Err(Error(format!(
+                    "Sendspin connect to {} failed: {error}",
+                    server.name
+                ))));
+            }
+        }
+        let wake_at = Instant::now() + retry;
+        while Instant::now() < wake_at && !shutdown.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        retry = (retry * 2).min(Duration::from_secs(10));
+    }
+}
+
+async fn connected(
+    socket: tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    identity: &Identity,
+    commands: &Receiver<Command>,
+    desired_playing: &AtomicBool,
+    shutdown: &AtomicBool,
+    clock_origin: Instant,
+    events: &mpsc::Sender<Result<Option<Status>>>,
+) -> Result<()> {
+    let (mut sink, mut stream) = socket.split();
+    let client_init = json!({
+        "type": "client/init",
+        "payload": {"client_id": identity.public_id, "version": 1, "suite": "25519_ChaChaPoly_SHA256"}
+    });
+    let init_bytes = serde_json::to_vec(&client_init).map_err(err)?;
+    sink.send(Message::Text(
+        String::from_utf8(init_bytes.clone()).map_err(err)?.into(),
+    ))
+    .await
+    .map_err(err)?;
+    let server_init_bytes = recv_text(&mut stream).await?;
+    let server_init: Value = serde_json::from_slice(&server_init_bytes).map_err(err)?;
+    if msg_type(&server_init) == Some("server/error") {
+        return Err(Error(format!(
+            "Sendspin server rejected client init: {}",
+            payload(&server_init)
+        )));
+    }
+    if msg_type(&server_init) != Some("server/init")
+        || server_init["payload"]["version"].as_u64() != Some(1)
+    {
+        return Err(Error("invalid Sendspin server/init".into()));
+    }
+    let server_id = server_init["payload"]["server_id"]
+        .as_str()
+        .ok_or_else(|| Error("Sendspin server/init omitted server_id".into()))?
+        .to_owned();
+    let server_static = URL_SAFE_NO_PAD.decode(&server_id).map_err(err)?;
+    if server_static.len() != 32 {
+        return Err(Error("Sendspin server_id must decode to 32 bytes".into()));
+    }
+    let noise_json = recv_text(&mut stream).await?;
+    let noise_envelope: Value = serde_json::from_slice(&noise_json).map_err(err)?;
+    if msg_type(&noise_envelope) != Some("noise/handshake") {
+        return Err(Error("expected Sendspin noise/handshake".into()));
+    }
+    let handshake_data = URL_SAFE_NO_PAD
+        .decode(
+            noise_envelope["payload"]["data"]
+                .as_str()
+                .ok_or_else(|| Error("missing Noise data".into()))?,
+        )
+        .map_err(err)?;
+    let prologue = [init_bytes.as_slice(), server_init_bytes.as_slice()].concat();
+    let mut probe = make_responder(identity, &server_static, &prologue, &SENTINEL_PSK)?;
+    let mut inner = vec![0; 1024];
+    let inner_len = probe
+        .read_message(&handshake_data, &mut inner)
+        .map_err(err)?;
+    let server_psk: Value = serde_json::from_slice(&inner[..inner_len]).map_err(err)?;
+    let category = server_psk["psk_category"]
+        .as_str()
+        .ok_or_else(|| Error("Sendspin Noise challenge omitted psk_category".into()))?;
+    let claimed_psk_id = server_psk["psk_id"]
+        .as_str()
+        .ok_or_else(|| Error("Sendspin Noise challenge omitted psk_id".into()))?;
+    let candidate = match category {
+        "sn" => Some(SENTINEL_PSK.to_vec()),
+        "pr" => Some(identity.pairing_psk.clone()),
+        "lt" => load_long_term_psk(&server_id)?,
+        _ => {
+            return Err(Error(
+                "Sendspin Noise challenge has unknown PSK category".into(),
+            ));
+        }
+    };
+    let selected = candidate
+        .filter(|candidate| psk_id(candidate) == claimed_psk_id)
+        .unwrap_or_else(|| SENTINEL_PSK.to_vec());
+    let matched_category = if selected == SENTINEL_PSK {
+        "sn"
+    } else {
+        category
+    };
+    let (mut handshake, inner_len) = if selected == SENTINEL_PSK {
+        (probe, inner_len)
+    } else {
+        let mut handshake = make_responder(identity, &server_static, &prologue, &selected)?;
+        let inner_len = handshake
+            .read_message(&handshake_data, &mut inner)
+            .map_err(err)?;
+        (handshake, inner_len)
+    };
+    let matched_payload: Value = serde_json::from_slice(&inner[..inner_len]).map_err(err)?;
+    if matched_payload["psk_id"].as_str() != Some(claimed_psk_id) {
+        return Err(Error(
+            "Sendspin Noise PSK challenge did not validate".into(),
+        ));
+    }
+    let mut response = vec![0; 1024];
+    let response_len = handshake.write_message(b"{}", &mut response).map_err(err)?;
+    response.truncate(response_len);
+    let response_json =
+        json!({"type":"noise/handshake", "payload":{"data":URL_SAFE_NO_PAD.encode(response)}});
+    send_text(&mut sink, &response_json).await?;
+    let handshake_hash = handshake.get_handshake_hash().to_vec();
+    let mut transport = handshake.into_transport_mode().map_err(err)?;
+    let server_hello = recv_encrypted_json(&mut stream, &mut transport).await?;
+    if msg_type(&server_hello) != Some("server/hello") {
+        return Err(Error("expected Sendspin server/hello".into()));
+    }
+    let codecs = server_hello["payload"]["source@v1_support"]["supported_codecs"]
+        .as_array()
+        .ok_or_else(|| Error("Sendspin server does not advertise source@v1 support".into()))?;
+    if !codecs.iter().any(|codec| codec.as_str() == Some("pcm")) {
+        return Err(Error(
+            "Sendspin server does not advertise the required PCM source codec".into(),
+        ));
+    }
+    let client_hello = json!({
+        "type":"client/hello",
+        "payload": {
+            "name": CLIENT_NAME,
+            "device_info": {"product_name":"Patina Player", "manufacturer":"Patina", "software_version":env!("CARGO_PKG_VERSION")},
+            "supported_roles":["source@v1"],
+            "supported_pair_methods":{"pairing_psk":{"locations":["operator"]}},
+            "unpaired_access":{"enabled":true}
+        }
+    });
+    send_encrypted_json(&mut sink, &mut transport, &client_hello).await?;
+    let mut activation = recv_encrypted_json(&mut stream, &mut transport).await?;
+    if msg_type(&activation) != Some("server/activate") {
+        return Err(Error("expected Sendspin server/activate".into()));
+    }
+    if activation["payload"]["activities"]
+        .as_array()
+        .is_some_and(|activities| {
+            activities
+                .iter()
+                .any(|activity| activity.as_str() == Some("pairing"))
+        })
+    {
+        if matched_category != "pr"
+            || activation["payload"]["pairing"]["method"].as_str() != Some("pairing_psk")
+        {
+            return Err(Error(
+                "Sendspin server selected a pairing flow this preview client does not offer".into(),
+            ));
+        }
+        let long_term_psk = random_secret()?;
+        send_encrypted_json(
+            &mut sink,
+            &mut transport,
+            &json!({"type":"client/pair-init","payload":{"pairing_index":1}}),
+        )
+        .await?;
+        send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client/pair-finalize","payload":{"long_term_psk":URL_SAFE_NO_PAD.encode(&long_term_psk)}})).await?;
+        let finalized = recv_encrypted_json(&mut stream, &mut transport).await?;
+        if msg_type(&finalized) != Some("server/pair-finalize") {
+            return Err(Error("Sendspin pairing did not finalize".into()));
+        }
+        save_long_term_psk(&server_id, &long_term_psk)?;
+        let (next_transport, next_activation) = receive_rehandshake(
+            &mut sink,
+            &mut stream,
+            transport,
+            identity,
+            &server_static,
+            &handshake_hash,
+            &long_term_psk,
+        )
+        .await?;
+        transport = next_transport;
+        activation = next_activation;
+    }
+    if !activation_has_source(&activation) {
+        activation = wait_for_source_activation(
+            &mut stream,
+            &mut transport,
+            activation,
+            Duration::from_secs(5),
+        )
+        .await?;
+    }
+    let active = activation_has_source(&activation);
+    if !active {
+        return Err(Error(format!(
+            "Sendspin server did not activate source@v1; pair this client using the protected token at {} and enable its Live Input",
+            identity_path()?.with_extension("pairing-token").display()
+        )));
+    }
+    let mut time_filter = TimeFilter::default();
+    let first_burst_started = Instant::now();
+    sync_clock_burst(
+        &mut sink,
+        &mut stream,
+        &mut transport,
+        clock_origin,
+        &mut time_filter,
+    )
+    .await?;
+    let mut playing = desired_playing.load(Ordering::SeqCst);
+    send_encrypted_json(
+        &mut sink,
+        &mut transport,
+        &json!({"type":"client/state","payload":{"available":true,"source":{"signal":"present"}}}),
+    )
+    .await?;
+
+    let mut next_time_burst = first_burst_started + Duration::from_secs(10);
+    let mut queue_id: Option<String> = None;
+    let mut opened = false;
+    let mut source_active = active;
+    let mut playback_active =
+        activation["payload"]["activities"]
+            .as_array()
+            .is_some_and(|activities| {
+                activities
+                    .iter()
+                    .any(|activity| activity.as_str() == Some("playback"))
+            });
+    let mut volume = 1.0;
+    let mut muted = false;
+    let mut pending = VecDeque::<(Vec<i16>, Instant)>::new();
+    let mut next_pcm_send = Instant::now();
+    loop {
+        if shutdown.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        while let Ok(command) = commands.try_recv() {
+            match command {
+                Command::Disconnect => {
+                    if opened {
+                        send_encrypted_json(
+                            &mut sink,
+                            &mut transport,
+                            &json!({"type":"client-stream/end","payload":{"roles":["source"]}}),
+                        )
+                        .await?;
+                    }
+                    return Ok(());
+                }
+                Command::Load(id) => queue_id = Some(id),
+                Command::Play => {
+                    playing = true;
+                }
+                action @ (Command::Pause | Command::Seek | Command::Stop) => {
+                    let was_playing = playing;
+                    let is_stop = matches!(&action, Command::Stop);
+                    playing = matches!(&action, Command::Seek) && was_playing;
+                    pending.clear();
+                    if opened {
+                        send_encrypted_json(
+                            &mut sink,
+                            &mut transport,
+                            &json!({"type":"client-stream/end","payload":{"roles":["source"]}}),
+                        )
+                        .await?;
+                        opened = false;
+                    }
+                    if is_stop {
+                        queue_id = None;
+                    }
+                }
+                Command::Volume(value) => volume = value,
+                Command::Mute(value) => muted = value,
+                Command::Pcm(mut samples, captured_at) if playing => {
+                    if captured_at.elapsed() > Duration::from_millis(250) {
+                        continue;
+                    }
+                    let gain = if muted { 0.0 } else { volume };
+                    for sample in &mut samples {
+                        *sample = (*sample as f32 * gain)
+                            .round()
+                            .clamp(i16::MIN as f32, i16::MAX as f32)
+                            as i16;
+                    }
+                    pending.push_back((samples, captured_at));
+                }
+                Command::Pcm(_, _) => {}
+            }
+        }
+        if Instant::now() >= next_time_burst {
+            let burst_started = Instant::now();
+            sync_clock_burst(
+                &mut sink,
+                &mut stream,
+                &mut transport,
+                clock_origin,
+                &mut time_filter,
+            )
+            .await?;
+            next_time_burst = burst_started + Duration::from_secs(10);
+        }
+        tokio::select! {
+            incoming = stream.next() => {
+                let Some(incoming) = incoming else { return Err(Error("Sendspin websocket closed".into())); };
+                match incoming.map_err(err)? {
+                    Message::Binary(bytes) => {
+                        let plaintext = decrypt(&mut transport, bytes.as_ref())?;
+                        if plaintext.first() == Some(&0) {
+                            let message: Value = serde_json::from_slice(&plaintext[1..]).map_err(err)?;
+                            match msg_type(&message) {
+                                Some("server/time") => {}
+                                Some("server/command") => {
+                                    if source_active && playback_active && message["payload"]["source"]["command"].as_str() == Some("start") && !opened {
+                                        send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/start","payload":{"source":{"codec":"pcm","sample_rate":PCM_RATE,"channels":PCM_CHANNELS,"bit_depth":16}}})).await?;
+                                        opened = true;
+                                    } else if message["payload"]["source"]["command"].as_str() == Some("stop") && opened {
+                                        send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/end","payload":{"roles":["source"]}})).await?;
+                                        opened = false;
+                                        pending.clear();
+                                    }
+                                }
+                                Some("server/activate") => {
+                                    let roles = message["payload"]["active_roles"].as_array();
+                                    if let Some(roles) = roles {
+                                        source_active = roles.iter().any(|role| role.as_str() == Some("source@v1"));
+                                    }
+                                    if let Some(activities) = message["payload"]["activities"].as_array() {
+                                        playback_active = activities.iter().any(|activity| activity.as_str() == Some("playback"));
+                                    }
+                                    if (!source_active || !playback_active) && opened {
+                                        send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/end","payload":{"roles":["source"]}})).await?;
+                                        opened = false;
+                                        pending.clear();
+                                    }
+                                }
+                                Some("server/unpair") => {
+                                    remove_long_term_psk(&server_id)?;
+                                    send_encrypted_json(
+                                        &mut sink,
+                                        &mut transport,
+                                        &json!({"type":"client/goodbye","payload":{"reason":"unpaired"}}),
+                                    )
+                                    .await?;
+                                    return Err(Error("Sendspin server removed this pairing".into()));
+                                }
+                                Some("server/state") | Some("group/update") => {
+                                    let playback = message["payload"]["playback_state"].as_str();
+                                    let state = match playback {
+                                        Some("playing") => Playback::Playing,
+                                        Some("stopped") if queue_id.is_some() => Playback::Paused,
+                                        Some("stopped") => Playback::Ended,
+                                        _ => Playback::Buffering,
+                                    };
+                                    let _ = events.send(Ok(Some(Status { queue_id: queue_id.clone(), playback: state, position: Duration::ZERO, volume: Some(volume), muted: Some(muted) })));
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    Message::Close(_) => return Err(Error("Sendspin websocket closed by server".into())),
+                    Message::Ping(bytes) => sink.send(Message::Pong(bytes)).await.map_err(err)?,
+                    _ => {}
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_millis(10)) => {
+                if opened && !pending.is_empty() && Instant::now() >= next_pcm_send {
+                    let (chunk, captured_at) = pending.pop_front().expect("pending PCM item exists");
+                    if captured_at.elapsed() > Duration::from_millis(150) {
+                        continue;
+                    }
+                    let client_timestamp = captured_at.saturating_duration_since(clock_origin).as_micros() as i64;
+                    let timestamp = time_filter.server_time(client_timestamp).max(0);
+                    let payload = encode_pcm_chunk(timestamp, &chunk);
+                    let mut encrypted = vec![0; payload.len() + 64];
+                    let length = transport.write_message(&payload, &mut encrypted).map_err(err)?;
+                    encrypted.truncate(length);
+                    sink.send(Message::Binary(encrypted.into())).await.map_err(err)?;
+                    let frames = chunk.len() / PCM_CHANNELS;
+                    next_pcm_send += Duration::from_micros((frames as u64 * 1_000_000) / PCM_RATE as u64);
+                    next_pcm_send = next_pcm_send.max(Instant::now());
+                }
+            }
+        }
+    }
+}
+
+fn random_secret() -> Result<Vec<u8>> {
+    let params = NOISE_NAME.parse().map_err(err)?;
+    Builder::new(params)
+        .generate_keypair()
+        .map(|keypair| keypair.private)
+        .map_err(err)
+}
+
+async fn receive_rehandshake<S, R>(
+    sink: &mut S,
+    stream: &mut R,
+    mut old_transport: TransportState,
+    identity: &Identity,
+    server_static: &[u8],
+    old_handshake_hash: &[u8],
+    long_term_psk: &[u8],
+) -> Result<(TransportState, Value)>
+where
+    S: Sink<Message> + Unpin,
+    S::Error: std::fmt::Display,
+    R: Stream<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    let request = recv_encrypted_json(stream, &mut old_transport).await?;
+    if msg_type(&request) != Some("noise/handshake") {
+        return Err(Error(
+            "Sendspin server omitted the post-pairing re-handshake".into(),
+        ));
+    }
+    let encoded = request["payload"]["data"]
+        .as_str()
+        .ok_or_else(|| Error("Sendspin re-handshake omitted Noise data".into()))?;
+    let handshake_data = URL_SAFE_NO_PAD.decode(encoded).map_err(err)?;
+    let mut handshake = make_responder(identity, server_static, old_handshake_hash, long_term_psk)?;
+    let mut inner = vec![0; 1024];
+    let inner_len = handshake
+        .read_message(&handshake_data, &mut inner)
+        .map_err(err)?;
+    let payload: Value = serde_json::from_slice(&inner[..inner_len]).map_err(err)?;
+    if payload["psk_category"].as_str() != Some("lt")
+        || payload["psk_id"].as_str() != Some(psk_id(long_term_psk).as_str())
+    {
+        return Err(Error(
+            "Sendspin re-handshake did not select the new pairing record".into(),
+        ));
+    }
+    let mut response = vec![0; 1024];
+    let response_len = handshake.write_message(b"{}", &mut response).map_err(err)?;
+    response.truncate(response_len);
+    let response = json!({
+        "type":"noise/handshake",
+        "payload":{"data":URL_SAFE_NO_PAD.encode(response)}
+    });
+    send_encrypted_json(sink, &mut old_transport, &response).await?;
+    let mut new_transport = handshake.into_transport_mode().map_err(err)?;
+    let activation = recv_encrypted_json(stream, &mut new_transport).await?;
+    if msg_type(&activation) != Some("server/activate") {
+        return Err(Error(
+            "Sendspin re-handshake did not end in server/activate".into(),
+        ));
+    }
+    Ok((new_transport, activation))
+}
+
+fn encode_pcm_chunk(timestamp_us: i64, samples: &[i16]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(9 + samples.len() * 2);
+    output.push(12);
+    output.extend_from_slice(&timestamp_us.to_be_bytes());
+    output.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
+    output
+}
+
+fn decrypt(transport: &mut TransportState, bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut plain = vec![0; bytes.len()];
+    let len = transport.read_message(bytes, &mut plain).map_err(err)?;
+    plain.truncate(len);
+    Ok(plain)
+}
+
+async fn send_encrypted_json<S>(
+    sink: &mut S,
+    transport: &mut TransportState,
+    json: &Value,
+) -> Result<()>
+where
+    S: SinkExt<Message> + Unpin,
+    S::Error: std::fmt::Display,
+{
+    let mut plain = vec![0];
+    plain.extend(serde_json::to_vec(json).map_err(err)?);
+    let mut encrypted = vec![0; plain.len() + 64];
+    let length = transport
+        .write_message(&plain, &mut encrypted)
+        .map_err(err)?;
+    encrypted.truncate(length);
+    sink.send(Message::Binary(encrypted.into()))
+        .await
+        .map_err(|error| Error(error.to_string()))
+}
+
+async fn recv_encrypted_json<S>(stream: &mut S, transport: &mut TransportState) -> Result<Value>
+where
+    S: StreamExt<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>>
+        + Unpin,
+{
+    loop {
+        match stream
+            .next()
+            .await
+            .ok_or_else(|| Error("Sendspin websocket closed".into()))?
+            .map_err(err)?
+        {
+            Message::Binary(bytes) => {
+                let plain = decrypt(transport, bytes.as_ref())?;
+                if plain.first() != Some(&0) {
+                    return Err(Error("expected encrypted Sendspin JSON message".into()));
+                }
+                return serde_json::from_slice(&plain[1..]).map_err(err);
+            }
+            Message::Ping(_) | Message::Pong(_) => {}
+            _ => {
+                return Err(Error(
+                    "unexpected websocket message during Sendspin handshake".into(),
+                ));
+            }
+        }
+    }
+}
+
+async fn wait_for_source_activation<S>(
+    stream: &mut S,
+    transport: &mut TransportState,
+    mut activation: Value,
+    timeout: Duration,
+) -> Result<Value>
+where
+    S: Stream<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    let deadline = Instant::now() + timeout;
+    while !activation_has_source(&activation) {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(activation);
+        }
+        let next = tokio::time::timeout(remaining, recv_encrypted_json(stream, transport))
+            .await
+            .map_err(|_| {
+                Error("Sendspin server did not activate source@v1 after approval".into())
+            })??;
+        if msg_type(&next) == Some("server/activate") {
+            activation = merge_activation(&activation, next);
+        }
+    }
+    Ok(activation)
+}
+
+fn activation_has_source(activation: &Value) -> bool {
+    activation["payload"]["active_roles"]
+        .as_array()
+        .is_some_and(|roles| roles.iter().any(|role| role.as_str() == Some("source@v1")))
+}
+
+fn merge_activation(previous: &Value, mut next: Value) -> Value {
+    for field in ["activities", "active_roles"] {
+        if next["payload"].get(field).is_none()
+            && let Some(previous_value) = previous["payload"].get(field)
+        {
+            next["payload"][field] = previous_value.clone();
+        }
+    }
+    next
+}
+
+async fn sync_clock_burst<S, R>(
+    sink: &mut S,
+    stream: &mut R,
+    transport: &mut TransportState,
+    clock_origin: Instant,
+    filter: &mut TimeFilter,
+) -> Result<()>
+where
+    S: Sink<Message> + Unpin,
+    S::Error: std::fmt::Display,
+    R: Stream<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    let mut best: Option<(f64, f64, i64)> = None;
+    for _ in 0..8 {
+        let sent_at = clock_origin.elapsed().as_micros() as i64;
+        let request = json!({
+            "type": "client/time",
+            "payload": {"client_transmitted": sent_at}
+        });
+        send_encrypted_json(sink, transport, &request).await?;
+        let response = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let message = stream
+                    .next()
+                    .await
+                    .ok_or_else(|| Error("Sendspin websocket closed during time sync".into()))?
+                    .map_err(err)?;
+                match message {
+                    Message::Binary(bytes) => {
+                        let plain = decrypt(transport, bytes.as_ref())?;
+                        if plain.first() != Some(&0) {
+                            continue;
+                        }
+                        let message: Value = serde_json::from_slice(&plain[1..]).map_err(err)?;
+                        if msg_type(&message) == Some("server/time")
+                            && message["payload"]["client_transmitted"].as_i64() == Some(sent_at)
+                        {
+                            break Ok(message);
+                        }
+                    }
+                    Message::Ping(bytes) => sink.send(Message::Pong(bytes)).await.map_err(err)?,
+                    Message::Close(_) => {
+                        break Err(Error("Sendspin server closed during time sync".into()));
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        let Ok(Ok(reply)) = response else {
+            continue;
+        };
+        let received_at = clock_origin.elapsed().as_micros() as i64;
+        let payload = &reply["payload"];
+        let (Some(server_received), Some(server_transmitted)) = (
+            payload["server_received"].as_i64(),
+            payload["server_transmitted"].as_i64(),
+        ) else {
+            continue;
+        };
+        let round_trip = (received_at - sent_at).max(0);
+        let server_work = (server_transmitted - server_received).max(0);
+        let max_error = (round_trip - server_work) / 2;
+        if max_error <= 0 {
+            continue;
+        }
+        let offset = ((server_received - sent_at) + (server_transmitted - received_at)) / 2;
+        let offset = offset as f64;
+        if best.is_none_or(|(best_error, _, _)| (max_error as f64) < best_error) {
+            best = Some((max_error as f64, offset, received_at));
+        }
+    }
+    let Some((max_error, offset, received_at)) = best else {
+        return Err(Error(
+            "Sendspin server did not complete clock synchronization".into(),
+        ));
+    };
+    filter.update(received_at, offset, max_error);
+    Ok(())
+}
+
+async fn recv_text<S>(stream: &mut S) -> Result<Vec<u8>>
+where
+    S: StreamExt<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>>
+        + Unpin,
+{
+    loop {
+        match stream
+            .next()
+            .await
+            .ok_or_else(|| Error("Sendspin websocket closed".into()))?
+            .map_err(err)?
+        {
+            Message::Text(text) => return Ok(text.as_bytes().to_vec()),
+            Message::Ping(_) | Message::Pong(_) => {}
+            _ => return Err(Error("expected Sendspin cleartext JSON".into())),
+        }
+    }
+}
+
+async fn send_text<S>(sink: &mut S, json: &Value) -> Result<()>
+where
+    S: SinkExt<Message> + Unpin,
+    S::Error: std::fmt::Display,
+{
+    sink.send(Message::Text(
+        serde_json::to_string(json).map_err(err)?.into(),
+    ))
+    .await
+    .map_err(|error| Error(error.to_string()))
+}
+
+fn msg_type(message: &Value) -> Option<&str> {
+    message.get("type")?.as_str()
+}
+
+fn payload(message: &Value) -> String {
+    message
+        .get("payload")
+        .map(Value::to_string)
+        .unwrap_or_default()
+}
+
+fn is_absolute_path(path: &str) -> bool {
+    path.starts_with('/') && !path.starts_with("//") && !path.contains(['?', '#', '\\'])
+}
+
+fn err(error: impl std::fmt::Display) -> Error {
+    Error(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn source_audio_is_big_endian_timestamp_and_little_endian_i16_stereo() {
+        let encoded = encode_pcm_chunk(0x0102_0304_0506_0708, &[-2, 0x1234]);
+        assert_eq!(&encoded[..9], &[12, 1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(&encoded[9..], &[0xfe, 0xff, 0x34, 0x12]);
+    }
+
+    #[test]
+    fn rejects_non_absolute_discovery_paths() {
+        assert!(is_absolute_path("/sendspin"));
+        assert!(!is_absolute_path("sendspin"));
+        assert!(!is_absolute_path("//host/path"));
+        assert!(!is_absolute_path("/sendspin?x=1"));
+    }
+
+    #[test]
+    fn sentinel_constant_matches_spec() {
+        let hash = Sha256::digest(b"sendspin-sentinel-psk-v1");
+        assert_eq!(hash.as_slice(), SENTINEL_PSK);
+    }
+
+    #[test]
+    fn pairing_token_round_trips_reference_encoding_without_printing_key_material() {
+        let client_key: Vec<u8> = (0..32).collect();
+        let pairing_psk: Vec<u8> = (0xe0..=0xff).collect();
+        let token = pairing_token(&client_key, &pairing_psk);
+        assert_eq!(
+            token,
+            "SP:0AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQTCQKRMFYYDENBWHA5DYP6BYPC4PSOLZXH5DU6V97M5XXO74HR6LZ7J5PW674PT6X37T6757Y"
+        );
+        assert!(token.starts_with("SP:0"));
+        assert!(!token.contains('='));
+        assert!(!token[4..].contains('2'));
+        let body = token[4..].replace('9', "2");
+        let decoded = data_encoding::BASE32_NOPAD.decode(body.as_bytes()).unwrap();
+        assert_eq!(&decoded[..32], client_key);
+        assert_eq!(&decoded[32..], pairing_psk);
+    }
+
+    #[test]
+    fn clock_filter_maps_captured_samples_into_the_server_time_domain() {
+        let mut filter = TimeFilter::default();
+        filter.update(1_000_000, 25_000.0, 100.0);
+        assert_eq!(filter.count, 1);
+        assert_eq!(filter.server_time(2_000_000), 2_025_000);
+        filter.update(2_000_000, 25_000.0, 100.0);
+        assert_eq!(filter.server_time(2_000_000), 2_025_000);
+    }
+
+    #[test]
+    fn later_activation_preserves_omitted_role_and_activity_fields() {
+        let first = json!({
+            "type":"server/activate",
+            "payload":{"activities":["playback"],"active_roles":[]}
+        });
+        let next = json!({"type":"server/activate","payload":{}});
+        let merged = merge_activation(&first, next);
+        assert!(!activation_has_source(&first));
+        assert_eq!(merged["payload"]["activities"], json!(["playback"]));
+        assert_eq!(merged["payload"]["active_roles"], json!([]));
+        assert!(!activation_has_source(&merged));
+    }
+
+    #[test]
+    fn later_activation_can_enable_the_source_role() {
+        let first = json!({
+            "type":"server/activate",
+            "payload":{"activities":[],"active_roles":[]}
+        });
+        let next = json!({
+            "type":"server/activate",
+            "payload":{"activities":["playback"],"active_roles":["source@v1"]}
+        });
+        assert!(activation_has_source(&merge_activation(&first, next)));
+    }
+}

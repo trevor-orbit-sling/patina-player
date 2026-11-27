@@ -537,6 +537,11 @@ impl Client {
             })
             .await
     }
+    /// Authenticated image URL for a receiver selected by the user.
+    pub fn cover_art_url(&self, id: &str, size: u32) -> MediaUrl {
+        MediaUrl(self.url("getCoverArt", &[("id", id), ("size", &size.to_string())]))
+    }
+
     pub fn stream_url(
         &self,
         id: &str,

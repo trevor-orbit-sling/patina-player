@@ -22,6 +22,8 @@ use std::{
 };
 use tokio::sync::{oneshot, watch};
 
+mod network;
+
 const BUFFER_FRAMES: usize = 8192;
 const MAX_SESSION_TRACKS: usize = 5_000;
 const SESSION_CHECKPOINT: Duration = Duration::from_secs(10);
@@ -64,6 +66,8 @@ impl From<Repeat> for pp_audio::Repeat {
 #[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerState {
+    #[serde(skip)]
+    pub renderer: Option<crate::cast::Device>,
     pub status: Status,
     pub current: Option<QueueItem>,
     pub index: i64,
@@ -82,6 +86,7 @@ pub struct PlayerState {
 impl Default for PlayerState {
     fn default() -> Self {
         Self {
+            renderer: None,
             status: Status::Stopped,
             current: None,
             index: -1,
@@ -226,6 +231,10 @@ pub(crate) enum Intent {
 
 enum Request {
     WarmOutput,
+    Route(
+        Option<Box<crate::cast::Remote>>,
+        oneshot::Sender<Result<(), Failure>>,
+    ),
     Command(Intent, Option<oneshot::Sender<Result<(), Failure>>>),
     SaveProfile(
         String,
@@ -283,6 +292,11 @@ impl Control {
                 };
                 loop {
                     match rx.recv_timeout(Duration::from_millis(5)) {
+                        Ok(Request::Route(remote, reply)) => {
+                            let result = player.route(remote.map(|remote| *remote));
+                            player.publish(&settings, &events, &view);
+                            let _ = reply.send(result);
+                        }
                         Ok(Request::WarmOutput) => {
                             let _ = player.engine();
                         }
@@ -333,6 +347,14 @@ impl Control {
             view: snapshot,
             generation,
         })
+    }
+
+    pub(crate) async fn route(&self, remote: Option<crate::cast::Remote>) -> Result<(), Failure> {
+        let (reply, receiver) = oneshot::channel();
+        self.tx
+            .send(Request::Route(remote.map(Box::new), reply))
+            .map_err(|_| stopped())?;
+        receiver.await.map_err(|_| stopped())?
     }
 
     pub fn view(&self) -> watch::Receiver<Snapshot> {
@@ -421,7 +443,7 @@ impl AudioCache {
 
 struct Engine {
     audio: Audio,
-    output: DeviceOutput,
+    output: Option<DeviceOutput>,
     events: mpsc::Receiver<PlayerEvent>,
     state: pp_audio::PlayerState,
     entries: HashMap<pp_audio::TrackId, Entry>,
@@ -430,23 +452,26 @@ struct Engine {
 
 impl Engine {
     fn open(selection: DeviceSelection, spectrum: Spectrum) -> Result<Self, Failure> {
-        let (mut audio, output) =
-            DeviceOutput::open_with_spectrum(BUFFER_FRAMES, selection, spectrum)
-                .map_err(output_error)?;
+        let (audio, output) = DeviceOutput::open_with_spectrum(BUFFER_FRAMES, selection, spectrum)
+            .map_err(output_error)?;
+        output.play().map_err(output_error)?;
+        Ok(Self::new(audio, Some(output)))
+    }
+
+    fn new(mut audio: Audio, output: Option<DeviceOutput>) -> Self {
         audio.set_transport_fades(pp_audio::TransportFades {
             seek_ms: 12,
             ..Default::default()
         });
-        output.play().map_err(output_error)?;
         let events = audio.events();
-        Ok(Self {
+        Self {
             audio,
             output,
             events,
             state: pp_audio::PlayerState::Idle,
             entries: HashMap::new(),
             history: None,
-        })
+        }
     }
 
     fn id_for(&self, queue_id: &str) -> Option<pp_audio::TrackId> {
@@ -536,6 +561,8 @@ struct Playback {
     profiles: HashMap<String, pp_audio::DeviceProfile>,
     preferred_device: Option<pp_audio::DeviceId>,
     engine: Option<Engine>,
+    remote: Option<crate::cast::Remote>,
+    remote_status: Status,
     spectrum: Spectrum,
     view: PlayerState,
     order: Vec<String>,
@@ -623,6 +650,11 @@ impl Playback {
     }
     fn open_engine(&self, selection: DeviceSelection) -> Result<Engine, Failure> {
         let mut engine = Engine::open(selection, self.spectrum.clone())?;
+        self.configure_engine(&mut engine)?;
+        Ok(engine)
+    }
+
+    fn configure_engine(&self, engine: &mut Engine) -> Result<(), Failure> {
         engine.history = self.history.clone();
         engine.audio.set_paused(true);
         engine.audio.set_volume(self.view.volume);
@@ -633,7 +665,7 @@ impl Playback {
         }
         engine.audio.set_replay_gain(self.gain);
         engine.audio.set_waveform_analysis(!self.no_waveform);
-        Ok(engine)
+        Ok(())
     }
 
     fn engine(&mut self) -> Result<&mut Engine, Failure> {
@@ -678,6 +710,9 @@ impl Playback {
     }
 
     fn apply(&mut self, intent: Intent) -> Result<(), Failure> {
+        if let Some(result) = self.apply_remote(&intent) {
+            return result;
+        }
         use Intent::*;
         match intent {
             Play => self.resume()?,
@@ -774,6 +809,7 @@ impl Playback {
                 }
                 self.unshuffled = original;
                 self.stopped = false;
+                self.remote_play_on_change()?;
             }
             StartShuffle(tracks, _) => return self.apply(Replace(tracks, 0, true)),
             InsertNext(tracks) => self.insert(tracks, true, None)?,
@@ -783,6 +819,7 @@ impl Playback {
                 if let Some(index) = self.order.iter().position(|id| id == &queue_id) {
                     self.restart_at(index, false);
                     self.stopped = false;
+                    self.remote_play_on_change()?;
                 } else {
                     return Err(missing());
                 }
@@ -820,6 +857,8 @@ impl Playback {
                 }
             }
             Clear => {
+                self.remote_status = Status::Stopped;
+                self.view.position_secs = 0.0;
                 if let Some(engine) = &mut self.engine {
                     engine.audio.clear();
                     engine.audio.set_paused(true);
@@ -863,6 +902,9 @@ impl Playback {
                 }
             }
             ReloadQuality(queue_id) => {
+                if self.remote_reload_quality(&queue_id)? {
+                    return Ok(());
+                }
                 if let Some(engine) = &mut self.engine
                     && engine
                         .audio
@@ -893,14 +935,29 @@ impl Playback {
                 }
             }
             Output(selection) => {
+                let preferred_device = match &selection {
+                    DeviceSelection::Device(id) => Some(id.clone()),
+                    DeviceSelection::SystemDefault => None,
+                };
                 if let Some(engine) = &mut self.engine {
-                    engine
-                        .output
-                        .select(&mut engine.audio, selection)
-                        .map_err(output_error)?;
+                    if let Some(output) = &mut engine.output {
+                        output
+                            .select(&mut engine.audio, selection)
+                            .map_err(output_error)?;
+                    } else if self.remote.is_none() {
+                        engine.output = Some(
+                            DeviceOutput::attach(
+                                &mut engine.audio,
+                                selection,
+                                self.spectrum.clone(),
+                            )
+                            .map_err(output_error)?,
+                        );
+                    }
                 } else {
                     self.engine = Some(self.open_engine(selection)?);
                 }
+                self.preferred_device = preferred_device;
             }
             Favourite(track_id, favourite) => {
                 if let Some(engine) = &mut self.engine {
@@ -1037,6 +1094,9 @@ impl Playback {
 
     fn resume(&mut self) -> Result<(), Failure> {
         self.stopped = false;
+        if self.remote.is_none() {
+            self.attach_hardware()?;
+        }
         let Some(engine) = &mut self.engine else {
             return Ok(());
         };
@@ -1089,8 +1149,10 @@ impl Playback {
         let paused = self.view.status != Status::Playing;
         if (0..count).contains(&to) {
             self.restart_at(to as usize, paused);
+            self.flush_remote_pcm();
         } else if self.view.repeat == Repeat::All {
             self.restart_at(to.rem_euclid(count) as usize, paused);
+            self.flush_remote_pcm();
         }
     }
 
@@ -1100,6 +1162,9 @@ impl Playback {
             if index < entries.len() {
                 engine.restart(entries, index, paused);
                 self.view.position_secs = 0.0;
+                if let Some(remote) = &mut self.remote {
+                    remote.loaded = None;
+                }
             }
         }
     }
@@ -1153,9 +1218,25 @@ impl Playback {
     }
 
     fn pump(&mut self) -> Option<Failure> {
+        if self.remote.is_some() {
+            if let Err(error) = self.pump_remote() {
+                return Some(self.recover_local(error));
+            }
+            if self
+                .remote
+                .as_ref()
+                .is_some_and(|remote| remote.input == pp_cast::Input::MediaUrl)
+            {
+                return None;
+            }
+        }
         let engine = self.engine.as_mut()?;
         // The decoder reports a failure once through its event stream.
-        let _ = engine.output.pump(&mut engine.audio);
+        if let Some(output) = &mut engine.output {
+            let _ = output.pump(&mut engine.audio);
+        } else if self.remote.is_some() {
+            let _ = engine.audio.pump();
+        }
         let (changed, error) = engine.drain();
         self.dirty |= changed || engine.audio.seek_pending() != self.view.seek_pending;
         error
@@ -1168,6 +1249,13 @@ impl Playback {
         sender: &watch::Sender<Snapshot>,
     ) {
         self.dirty = false;
+        if let Err(error) = self.load_remote() {
+            let _ = events.send(Event::PlayerError(self.recover_local(error)));
+        }
+        let cast_url = self
+            .remote
+            .as_ref()
+            .is_some_and(|remote| remote.input == pp_cast::Input::MediaUrl);
         let mut next_cover = None;
         if let Some(engine) = &mut self.engine {
             let (_, error) = engine.drain();
@@ -1191,22 +1279,25 @@ impl Playback {
             let current = queue
                 .current
                 .and_then(|id| engine.entries.get(&id).map(|entry| entry.public.clone()));
-            if let Some(position) = engine
-                .audio
-                .position()
-                .filter(|pos| Some(pos.track) == queue.current)
-            {
-                self.view.position_secs = position.time().as_secs_f64();
-            } else if sender.borrow().state.seek_revision == self.view.seek_revision
-                && current.as_ref().map(|row| &row.queue_id)
-                    != self.view.current.as_ref().map(|row| &row.queue_id)
-            {
-                self.view.position_secs = 0.0;
+            if !cast_url {
+                if let Some(position) = engine
+                    .audio
+                    .position()
+                    .filter(|pos| Some(pos.track) == queue.current)
+                {
+                    self.view.position_secs = position.time().as_secs_f64();
+                } else if sender.borrow().state.seek_revision == self.view.seek_revision
+                    && current.as_ref().map(|row| &row.queue_id)
+                        != self.view.current.as_ref().map(|row| &row.queue_id)
+                {
+                    self.view.position_secs = 0.0;
+                }
             }
             self.view.current = current;
-            self.view.stream = engine.audio.stream_info();
-            self.view.seek_pending = engine.audio.seek_pending();
+            self.view.stream = (!cast_url).then(|| engine.audio.stream_info()).flatten();
+            self.view.seek_pending = !cast_url && engine.audio.seek_pending();
             self.view.status = match engine.state {
+                _ if cast_url => self.remote_status,
                 _ if self.stopped => Status::Stopped,
                 pp_audio::PlayerState::Playing | pp_audio::PlayerState::Buffering => {
                     Status::Playing
@@ -1244,9 +1335,17 @@ impl Playback {
                 .as_ref()
                 .and_then(|engine| engine.audio.stream_spec()),
             output: self
-                .engine
+                .view
+                .renderer
                 .as_ref()
-                .map(|engine| engine.output.description().to_owned()),
+                .map(|device| device.name.clone())
+                .or_else(|| {
+                    self.engine
+                        .as_ref()?
+                        .output
+                        .as_ref()
+                        .map(|output| output.description().to_owned())
+                }),
             session_ids,
         };
         if *old == snapshot {
