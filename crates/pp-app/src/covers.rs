@@ -629,23 +629,54 @@ impl crate::CoversApi<'_> {
         let cache = &self.0.core.covers;
         let paths = [size, 192, 256, SIZE, 144, 96, 48, 1024]
             .map(|edge| cache_path(&cache.dir, account, id, edge));
-        let permit = cache.decode_slot(size).await?;
-        let state = cache.tint_state(false);
-        blocking(move || {
-            let _permit = permit;
-            paths
-                .iter()
-                .find_map(|path| disk_cover(path))
-                .map(|cover| {
-                    let mut image = rgba(cover.bytes, size)?;
-                    if let Some(state) = state {
-                        tint(&mut image, state.ramp, state.strength);
-                    }
-                    Ok(image)
-                })
-                .transpose()
-        })
-        .await
+        valid_size(size)?;
+        let cover = blocking(move || Ok(paths.iter().find_map(|path| disk_cover(path)))).await?;
+        let Some(cover) = cover else { return Ok(None) };
+        let path = cover.path;
+        let source = Arc::new(cover.bytes);
+        let original_key = raster_key(path.clone(), size, None);
+        loop {
+            let state = cache.tint_state(false);
+            let key = raster_key(path.clone(), size, state);
+            let (hit, original) = {
+                let rasters = cache.rasters.lock().unwrap();
+                (
+                    rasters.images.get(&key).cloned(),
+                    rasters.images.get(&original_key).cloned(),
+                )
+            };
+            if let Some(image) = hit {
+                if cache.tint_state(false) == state {
+                    return Ok(Some(image));
+                }
+                continue;
+            }
+            let permit = cache.decode_slot(size).await?;
+            let source = source.clone();
+            let (original, result) = blocking(move || {
+                let _permit = permit;
+                let original = match original {
+                    Some(image) => image,
+                    None => rgba((*source).clone(), size)?,
+                };
+                let mut result = original.clone();
+                if let Some(state) = state {
+                    tint(&mut result, state.ramp, state.strength);
+                }
+                Ok((original, result))
+            })
+            .await?;
+            {
+                let mut rasters = cache.rasters.lock().unwrap();
+                rasters.put(original_key.clone(), original);
+                if state.is_some() {
+                    rasters.put(key, result.clone());
+                }
+            }
+            if cache.tint_state(false) == state {
+                return Ok(Some(result));
+            }
+        }
     }
 
     /// Return a decoded cover for native image widgets.
@@ -821,6 +852,96 @@ mod tests {
             cache.images.get(&raster_key(source, 48, None)),
             Some(&original)
         );
+    }
+
+    #[tokio::test]
+    async fn offline_cached_cover_reloads_for_new_theme_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::open(
+            dir.path(),
+            &dir.path().join("cache"),
+            tokio::runtime::Handle::current(),
+            crate::BuildInfo::default(),
+        )
+        .unwrap();
+        let cache = &app.core.covers;
+        fs::create_dir_all(cache.dir()).unwrap();
+        let image = image::RgbaImage::from_pixel(1, 1, image::Rgba([100, 120, 140, 200]));
+        let mut png = Cursor::new(Vec::new());
+        image.write_to(&mut png, ImageFormat::Png).unwrap();
+        fs::write(
+            cache_path(cache.dir(), "account", "cover", 48),
+            png.into_inner(),
+        )
+        .unwrap();
+        let original = app
+            .covers()
+            .cached_rgba("account", "cover", 48)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(original.pixels, vec![100, 120, 140, 200]);
+        let mut state = TintState {
+            revision: 1,
+            strength: 100,
+            enabled: true,
+            everywhere: true,
+            ramp: TintRamp {
+                background: [255, 0, 0],
+                accent: [255, 0, 0],
+                foreground: [255, 0, 0],
+            },
+        };
+        cache.rasters.lock().unwrap().theme = Some(state);
+        let red = app
+            .covers()
+            .cached_rgba("account", "cover", 48)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(red.pixels, vec![255, 0, 0, 200]);
+        state.revision += 1;
+        state.ramp = TintRamp {
+            background: [0, 0, 255],
+            accent: [0, 0, 255],
+            foreground: [0, 0, 255],
+        };
+        cache.rasters.lock().unwrap().theme = Some(state);
+        let blue = app
+            .covers()
+            .cached_rgba("account", "cover", 48)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(blue.pixels, vec![0, 0, 255, 200]);
+        state.strength = 0;
+        cache.rasters.lock().unwrap().theme = Some(state);
+        assert_eq!(
+            app.covers()
+                .cached_rgba("account", "cover", 48)
+                .await
+                .unwrap(),
+            Some(original)
+        );
+    }
+
+    #[test]
+    fn grid_only_scope_leaves_player_and_blur_untinted() {
+        let directory = tempfile::tempdir().unwrap();
+        let cache = Cache::new(directory.path());
+        cache.rasters.lock().unwrap().theme = Some(TintState {
+            revision: 1,
+            strength: 100,
+            enabled: true,
+            everywhere: false,
+            ramp: TintRamp {
+                background: [0; 3],
+                accent: [128; 3],
+                foreground: [255; 3],
+            },
+        });
+        assert!(cache.tint_state(false).is_some());
+        assert!(cache.tint_state(true).is_none());
     }
 
     #[test]
