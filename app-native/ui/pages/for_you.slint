@@ -5,6 +5,7 @@ import { Connection } from "onboarding.slint";
 
 export struct PersonalShelf { title: string, subtitle: string, albums: bool, has-repeat-albums: bool, rows: [RecordTile] }
 export global ForYouModel {
+    in-out property <string> shelf-account;
     in-out property <[PersonalShelf]> shelves;
     in-out property <string> account;
     in-out property <string> error;

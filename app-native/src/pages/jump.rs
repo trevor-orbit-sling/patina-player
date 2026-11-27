@@ -496,7 +496,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 .get_rows()
                 .iter()
                 .enumerate()
-                .filter(|(_, row)| !row.cover.is_empty() && row.art.size().width == 0)
+                .filter(|(_, row)| !row.cover.is_empty())
                 .map(|(index, row)| (index, row.cover.to_string()))
                 .collect();
             if !covers.is_empty() {

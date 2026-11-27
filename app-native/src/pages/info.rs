@@ -146,6 +146,22 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         });
     });
     let worker = ctx.clone();
+    let weak = ui.as_weak();
+    ui.global::<InfoModel>().on_retint(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let info = ui.global::<InfoModel>();
+        if info.get_kind() != "album" || info.get_id().is_empty() {
+            return;
+        }
+        let id = info.get_id().to_string();
+        worker.submit(move |app, view| async move {
+            tokio::spawn(async move {
+                let _ = fetch(&app, &view, "album".into(), id).await;
+            });
+            Ok(())
+        });
+    });
+    let worker = ctx.clone();
     ui.global::<InfoModel>().on_external(move |url| {
         let url = url.to_string();
         worker.submit(move |app, _| async move { app.info().open_external(url) });

@@ -6,6 +6,7 @@ export struct RecordTile {
 }
 export struct HomeShelf { title: string, route: string, albums: [RecordTile] }
 export global HomeModel {
+    in-out property <string> shelf-account;
     in-out property <[HomeShelf]> shelves;
     in-out property <bool> loading: true;
     in-out property <string> error;

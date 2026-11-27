@@ -76,6 +76,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             source.clone(),
             day,
             ui.global::<Shell>().get_library_revision(),
+            ui.global::<pp_ui::NowPlayingModel>().get_art_revision(),
         );
         if !force && last.borrow().as_ref() == Some(&key) {
             return;
@@ -148,12 +149,19 @@ async fn present(
             return;
         }
         let page = ui.global::<ForYouModel>();
+        let previous = if page.get_shelf_account() == account {
+            page.get_shelves()
+        } else {
+            Default::default()
+        };
+        page.set_shelf_account(account.into());
         let mut seen_tracks = std::collections::HashSet::new();
         page.set_shelves(model(
             shelves
                 .into_iter()
                 .map(|shelf| {
                     let (title, subtitle) = labels(shelf.kind);
+                    let old = previous.iter().find(|row| row.title == title);
                     PersonalShelf {
                         title: title.into(),
                         subtitle: subtitle.into(),
@@ -165,6 +173,11 @@ async fn present(
                                 .into_iter()
                                 .map(|entry| match entry {
                                     PersonalEntry::Album(a) => RecordTile {
+                                        art: old
+                                            .as_ref()
+                                            .and_then(|s| s.rows.iter().find(|row| row.id == a.id))
+                                            .map(|row| row.art)
+                                            .unwrap_or_default(),
                                         id: a.id.into(),
                                         title: a.title.into(),
                                         artist: a.artist.into(),
@@ -173,6 +186,11 @@ async fn present(
                                         ..Default::default()
                                     },
                                     PersonalEntry::Track(t) => RecordTile {
+                                        art: old
+                                            .as_ref()
+                                            .and_then(|s| s.rows.iter().find(|row| row.id == t.id))
+                                            .map(|row| row.art)
+                                            .unwrap_or_default(),
                                         first_occurrence: seen_tracks.insert(t.id.clone()),
                                         id: t.id.into(),
                                         title: t.title.into(),

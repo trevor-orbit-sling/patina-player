@@ -127,25 +127,46 @@ async fn read(app: &App, view: &View, source: &str) -> Result<(), Failure> {
             return;
         }
         let home = ui.global::<HomeModel>();
+        let previous = if home.get_shelf_account() == target {
+            home.get_shelves()
+        } else {
+            Default::default()
+        };
+        home.set_shelf_account(target.into());
         home.set_shelves(model(
             shelves
                 .into_iter()
-                .map(|(title, route, albums)| HomeShelf {
-                    title: title.into(),
-                    route: route.into(),
-                    albums: model(
-                        albums
-                            .into_iter()
-                            .map(|(id, title, artist, artist_id, favourite)| RecordTile {
-                                id: id.into(),
-                                title: title.into(),
-                                artist: artist.into(),
-                                artist_id: artist_id.into(),
-                                favourite,
-                                ..Default::default()
-                            })
-                            .collect(),
-                    ),
+                .map(|(title, route, albums)| {
+                    let old = previous
+                        .iter()
+                        .find(|shelf| shelf.title == title && shelf.route == route);
+                    HomeShelf {
+                        title: title.into(),
+                        route: route.into(),
+                        albums: model(
+                            albums
+                                .into_iter()
+                                .map(|(id, title, artist, artist_id, favourite)| {
+                                    let art = old
+                                        .as_ref()
+                                        .and_then(|shelf| {
+                                            shelf.albums.iter().find(|row| row.id == id)
+                                        })
+                                        .map(|row| row.art)
+                                        .unwrap_or_default();
+                                    RecordTile {
+                                        id: id.into(),
+                                        title: title.into(),
+                                        artist: artist.into(),
+                                        artist_id: artist_id.into(),
+                                        favourite,
+                                        art,
+                                        ..Default::default()
+                                    }
+                                })
+                                .collect(),
+                        ),
+                    }
                 })
                 .collect(),
         ));

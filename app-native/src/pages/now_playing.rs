@@ -92,14 +92,23 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     ui.global::<NowPlayingModel>().on_load(move |id| {
         let Some(ui) = weak.upgrade() else { return };
         let source = ui.global::<pp_ui::Connection>().get_active_id();
-        let key = (source, id.clone(), ui.global::<NowPlayingModel>().get_art_revision());
+        let key = (
+            source,
+            id.clone(),
+            ui.global::<NowPlayingModel>().get_art_revision(),
+        );
         let needs_art = requested_art.borrow().as_ref() != Some(&key);
         let revision = key.2;
         if needs_art {
-            let changed_track = requested_art.borrow().as_ref().is_none_or(|(old_source, old_id, _)| old_source != &key.0 || old_id != &key.1);
+            let changed_track = requested_art
+                .borrow()
+                .as_ref()
+                .is_none_or(|(old_source, old_id, _)| old_source != &key.0 || old_id != &key.1);
             let direction = (directions.hash_one((&key.0, &key.1)) % 16) as i32;
             ui.global::<NowPlayingModel>().set_direction(direction);
-            if changed_track { ui.global::<NowPlayingModel>().set_cover(Default::default()); }
+            if changed_track {
+                ui.global::<NowPlayingModel>().set_cover(Default::default());
+            }
             if requested_art
                 .borrow()
                 .as_ref()

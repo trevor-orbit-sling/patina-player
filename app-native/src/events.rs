@@ -167,6 +167,8 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                     view.update(move |ui| {
                         pages::appearance::paint(&ui, &payload, &prefs);
                         if refresh {
+                            let player = ui.global::<pp_ui::NowPlayingModel>();
+                            player.set_art_revision(player.get_art_revision().wrapping_add(1));
                             let shell = ui.global::<Shell>();
                             let page = shell.get_page();
                             if [
@@ -203,8 +205,15 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                             if shell.get_queue_open() {
                                 ui.global::<pp_ui::QueueModel>().invoke_refresh();
                             }
-                            let player = ui.global::<pp_ui::NowPlayingModel>();
-                            player.set_art_revision(player.get_art_revision().wrapping_add(1));
+                            if ui.global::<pp_ui::WindowChrome>().get_jump_open() {
+                                ui.global::<pp_ui::JumpModel>().invoke_load_art();
+                            }
+                            ui.global::<pp_ui::InfoModel>().invoke_retint();
+                            let next = player.get_next_art_id();
+                            if !next.is_empty() {
+                                player.set_next_art_id(Default::default());
+                                player.invoke_load_next(next);
+                            }
                             let id = ui.global::<Playback>().get_queue_id();
                             if !id.is_empty() {
                                 player.invoke_load(id);

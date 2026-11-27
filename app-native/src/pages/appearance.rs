@@ -302,10 +302,20 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 ));
             }
             let mut settings = serde_json::to_value(payload.settings).expect("serialize settings");
-            settings[&key] = if key == "instant" || key == "ignoreSurfaces" || key == "matchOmarchy" || key == "tintArtwork" || key == "tintEverywhere" {
+            settings[&key] = if key == "instant"
+                || key == "ignoreSurfaces"
+                || key == "matchOmarchy"
+                || key == "tintArtwork"
+                || key == "tintEverywhere"
+            {
                 (value == "true").into()
             } else if key == "tintStrength" {
-                (value.parse::<f32>().unwrap_or(100.0).round().clamp(0.0, 100.0) as u8).into()
+                (value
+                    .parse::<f32>()
+                    .unwrap_or(100.0)
+                    .round()
+                    .clamp(0.0, 100.0) as u8)
+                    .into()
             } else {
                 value.into()
             };
