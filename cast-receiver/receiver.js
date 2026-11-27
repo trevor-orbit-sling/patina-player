@@ -7,14 +7,22 @@ function startCast() {
   const events = caf.events.EventType;
   let idleTimer;
 
+  // CAF's getters throw while a new LOAD replaces the media element. A throw in
+  // a player event handler makes CAF stop playback, so never let one escape.
+  function safe(read, fallback) {
+    try { return read(); } catch { return fallback; }
+  }
+
   function updateTime() {
-    const duration = player.getDurationSec();
-    tick(player.getCurrentTimeSec(), duration > 0 ? duration : player.getMediaInformation()?.duration);
+    const media = safe(() => player.getMediaInformation(), null);
+    if (!media) return;
+    const duration = safe(() => player.getDurationSec(), 0);
+    tick(safe(() => player.getCurrentTimeSec(), 0), duration > 0 ? duration : media.duration);
   }
 
   function update(status) {
-    const media = status?.media || player.getMediaInformation();
-    const state = status?.playerState || player.getPlayerState();
+    const media = status?.media || safe(() => player.getMediaInformation(), null);
+    const state = status?.playerState || safe(() => player.getPlayerState(), "IDLE");
     if (!media || state === "IDLE") {
       // A sender may finish one LOAD just before delivering the next.
       idleTimer ??= setTimeout(() => { show(null, null, "IDLE"); idleTimer = null; }, 400);
@@ -22,9 +30,9 @@ function startCast() {
     }
     clearTimeout(idleTimer);
     idleTimer = null;
-    const queue = player.getQueueManager();
-    const items = queue?.getItems() || [];
-    const index = queue?.getCurrentItemIndex() ?? -1;
+    const queue = safe(() => player.getQueueManager(), null);
+    const items = safe(() => queue?.getItems(), null) || [];
+    const index = safe(() => queue?.getCurrentItemIndex(), -1) ?? -1;
     let next = items.find(item => item.itemId != null && item.itemId === status?.preloadedItemId);
     if (!next && index >= 0) {
       const repeat = status?.repeatMode;
@@ -35,9 +43,12 @@ function startCast() {
     updateTime();
   }
 
-  player.addEventListener(events.MEDIA_STATUS, event => update(event.mediaStatus));
-  player.addEventListener(events.MEDIA_INFORMATION_CHANGED, () => update());
-  player.addEventListener(events.TIME_UPDATE, updateTime);
+  const guard = handler => event => {
+    try { handler(event); } catch (error) { console.error("Patina receiver", error); }
+  };
+  player.addEventListener(events.MEDIA_STATUS, guard(event => update(event.mediaStatus)));
+  player.addEventListener(events.MEDIA_INFORMATION_CHANGED, guard(() => update()));
+  player.addEventListener(events.TIME_UPDATE, guard(updateTime));
   const options = new caf.CastReceiverOptions();
   options.mediaElement = document.getElementById("audio");
   const commands = caf.messages.Command;
