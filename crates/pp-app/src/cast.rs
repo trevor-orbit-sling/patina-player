@@ -10,8 +10,20 @@ struct Backend {
     connect: fn(&Device) -> pp_cast::Result<Box<dyn Renderer>>,
 }
 
-// Backends are registered here so the same list drives discovery and connection.
-const BACKENDS: &[(Protocol, Backend)] = &[];
+impl Backend {
+    const fn new<R: Renderer + 'static>() -> Self {
+        Self {
+            discover: R::discover,
+            connect: |device| {
+                R::connect(device).map(|renderer| Box::new(renderer) as Box<dyn Renderer>)
+            },
+        }
+    }
+}
+
+// One list drives discovery and connection.
+const BACKENDS: &[(Protocol, Backend)] =
+    &[(Protocol::GoogleCast, Backend::new::<pp_cast::GoogleCast>())];
 
 fn failed(message: &'static str) -> Failure {
     Failure::new("play-on", message)
