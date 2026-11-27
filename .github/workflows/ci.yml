@@ -1,32 +1,39 @@
-name: CI
+name: Native CI
 
-on:
-  push:
-  pull_request:
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: 4
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
 
 jobs:
   check:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: app/pnpm-lock.yaml
-      - name: Install Linux desktop build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev appstream
-      - name: Install Rust tools
-        run: cargo install just --locked && cargo install cargo-deny --locked
-      - name: Install UI dependencies
-        run: cd app && pnpm install --frozen-lockfile
-      - name: Validate release metadata and scripts
+      - name: Install native build and test dependencies
         run: |
-          appstreamcli validate --pedantic --no-net --override=cid-contains-uppercase-letter=info packaging/io.github.trevororbitsling.PatinaPlayer.metainfo.xml
-          bash -n scripts/release.sh scripts/install-test.sh
-      - name: Check workspace
-        run: just check
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential ca-certificates curl pkg-config \
+            cmake clang libclang-dev libasound2-dev libpipewire-0.3-dev libdbus-1-dev \
+            libglib2.0-dev libfontconfig1-dev libegl-dev libwayland-dev libx11-dev libxkbcommon-x11-dev \
+            ffmpeg appstream
+      - name: Select repository Rust toolchain
+        run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Lint native app and crates
+        run: cargo clippy --locked --workspace --exclude patina-player --all-targets -- -D warnings
+      - name: Test native app and crates
+        run: cargo test --locked --workspace --exclude patina-player
+      - name: Audit dependencies
+        run: |
+          cargo install --locked cargo-deny --version 0.22.0
+          cargo deny --locked --exclude patina-player check
+      - name: Validate AppStream metadata
+        run: appstreamcli validate --pedantic --no-net --override=cid-contains-uppercase-letter=info packaging/*.metainfo.xml
