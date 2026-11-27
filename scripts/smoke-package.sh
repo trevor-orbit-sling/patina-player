@@ -32,4 +32,4 @@ esac
 command -v patina-player-native
 mkdir -p /proof
 export LIBGL_ALWAYS_SOFTWARE=1
-timeout 45s xvfb-run -a bash /patina/scripts/xvfb-launch-check.sh "$1"
+timeout 45s xvfb-run -a -s '-screen 0 1600x900x24' bash /patina/scripts/xvfb-launch-check.sh "$1"
