@@ -7,7 +7,6 @@ const FORMAT: pp_audio::AudioSpec = pp_audio::AudioSpec {
     rate: PCM_RATE,
 };
 const PCM_BLOCK: Duration = Duration::from_millis(10);
-const SAMPLES_PER_BLOCK: usize = PCM_RATE as usize * PCM_CHANNELS / 100;
 
 impl Entry {
     fn receiver_media(&self, input: Input) -> pp_cast::Media {
@@ -125,7 +124,7 @@ impl Playback {
         engine.output = None;
         let sink = engine
             .audio
-            .stream_output(FORMAT, &self.spectrum)
+            .stream_output(remote.format, &self.spectrum)
             .map_err(output_error)?;
         if remote.input == Input::Pcm {
             remote.output = Some(sink);
@@ -133,6 +132,7 @@ impl Playback {
         self.remote_status = status;
         self.view.renderer = Some(remote.device.clone());
         self.view.receiver_waiting = remote.waiting;
+        self.view.receiver_pairing.clone_from(&remote.pairing);
         self.remote = Some(remote);
         // The next snapshot publishes the same public queue and the new output together.
         self.view.seek_revision += 1;
@@ -184,6 +184,7 @@ impl Playback {
         self.remote = None;
         self.view.renderer = None;
         self.view.receiver_waiting = false;
+        self.view.receiver_pairing = None;
         self.view.volume = original_volume;
         self.view.muted = original_muted;
         self.stopped = was_stopped;
@@ -507,6 +508,10 @@ impl Playback {
     pub(super) fn pump_remote(&mut self) -> Result<(), Failure> {
         let remote = self.remote.as_mut().expect("remote route");
         let status = remote.poll()?;
+        if self.view.receiver_pairing != remote.pairing {
+            self.view.receiver_pairing.clone_from(&remote.pairing);
+            self.dirty = true;
+        }
         if remote.waiting != self.view.receiver_waiting {
             self.view.receiver_waiting = remote.waiting;
             engine_pause(
@@ -565,7 +570,8 @@ impl Playback {
             let now = Instant::now();
             if now >= remote.render_at {
                 remote.render_at = (remote.render_at + PCM_BLOCK).max(now - PCM_BLOCK);
-                let mut samples = vec![0; SAMPLES_PER_BLOCK];
+                let frames_per_block = remote.format.rate as usize / 100;
+                let mut samples = vec![0; frames_per_block * remote.format.channels];
                 let frames = sink.render(&mut samples);
                 if frames > 0 || self.view.status == Status::Playing {
                     remote.audio(samples)?;

@@ -1,0 +1,84 @@
+Casting changes on main 2b3f498, before the upstream removal of style import.
+$ just native-interactions --replay interaction-pp-headless-final-casting-all
+[headless] before: nothing is mounted under /tmp/pp-headless-hzVnt6
+PASS light Now Playing hover, idle fade, movement, keyboard, popover, queue and collapse
+PASS light 40 px library bar and scroll tint in both directions
+PASS light keyboard and pointer customisation, all seven items, Jump styles, reorder, real restart and reset
+PASS dark Now Playing hover, idle fade, movement, keyboard, popover, queue and collapse
+PASS dark 40 px library bar and scroll tint in both directions
+PASS dark keyboard and pointer customisation, all seven items, Jump styles, reorder, real restart and reset
+PASS Next up preview plays its displayed track
+PASS server activity shows requests, receives keyboard focus, expires live and reopens idle
+PASS For You light tile opens while paused, shelf play/shuffle/queue and keyboard
+PASS For You dark tile opens while playing, shelf play/shuffle/queue and keyboard
+PASS equaliser moves in playback and stays still when paused or under reduced motion
+PASS ordinary playing-row background, plain pointer click, keyboard row, Ctrl/Shift multi-selection
+PASS Playing: sidebar, album tile, track row, transport, Now Playing, lyrics cog, settings; track unchanged
+PASS Paused: sidebar, album tile, track row, transport, Now Playing, lyrics cog, settings; track unchanged
+PASS Playing after title drag: Artists received the first press
+PASS Playing after click-to-focus on title bar: Albums received the first press
+PASS Playing after Alt+Tab away and click-to-focus: Artists received the first press
+PASS Playing after Alt+Tab and stationary title click: Albums received the first press
+PASS Paused after title drag: Artists received the first press
+PASS Paused after click-to-focus on title bar: Albums received the first press
+PASS Paused after Alt+Tab away and click-to-focus: Artists received the first press
+PASS Paused after Alt+Tab and stationary title click: Albums received the first press
+PASS normal pointer enter: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS normal Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+PASS normal Alt+Tab then motion: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS normal paused Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+PASS maximised pointer enter: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS maximised Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+PASS maximised Alt+Tab then motion: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS maximised paused Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+PASS Playing after edge resize: Artists received the first click
+PASS resized pointer enter: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS resized Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+PASS resized Alt+Tab then motion: Artists, Wayland (116.0, 248.0), Slint (116.0, 248.0)
+PASS resized paused Alt+Tab stationary: Albums, Wayland (116.0, 212.0), Slint (116.0, 212.0)
+PASS legacy immersive preference migrated in the saved profile
+PASS Open album: first click selects, arrows, row menu and double-click plays
+PASS Open artist: first click selects, arrows, row menu and double-click plays
+PASS Next up click: playback, seek, collapse, sidebar
+PASS Next up drag off: playback, seek, collapse, sidebar
+PASS Next up double-click: playback, seek, collapse, sidebar
+PASS Next up replace during press: playback, seek, collapse, sidebar
+PASS Next up remove during press: playback, seek, collapse, sidebar
+PASS Next click: playback, seek, collapse, sidebar
+PASS Next drag off: playback, seek, collapse, sidebar
+PASS Next double-click: playback, seek, collapse, sidebar
+PASS Next replace during press: playback, seek, collapse, sidebar
+PASS Next remove during press: playback, seek, collapse, sidebar
+PASS waveform click
+PASS waveform drag and keyboard seek
+PASS play, pause, next, previous, shuffle and repeat
+PASS mute, volume, favourite and spectrum
+PASS quality and credits, Escape and outside dismissal
+PASS empty lyrics keep the lyrics layout
+PASS collapse button and Escape
+PASS seek while queue is open
+PASS first library clicks after pointer entry and collapse
+PASS first library clicks after Ctrl+N and Escape
+PASS first library clicks after Back
+PASS Jump navigation clears a live Now Playing popup
+PASS titlebar drag, window menu and double-click maximise/restore
+PASS Jump Enter opens the selected top hit and Tab, Down, Enter opens the next album
+PASS Jump scope wrapping, chip click, empty scopes and selection after query refresh
+PASS Jump Escape restores focus, outside and Close dismiss, and back/forward work
+PASS Home, album grid/list, filter, album actions and artist popover
+PASS artist, album artist, genre and playlist routes
+PASS tracks filter, click selection, row menu and double-click playback
+PASS queue menu/clear, compact transport, seek and playback
+PASS server switcher, server editor and confirmation, settings tabs, toggles, style error and toast
+PASS diagonal seek at minimum size
+PASS narrow queue outside dismissal and collapse
+PASS first album click after collapse with an overlay queue
+PASS title bar minimise
+PASS Lyrics left, waveform and lyric seeks, full list, offset, Escape and collapse
+PASS Over colour, waveform and lyric seeks, full list, offset, Escape and collapse
+PASS Under cover, waveform and lyric seeks, full list, offset, Escape and collapse
+PASS Next up keeps the reading layout through loading, empty and synced states
+PASS narrow long CJK lyrics and reduced-motion cue advance and exit
+[headless] after: nothing is mounted under /tmp/pp-headless-hzVnt6
+
+Exit status: 0

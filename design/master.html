@@ -2036,6 +2036,7 @@ function gallery() {
         ].map(([glyph, name, detail, state]) => `<button class="pp-menu__item pp-play-on-row" aria-pressed="${state === 'check'}">
           <span class="pp-play-on-glyph">${icon(glyph)}</span><span class="pp-qrow__text"><span class="pp-qrow__title">${name}</span><span class="pp-qrow__sub">${detail}</span></span>${state ? icon(state) : ''}
         </button>`).join('')}
+        <button class="pp-menu__item">${icon('settings')}<span class="pp-menu__label">Casting settings</span></button>
       </div></div>`, 'Tab reaches the receivers. Escape closes the picker and returns focus to the trigger.'),
     spec('Menu', `<div class="pp-menu" role="menu" aria-label="Menu specimen" style="position:static">${menuItems(TRACK_MENU).replace('pp-menu__item"', 'pp-menu__item is-hover"')}</div>`, 'Right-click any album, track or queue row on this page to open the live one. Arrow keys move, a letter jumps, Esc closes and focus goes back.'),
     spec('Messages', `<div class="pp-stack" style="inline-size:100%"><div class="pp-banner" role="alert">${icon('cloud-off')}<span class="pp-banner__text">Can’t reach Home server. Your library is still here; streaming is paused.</span><button class="pp-btn">Try again</button></div>

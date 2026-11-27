@@ -123,6 +123,12 @@ impl App {
         if self.core.accounts.id().is_some() {
             player::warm(self);
             server::start_sync(self)?;
+            let app = self.clone();
+            self.core.runtime.spawn(async move {
+                if let Err(error) = app.cast().restore_default().await {
+                    app.publish(Event::PlayerError(error));
+                }
+            });
         }
         Ok(())
     }

@@ -9,6 +9,9 @@ export struct ReceiverRow {
     title: string,
     detail: string,
     kind: ReceiverKind,
+    protocol: string,
+    remembered: bool,
+    paired: bool,
 }
 
 export global PlayOnModel {
@@ -18,6 +21,14 @@ export global PlayOnModel {
     in-out property <string> playback-detail;
     in-out property <bool> playing;
     in-out property <bool> waiting;
+    in-out property <string> pairing-code;
+    in-out property <string> pairing-status;
+    in-out property <string> default-output;
+    in-out property <string> snapcast-server;
+    in-out property <string> snapcast-source;
+    in-out property <string> snapcast-stream: "Patina";
+    in-out property <int> snapcast-rate: 1;
+    in-out property <int> snapcast-channels: 1;
     in-out property <bool> searching;
     in-out property <bool> switching;
     in-out property <string> pending-id;
@@ -27,6 +38,12 @@ export global PlayOnModel {
     in-out property <int> tv-screen;
     callback set-tv-screen(int);
     callback discover();
+    callback default-device(string);
+    callback forget-device(string);
+    callback manual-device(int, string);
+    callback save-snapcast(string, string, string, int, int);
+    callback forget-pairing(string);
+    callback open-music-assistant(string);
     callback select(string);
 }
 
@@ -192,7 +209,8 @@ export component PlayOnControl inherits Rectangle {
                                     row := OutputRow {
                                         title: receiver.title;
                                         detail: self.pending ? "Connecting…" : self.failed ? "Couldn’t connect"
-                                            : self.waiting ? root.waiting-label
+                                            : self.waiting ? (PlayOnModel.pairing-status == "Connected"
+                                                ? "Connected · Choose Patina live input" : root.waiting-label)
                                             : receiver.detail + (self.selected ? " · " + PlayOnModel.playback-detail : "");
                                         icon: receiver.kind == ReceiverKind.tv ? Icons.tv
                                             : receiver.kind == ReceiverKind.speaker-group ? Icons.speaker-group

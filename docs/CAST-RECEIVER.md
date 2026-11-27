@@ -12,6 +12,8 @@ Trevor has registered **Patina Player** as an unpublished Custom Web Receiver. I
 
 In **Settings → Casting**, choose Patina, Patina with lyrics, or Google standard. The choice applies the next time Patina connects. The Patina modes launch `A9E4F378`. Google standard uses `CC1AD845`, which also takes over if the Patina launch fails.
 
+Use **Find devices** to discover Chromecast on your local network. If discovery misses the device, choose **Google Cast** under **Add by address** and enter the receiver’s IP address. The sender uses CastV2 on TCP 8009 unless you enter a port. [Google Cast discovery](https://developers.google.com/cast/docs/discovery)
+
 Keep the existing music metadata (`metadataType: 3`, `title`, `artist`, `albumName`, `images[].url`). Send optional fields on **`media.customData`** for each item, including a retry in a different format. Report the quality actually playing.
 
 ```json

@@ -35,6 +35,7 @@ podman build -t localhost/patina-sendspin-proof-player:9.1.0 -f "$root/proofs/se
 podman pod create --name "$pod" --network "$network"
 podman run --detach --pod "$pod" --name "$server_container" \
     --env PP_SENDSPIN_APPROVAL_DELAY="$approval_delay" \
+    --env PP_SENDSPIN_PAIRING="${PP_SENDSPIN_PAIRING:-0}" \
     --volume "$tmpdir/state:/proof/state:ro,z" \
     localhost/patina-sendspin-proof-server:11.0.0
 podman run --detach --pod "$pod" --name "$player_container" localhost/patina-sendspin-proof-player:9.1.0
@@ -71,3 +72,7 @@ grep -q 'Stream STARTED' "$logs/player.log"
 
 grep -q "approved source after $approval_delay seconds on its original connection" "$logs/server.log"
 test "$(grep -c 'Patina connection #' "$logs/server.log")" -eq 1
+
+if [ "${PP_SENDSPIN_PAIRING:-0}" = 1 ]; then
+    grep -q "paired Patina on its open socket" "$logs/server.log"
+fi

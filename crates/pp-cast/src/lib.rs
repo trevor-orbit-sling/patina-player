@@ -12,14 +12,14 @@ pub const PCM_CHANNELS: usize = 2;
 mod sendspin;
 pub use sendspin::Sendspin;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Protocol {
     GoogleCast,
     Sendspin,
     Snapcast,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum DeviceKind {
     Tv,
     Speaker,
@@ -69,7 +69,7 @@ fn receiver_names_keep_friendly_text_and_fall_back_for_raw_identifiers() {
     assert_eq!(friendly_name("  ", "Google Nest Mini"), "Google Nest Mini");
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Device {
     pub id: String,
     pub name: String,
@@ -100,6 +100,13 @@ pub struct TvMetadata {
     pub quality: Option<String>,
     pub fallback_quality: Option<String>,
     pub lyrics: Vec<TimedLine>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Pairing {
+    Code(String),
+    Paired,
+    Connected,
 }
 
 #[derive(Clone)]
@@ -158,6 +165,10 @@ pub trait Renderer: Send {
 
     fn input(&self) -> Input;
 
+    fn pcm_format(&self) -> (u32, usize) {
+        (PCM_RATE, PCM_CHANNELS)
+    }
+
     /// Replace the current item. The application advances its queue on an Ended status.
     /// PCM renderers may report metadata here while Patina continues to own the audio clock.
     fn load(&mut self, media: &Media, position: Duration, autoplay: bool) -> Result<()>;
@@ -194,6 +205,10 @@ pub trait Renderer: Send {
 
     fn waiting_for_approval(&self) -> bool {
         false
+    }
+
+    fn pairing(&self) -> Option<Pairing> {
+        None
     }
 
     /// Stop the current output before returning success, including any known playout tail.

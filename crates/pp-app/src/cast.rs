@@ -9,27 +9,16 @@ use std::{
 
 pub use pp_cast::{Device, DeviceKind, Protocol, TvScreen};
 
-struct Backend {
-    discover: fn(Duration) -> pp_cast::Result<Vec<Device>>,
-    connect: fn(&Device) -> pp_cast::Result<Box<dyn Renderer>>,
-}
+mod settings;
+pub use pp_cast::Pairing;
+pub use settings::{CastingSettings, SnapcastSettings, device_key};
 
-impl Backend {
-    const fn new<R: Renderer + 'static>() -> Self {
-        Self {
-            discover: R::discover,
-            connect: |device| {
-                R::connect(device).map(|renderer| Box::new(renderer) as Box<dyn Renderer>)
-            },
-        }
-    }
-}
+type Discover = fn(Duration) -> pp_cast::Result<Vec<Device>>;
 
-// One list drives discovery and connection.
-const BACKENDS: &[(Protocol, Backend)] = &[
-    (Protocol::GoogleCast, Backend::new::<pp_cast::GoogleCast>()),
-    (Protocol::Sendspin, Backend::new::<pp_cast::Sendspin>()),
-    (Protocol::Snapcast, Backend::new::<pp_cast::Snapcast>()),
+const DISCOVERY: &[Discover] = &[
+    pp_cast::GoogleCast::discover,
+    pp_cast::Sendspin::discover,
+    pp_cast::Snapcast::discover,
 ];
 
 fn failed(message: &'static str) -> Failure {
@@ -147,10 +136,10 @@ impl CastApi<'_> {
             }
             return devices;
         }
-        let tasks: Vec<_> = BACKENDS
+        let tasks: Vec<_> = DISCOVERY
             .iter()
-            .map(|(_, backend)| {
-                tokio::task::spawn_blocking(|| (backend.discover)(Duration::from_millis(1200)))
+            .map(|&discover| {
+                tokio::task::spawn_blocking(move || discover(Duration::from_millis(1200)))
             })
             .collect();
         let mut devices = Vec::new();
@@ -197,37 +186,61 @@ impl CastApi<'_> {
         {
             return Ok(());
         }
-        let backend = BACKENDS
-            .iter()
-            .find(|(protocol, _)| *protocol == device.protocol)
-            .ok_or_else(|| failed("This receiver type is unavailable."))?;
+        let snapcast = self.settings().snapcast;
+        let snap_source = if device.protocol == Protocol::Snapcast {
+            self.snapcast_source().await?
+        } else {
+            None
+        };
+        let profile = self.0.core.settings.directory().to_owned();
+        let remembered = device.clone();
         let screen = self.tv_screen();
         let app = Arc::downgrade(&self.0.core);
         let runtime = self.0.core.runtime.clone();
         let session = tokio::task::spawn_blocking(move || {
-            let (renderer, screen): (Box<dyn Renderer>, _) =
-                if device.protocol == Protocol::GoogleCast {
+            let connect_error =
+                |_| failed("Could not connect. Check that the receiver is still online.");
+            let (renderer, screen): (Box<dyn Renderer>, _) = match device.protocol {
+                Protocol::GoogleCast => {
                     let renderer = pp_cast::GoogleCast::connect_with_screen(&device, screen)
-                        .map_err(|_| {
-                            failed("Could not connect. Check that the receiver is still online.")
-                        })?;
+                        .map_err(connect_error)?;
                     let presentation = renderer.uses_patina_screen().then_some(CastScreen {
                         app,
                         runtime,
                         show_lyrics: screen == TvScreen::Lyrics,
                     });
                     (Box::new(renderer), presentation)
-                } else {
-                    let renderer = (backend.1.connect)(&device).map_err(|_| {
-                        failed("Could not connect. Check that the receiver is still online.")
-                    })?;
-                    (renderer, None)
-                };
+                }
+                Protocol::Sendspin => (
+                    Box::new(
+                        pp_cast::Sendspin::connect_with_profile(&device, &profile)
+                            .map_err(connect_error)?,
+                    ),
+                    None,
+                ),
+                Protocol::Snapcast => (
+                    Box::new(
+                        pp_cast::Snapcast::connect_configured(
+                            &device,
+                            snap_source,
+                            &snapcast.stream,
+                            snapcast.rate,
+                            snapcast.channels,
+                        )
+                        .map_err(connect_error)?,
+                    ),
+                    None,
+                ),
+            };
             Remote::start_with_screen(device, renderer, screen)
         })
         .await
         .map_err(|_| failed("Could not start the receiver connection."))??;
-        self.0.core.control.route(Some(session)).await
+        self.0.core.control.route(Some(session)).await?;
+        if let Err(error) = self.remember(remembered).await {
+            tracing::warn!(message = %error.message, "Could not remember casting output");
+        }
+        Ok(())
     }
 
     pub async fn local(&self) -> Result<(), Failure> {
@@ -292,6 +305,7 @@ pub(crate) const RECONNECTING: &str = "receiver-reconnecting";
 enum Update {
     State(u64, Status),
     Waiting(bool),
+    Pairing(Option<Pairing>),
     Failed(bool),
 }
 
@@ -302,6 +316,8 @@ pub(crate) struct Remote {
     pub preview: Option<String>,
     pub patina_screen: bool,
     pub waiting: bool,
+    pub pairing: Option<Pairing>,
+    pub format: pp_audio::AudioSpec,
     pub local_volume: f32,
     pub local_muted: bool,
     pub output: Option<pp_audio::StreamOutput>,
@@ -327,6 +343,10 @@ impl Remote {
         let patina_screen = screen.is_some();
         let input = renderer.input();
         let waiting = renderer.waiting_for_approval();
+        let pairing = renderer.pairing();
+        let (rate, channels) = renderer.pcm_format();
+        let format = pp_audio::AudioSpec { rate, channels };
+        let mut last_pairing = pairing.clone();
         let poll_every = match input {
             Input::MediaUrl => Duration::from_millis(400),
             Input::Pcm => Duration::from_millis(100),
@@ -381,6 +401,11 @@ impl Remote {
                             }
                             if result.is_ok() && std::time::Instant::now() >= next_poll {
                                 next_poll = std::time::Instant::now() + poll_every;
+                                let pairing = renderer.pairing();
+                                if pairing != last_pairing {
+                                    last_pairing.clone_from(&pairing);
+                                    let _ = updates.send(Update::Pairing(pairing));
+                                }
                                 match renderer.poll() {
                                     Ok(Some(status)) => {
                                         reported_loss = false;
@@ -422,6 +447,8 @@ impl Remote {
             preview: None,
             patina_screen,
             waiting,
+            pairing,
+            format,
             local_volume: 1.0,
             local_muted: false,
             output: None,
@@ -462,6 +489,7 @@ impl Remote {
                     return Err(failed("The receiver connection ended."));
                 }
                 Ok(Update::Waiting(waiting)) => self.waiting = waiting,
+                Ok(Update::Pairing(pairing)) => self.pairing = pairing,
                 Ok(Update::State(serial, status)) if serial == self.serial => latest = Some(status),
                 Ok(Update::State(..)) => {}
                 Err(mpsc::TryRecvError::Empty) => return Ok(latest),

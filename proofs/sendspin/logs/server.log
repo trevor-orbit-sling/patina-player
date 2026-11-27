@@ -4,13 +4,15 @@ INFO REFERENCE aiosendspin=11.0.0
 INFO REFERENCE server started with strict compliance and delayed isolated approval
 INFO Patina connection #1
 INFO waiting 180 seconds before enabling source
+INFO [hxpHuw8F146i6PTaVjwd1FdRudZnQmNBSTqCQCmw0zU] Paired with client hxpHuw8F146i6PTaVjwd1FdRudZnQmNBSTqCQCmw0zU via pairing_psk
+INFO paired Patina on its open socket
 INFO approved source after 180 seconds on its original connection
 INFO requested source stream from aiosendspin source role
 INFO REFERENCE player role is active: True
 INFO SOURCE activated: 48000 Hz 2-channel 16-bit PCM; relaying to reference player
-INFO PCM delivered to aiosendspin: chunks=1 frames=4800 server_timestamp_us=16740727320
-INFO PCM delivered to aiosendspin: chunks=30 frames=144000 server_timestamp_us=16743640696
-INFO PCM delivered to aiosendspin: chunks=60 frames=288000 server_timestamp_us=16746653905
-INFO SOURCE stream ended: chunks=60 frames=288000 timestamp_span_us=5926585
-WARNING [T989OV_9YLzXZSGyC_OesQq6Lvb2hibnC5lXFJ9EfQQ] WebSocket closed, close_code=1006
-INFO 10.89.7.2 [27/Nov/2026:06:29:08 +0000] "GET /sendspin HTTP/1.1" 101 0 "-" "-"
+INFO PCM delivered to aiosendspin: chunks=1 frames=4800 server_timestamp_us=18039640825
+INFO PCM delivered to aiosendspin: chunks=30 frames=144000 server_timestamp_us=18042555169
+INFO PCM delivered to aiosendspin: chunks=60 frames=288000 server_timestamp_us=18045568446
+INFO SOURCE stream ended: chunks=60 frames=288000 timestamp_span_us=5927621
+WARNING [hxpHuw8F146i6PTaVjwd1FdRudZnQmNBSTqCQCmw0zU] WebSocket closed, close_code=1006
+INFO 10.89.6.2 [27/Nov/2026:06:50:47 +0000] "GET /sendspin HTTP/1.1" 101 0 "-" "-"

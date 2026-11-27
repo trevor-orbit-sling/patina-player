@@ -2,22 +2,36 @@ use crate::{Context, View, model};
 use pp_app::{
     Failure,
     player::Status,
-    cast::{Device, DeviceKind, Protocol, TvScreen},
+    cast::{Device, DeviceKind, Pairing, Protocol, SnapcastSettings, TvScreen, device_key},
 };
 use pp_ui::{MainWindow, PlayOnModel, ReceiverKind, ReceiverRow};
 use slint::ComponentHandle;
 use std::sync::{Arc, Mutex};
 
 fn key(device: &Device) -> String {
-    format!("{:?}:{}", device.protocol, device.id)
+    device_key(device)
 }
 
-pub fn state(view: &View, device: Option<Device>, waiting: bool, status: Status) {
+pub fn state(view: &View, state: &pp_app::player::PlayerState) {
+    let device = state.renderer.clone();
+    let pairing = state.receiver_pairing.clone();
+    let waiting = state.receiver_waiting;
+    let status = state.status;
     view.update(move |ui| {
         let model = ui.global::<PlayOnModel>();
         model.set_selected_id(device.as_ref().map(key).unwrap_or_default().into());
         model.set_waiting(waiting);
         model.set_playing(status == Status::Playing);
+        model.set_pairing_status(match &pairing {
+            Some(Pairing::Code(_)) => "Waiting for pairing",
+            Some(Pairing::Paired) => "Paired · Choose Patina live input",
+            Some(Pairing::Connected) => "Connected",
+            None => "",
+        }.into());
+        model.set_pairing_code(match pairing {
+            Some(Pairing::Code(code)) => code.into(),
+            _ => "".into(),
+        });
         model.set_playback_detail(match status {
             Status::Playing => "Playing",
             Status::Paused => "Paused",
@@ -25,6 +39,57 @@ pub fn state(view: &View, device: Option<Device>, waiting: bool, status: Status)
         }.into());
         model.set_selected_name(device.map(|d| d.name).unwrap_or_default().into());
     });
+}
+
+async fn refresh(app: &pp_app::App, view: &View, cache: &Mutex<Vec<Device>>) {
+    let mut found = app.cast().discover().await;
+    let settings = app.cast().settings();
+    for device in settings.remembered.iter().cloned().chain(app.cast().current()) {
+        if !found.iter().any(|known| key(known) == key(&device)) {
+            found.push(device);
+        }
+    }
+    let rows = found.iter().map(|device| ReceiverRow {
+        id: key(device).into(),
+        title: device.name.clone().into(),
+        protocol: match device.protocol {
+            Protocol::GoogleCast => "Google Cast",
+            Protocol::Sendspin => "Sendspin",
+            Protocol::Snapcast => "Snapcast",
+        }.into(),
+        detail: match (device.protocol, device.kind) {
+            (Protocol::GoogleCast, DeviceKind::Tv) => "Google Cast · TV",
+            (Protocol::GoogleCast, DeviceKind::SpeakerGroup) => "Google Cast · Speaker group",
+            (Protocol::GoogleCast, _) => "Google Cast · Speaker",
+            (Protocol::Sendspin, DeviceKind::MusicAssistant) => "Sendspin · Music Assistant · Experimental",
+            (Protocol::Sendspin, _) => "Sendspin · Experimental",
+            (Protocol::Snapcast, _) => "Snapcast · Multiroom",
+        }.into(),
+        kind: match device.kind {
+            DeviceKind::Tv => ReceiverKind::Tv,
+            DeviceKind::SpeakerGroup => ReceiverKind::SpeakerGroup,
+            DeviceKind::Multiroom => ReceiverKind::Multiroom,
+            _ => ReceiverKind::Speaker,
+        },
+        remembered: settings.remembered.iter().any(|saved| key(saved) == key(device)),
+        paired: matches!(app.cast().pairing(device), Some(Pairing::Paired | Pairing::Connected)),
+    }).collect();
+    *cache.lock().expect("receiver cache") = found;
+    view.update(move |ui| {
+        let picker = ui.global::<PlayOnModel>();
+        picker.set_devices(model(rows));
+        picker.set_searching(false);
+        picker.set_default_output(settings.default_output.into());
+        picker.set_snapcast_server(settings.snapcast.server.into());
+        picker.set_snapcast_source(settings.snapcast.source.into());
+        picker.set_snapcast_stream(settings.snapcast.stream.into());
+        picker.set_snapcast_rate(match settings.snapcast.rate { 44100 => 0, 96000 => 2, _ => 1 });
+        picker.set_snapcast_channels(if settings.snapcast.channels == 1 { 0 } else { 1 });
+    });
+}
+
+fn receiver(devices: &Mutex<Vec<Device>>, id: &str) -> Option<Device> {
+    devices.lock().expect("receiver cache").iter().find(|device| key(device) == id).cloned()
 }
 
 fn screen_index(screen: TvScreen) -> i32 {
@@ -65,40 +130,81 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         commands.submit(move |app, view| async move {
             // Discovery has its own deadline and must not stall the transport command queue.
             tokio::spawn(async move {
-                let mut found = app.cast().discover().await;
-                if let Some(current) = app.cast().current()
-                    && !found.iter().any(|device| key(device) == key(&current))
-                {
-                    found.push(current);
-                }
-                let rows = found
-                    .iter()
-                    .map(|device| ReceiverRow {
-                        id: key(device).into(),
-                        title: device.name.clone().into(),
-                        detail: match (device.protocol, device.kind) {
-                            (Protocol::GoogleCast, DeviceKind::Tv) => "Google Cast · TV",
-                            (Protocol::GoogleCast, DeviceKind::SpeakerGroup) => "Google Cast · Speaker group",
-                            (Protocol::GoogleCast, _) => "Google Cast · Speaker",
-                            (Protocol::Sendspin, DeviceKind::MusicAssistant) => "Sendspin · Music Assistant · Experimental",
-                            (Protocol::Sendspin, _) => "Sendspin · Experimental",
-                            (Protocol::Snapcast, _) => "Snapcast · Multiroom",
-                        }.into(),
-                        kind: match device.kind {
-                            DeviceKind::Tv => ReceiverKind::Tv,
-                            DeviceKind::SpeakerGroup => ReceiverKind::SpeakerGroup,
-                            DeviceKind::Multiroom => ReceiverKind::Multiroom,
-                            _ => ReceiverKind::Speaker,
-                        },
-                    })
-                    .collect();
-                *discovered.lock().expect("receiver cache") = found;
-                view.update(move |ui| {
-                    let picker = ui.global::<PlayOnModel>();
-                    picker.set_devices(model(rows));
-                    picker.set_searching(false);
-                });
+                refresh(&app, &view, &discovered).await;
             });
+            Ok(())
+        });
+    });
+    let commands = ctx.clone();
+    let known = devices.clone();
+    ui.global::<PlayOnModel>().on_default_device(move |id| {
+        let device = receiver(&known, id.as_str());
+        let known = known.clone();
+        commands.submit(move |app, view| async move {
+            app.cast().default_output(device).await?;
+            refresh(&app, &view, &known).await;
+            Ok(())
+        });
+    });
+    let commands = ctx.clone();
+    let known = devices.clone();
+    ui.global::<PlayOnModel>().on_forget_device(move |id| {
+        let device = receiver(&known, id.as_str());
+        let known = known.clone();
+        commands.submit(move |app, view| async move {
+            if let Some(device) = device {
+                app.cast().forget_device(device).await?;
+                refresh(&app, &view, &known).await;
+            }
+            Ok(())
+        });
+    });
+    let commands = ctx.clone();
+    let known = devices.clone();
+    ui.global::<PlayOnModel>().on_forget_pairing(move |id| {
+        let device = receiver(&known, id.as_str());
+        let known = known.clone();
+        commands.submit(move |app, view| async move {
+            if let Some(device) = device {
+                app.cast().forget_pairing(device).await?;
+                refresh(&app, &view, &known).await;
+            }
+            Ok(())
+        });
+    });
+    let commands = ctx.clone();
+    let known = devices.clone();
+    ui.global::<PlayOnModel>().on_open_music_assistant(move |id| {
+        let device = receiver(&known, id.as_str());
+        commands.submit(move |app, _| async move {
+            if let Some(device) = device { app.cast().open_music_assistant(&device)?; }
+            Ok(())
+        });
+    });
+    let commands = ctx.clone();
+    let known = devices.clone();
+    ui.global::<PlayOnModel>().on_manual_device(move |protocol, address| {
+        let address = address.to_string();
+        let known = known.clone();
+        commands.submit(move |app, view| async move {
+            let protocol = match protocol { 1 => Protocol::Sendspin, 2 => Protocol::Snapcast, _ => Protocol::GoogleCast };
+            app.cast().add_manual(protocol, &address).await?;
+            refresh(&app, &view, &known).await;
+            Ok(())
+        });
+    });
+    let commands = ctx.clone();
+    let known = devices.clone();
+    ui.global::<PlayOnModel>().on_save_snapcast(move |server, source, stream, rate, channels| {
+        let settings = SnapcastSettings {
+            server: server.to_string(), source: source.to_string(), stream: stream.to_string(),
+            rate: match rate { 0 => 44_100, 2 => 96_000, _ => 48_000 },
+            channels: if channels == 0 { 1 } else { 2 },
+        };
+        let known = known.clone();
+        commands.submit(move |app, view| async move {
+            app.cast().set_snapcast(settings).await?;
+            refresh(&app, &view, &known).await;
             Ok(())
         });
     });
@@ -107,12 +213,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         let id = id.to_string();
         let devices = devices.clone();
         commands.submit(move |app, view| async move {
-            let device = devices
-                .lock()
-                .expect("receiver cache")
-                .iter()
-                .find(|device| key(device) == id)
-                .cloned();
+            let device = receiver(&devices, &id);
             tokio::spawn(async move {
                 let result = if id.is_empty() {
                     app.cast().local().await

@@ -1820,7 +1820,7 @@ def main():
         "--phase",
         choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit",
                  "next-pointer", "credit-exits", "input", "input-fuzz", "input-replacement",
-                 "input-badge", "input-focus", "input-cover", "playback-clicks", "refocus", "titlebar", "topbar", "for-you", "server-activity", "play-on"),
+                 "input-badge", "input-focus", "input-cover", "playback-clicks", "refocus", "titlebar", "topbar", "for-you", "server-activity", "play-on", "casting-settings"),
         default="all",
     )
     parser.add_argument("--fuzz-surface", help="repeat one named screen in the input-fuzz phase")
@@ -1844,11 +1844,21 @@ def main():
     else:
         config.mkdir()
     receiver = None
+    pairing_fixture = None
     try:
         session.prepare()
-        if args.phase == "play-on":
+        if args.phase in ("play-on", "casting-settings"):
+            views_path = config / "views.json"
+            if views_path.exists():
+                views = json.loads(views_path.read_text())
+                for key in ("cast.outputs", "cast.tvScreen"):
+                    views.pop(key, None)
+                views_path.write_text(json.dumps(views))
             from play_on import Receiver
-            receiver = Receiver(session.env)
+            receiver = Receiver(session.env, settings=args.phase == "casting-settings")
+        if args.phase == "casting-settings":
+            from play_on import PairingFixture
+            pairing_fixture = PairingFixture(session)
         walk = Walk(session, args.binary)
         if args.phase in ("all", "input", "input-fuzz", "input-replacement", "input-badge", "input-focus", "playback-clicks", "refocus", "titlebar"):
             session.env["PATINA_DEBUG_INPUT"] = "0" if args.phase == "input" else "1"
@@ -1920,6 +1930,10 @@ def main():
             prepare_queue(walk, config, replay=replay, long_first=True)
             walk.loop_mode("Track")
             exercise(walk, receiver)
+        elif args.phase == "casting-settings":
+            from play_on import exercise_settings
+            prepare_queue(walk, config, replay=replay, long_first=True)
+            exercise_settings(walk, receiver, pairing_fixture)
         elif args.phase == "settings":
             prepare_queue(walk, config, replay=replay, long_first=True)
             walk.loop_mode("Track")
@@ -1988,6 +2002,8 @@ def main():
         session.close()
         if receiver:
             receiver.close()
+        if pairing_fixture:
+            pairing_fixture.close()
 
 
 if __name__ == "__main__":

@@ -1,15 +1,15 @@
 INFO:sendspin.cli:Unpaired access enabled
 INFO:sendspin.audio_devices:Using audio device 0: default
-INFO:sendspin.daemon.daemon:Starting Sendspin daemon: Anp23nsGaXbYRvgKTUr3XhUcLM1qMykN3Ha0XBH29jc
+INFO:sendspin.daemon.daemon:Starting Sendspin daemon: QwAjxnyR0nn4Nu5yMchE_SHXAplFiiKe-mLwJWtfjyw
 INFO:sendspin.daemon.daemon:Listening for server connections on port 8928 (mDNS: _sendspin._tcp.local.)
 INFO:sendspin.audio_devices:Detected 32 supported audio formats (FLAC + PCM)
 INFO:aiosendspin.client.listener:ClientListener started on port 8928, path /sendspin
 WARNING:aiosendspin.client.listener:Could not determine local IP address, mDNS may not work properly
 INFO:sendspin.daemon.daemon:Server connected
 INFO:sendspin.daemon.daemon:Admitted server 'Patina isolated Sendspin proof' (activities=[])
-INFO:aiosendspin.client.listener:mDNS advertising client 'Anp23nsGaXbYRvgKTUr3XhUcLM1qMykN3Ha0XBH29jc' on port 8928 with path /sendspin
+INFO:aiosendspin.client.listener:mDNS advertising client 'QwAjxnyR0nn4Nu5yMchE_SHXAplFiiKe-mLwJWtfjyw' on port 8928 with path /sendspin
 INFO:aiosendspin.client.connection:Stream started with codec flac
 INFO:sendspin.daemon.daemon:Audio format: flac 48000Hz/24-bit/2ch
 INFO:sendspin.audio:Audio stream configured: codec=flac, sample_rate=48000, channels=2, bit_depth=24, blocksize=2048, latency=high, output_latency=42.7 ms, device=0
 INFO:sendspin.audio_connector:Initialized FLAC decoder for 48000Hz/24-bit/2ch
-INFO:sendspin.audio:Stream STARTED: 3 chunks, 0.29 seconds buffered
+INFO:sendspin.audio:Stream STARTED: 5 chunks, 0.30 seconds buffered

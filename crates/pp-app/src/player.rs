@@ -70,6 +70,8 @@ pub struct PlayerState {
     pub renderer: Option<crate::cast::Device>,
     #[serde(skip)]
     pub receiver_waiting: bool,
+    #[serde(skip)]
+    pub receiver_pairing: Option<pp_cast::Pairing>,
     pub status: Status,
     pub current: Option<QueueItem>,
     pub index: i64,
@@ -90,6 +92,7 @@ impl Default for PlayerState {
         Self {
             renderer: None,
             receiver_waiting: false,
+            receiver_pairing: None,
             status: Status::Stopped,
             current: None,
             index: -1,

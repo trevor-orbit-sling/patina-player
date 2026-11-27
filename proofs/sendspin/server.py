@@ -8,6 +8,7 @@ import socket
 from pathlib import Path
 
 from aiosendspin.noise.keys import Identity
+from aiosendspin.noise.pairing import PairingAttempt, PairMethod
 from aiosendspin.noise.trust_store import InMemoryServerPairingStore
 from aiosendspin.server.roles.source.events import SourceStreamStartedEvent
 from aiosendspin.server.server import ClientAddedEvent, ClientConnectedEvent, SendspinServer
@@ -38,10 +39,11 @@ async def main() -> None:
         discover_clients=False,
         zeroconf_interfaces=[address],
     )
-    server.connect_to_client(
-        f"ws://{address}:8928/sendspin",
-        retry_initial_connection=True,
-    )
+    if os.environ.get("PP_SENDSPIN_NO_PLAYER") != "1":
+        server.connect_to_client(
+            f"ws://{address}:8928/sendspin",
+            retry_initial_connection=True,
+        )
     logging.info("REFERENCE aiosendspin=%s", importlib.metadata.version("aiosendspin"))
     logging.info("REFERENCE server started with strict compliance and delayed isolated approval")
     source_tasks: set[asyncio.Task[None]] = set()
@@ -109,7 +111,15 @@ async def main() -> None:
             raise RuntimeError("unexpected Sendspin source identity")
         logging.info("waiting %s seconds before enabling source", approval_delay)
         await asyncio.sleep(approval_delay)
-        await server.trust_unpaired(client.client_id, approved_roles={"source"})
+        if os.environ.get("PP_SENDSPIN_PAIRING") == "1":
+            psk = Path("/proof/state/identity.pairing-psk").read_bytes()
+            await server.initiate_pairing(
+                client.client_id,
+                PairingAttempt(method=PairMethod.PAIRING_PSK, pairing_psk=psk, client_id=client.client_id),
+            )
+            logging.info("paired Patina on its open socket")
+        else:
+            await server.trust_unpaired(client.client_id, approved_roles={"source"})
         logging.info("approved source after %s seconds on its original connection", approval_delay)
         client.add_event_listener(
             lambda _client, event: source_tasks.add(
