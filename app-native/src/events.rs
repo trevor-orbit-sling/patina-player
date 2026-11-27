@@ -126,6 +126,58 @@ fn tint_signature(
     )
 }
 
+fn refresh_art(ui: &pp_ui::MainWindow) {
+    let player = ui.global::<pp_ui::NowPlayingModel>();
+    player.set_art_revision(player.get_art_revision().wrapping_add(1));
+    let shell = ui.global::<Shell>();
+    let page = shell.get_page();
+    if [
+        "Albums",
+        "Artists",
+        "Album artists",
+        "Genres",
+        "Playlists",
+        "Genre",
+    ]
+    .contains(&page.as_str())
+    {
+        ui.global::<pp_ui::Catalog>().invoke_retint();
+    }
+    if ["Tracks", "Album", "Artist", "Playlist"].contains(&page.as_str()) {
+        ui.global::<pp_ui::TracksModel>().invoke_retry();
+    }
+    match page.as_str() {
+        "Home" => ui.global::<pp_ui::HomeModel>().invoke_refresh(),
+        "For You" => ui.global::<pp_ui::ForYouModel>().invoke_refresh(false),
+        "Album" => ui
+            .global::<pp_ui::Details>()
+            .invoke_load_album(shell.get_page_id()),
+        "Artist" => ui
+            .global::<pp_ui::Details>()
+            .invoke_load_artist(shell.get_page_id()),
+        "Playlist" => ui
+            .global::<pp_ui::Details>()
+            .invoke_load_playlist(shell.get_page_id()),
+        _ => {}
+    }
+    if shell.get_queue_open() {
+        ui.global::<pp_ui::QueueModel>().invoke_refresh();
+    }
+    if ui.global::<pp_ui::WindowChrome>().get_jump_open() {
+        ui.global::<pp_ui::JumpModel>().invoke_load_art();
+    }
+    ui.global::<pp_ui::InfoModel>().invoke_retint();
+    let next = player.get_next_art_id();
+    if !next.is_empty() {
+        player.set_next_art_id(Default::default());
+        player.invoke_load_next(next);
+    }
+    let id = ui.global::<Playback>().get_queue_id();
+    if !id.is_empty() {
+        player.invoke_load(id);
+    }
+}
+
 pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut theme_rev: u64) {
     let mut tint = app.theme().get(None).await.ok().map(|p| tint_signature(&p));
     let mut current = None;
@@ -167,57 +219,7 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                     view.update(move |ui| {
                         pages::appearance::paint(&ui, &payload, &prefs);
                         if refresh {
-                            let player = ui.global::<pp_ui::NowPlayingModel>();
-                            player.set_art_revision(player.get_art_revision().wrapping_add(1));
-                            let shell = ui.global::<Shell>();
-                            let page = shell.get_page();
-                            if [
-                                "Albums",
-                                "Artists",
-                                "Album artists",
-                                "Genres",
-                                "Playlists",
-                                "Genre",
-                            ]
-                            .contains(&page.as_str())
-                            {
-                                ui.global::<pp_ui::Catalog>().invoke_retint();
-                            }
-                            if ["Tracks", "Album", "Artist", "Playlist"].contains(&page.as_str()) {
-                                ui.global::<pp_ui::TracksModel>().invoke_retry();
-                            }
-                            match page.as_str() {
-                                "Home" => ui.global::<pp_ui::HomeModel>().invoke_refresh(),
-                                "For You" => {
-                                    ui.global::<pp_ui::ForYouModel>().invoke_refresh(false)
-                                }
-                                "Album" => ui
-                                    .global::<pp_ui::Details>()
-                                    .invoke_load_album(shell.get_page_id()),
-                                "Artist" => ui
-                                    .global::<pp_ui::Details>()
-                                    .invoke_load_artist(shell.get_page_id()),
-                                "Playlist" => ui
-                                    .global::<pp_ui::Details>()
-                                    .invoke_load_playlist(shell.get_page_id()),
-                                _ => {}
-                            }
-                            if shell.get_queue_open() {
-                                ui.global::<pp_ui::QueueModel>().invoke_refresh();
-                            }
-                            if ui.global::<pp_ui::WindowChrome>().get_jump_open() {
-                                ui.global::<pp_ui::JumpModel>().invoke_load_art();
-                            }
-                            ui.global::<pp_ui::InfoModel>().invoke_retint();
-                            let next = player.get_next_art_id();
-                            if !next.is_empty() {
-                                player.set_next_art_id(Default::default());
-                                player.invoke_load_next(next);
-                            }
-                            let id = ui.global::<Playback>().get_queue_id();
-                            if !id.is_empty() {
-                                player.invoke_load(id);
-                            }
+                            refresh_art(&ui);
                         }
                     });
                     if refresh {
@@ -284,8 +286,22 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                 Err(RecvError::Lagged(_)) => {
                     if let Ok(p) = app.theme().get(None).await {
                         theme_rev = p.rev;
+                        let next = tint_signature(&p);
+                        let refresh = tint
+                            .as_ref()
+                            .is_some_and(|old| old != &next && (old.0 || next.0));
+                        tint = Some(next);
                         let prefs = app.prefs().get();
-                        view.update(move |ui| pages::appearance::paint(&ui, &p, &prefs));
+                        view.update(move |ui| {
+                            pages::appearance::paint(&ui, &p, &prefs);
+                            if refresh {
+                                refresh_art(&ui);
+                            }
+                        });
+                        if refresh {
+                            let mut force = None;
+                            transport::state(&app, &view, &app.player().state(), &mut force);
+                        }
                     }
                     let layout = app.desktop().button_layout();
                     view.update(move |ui| window::buttons(&ui, &layout));
