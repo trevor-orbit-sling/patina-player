@@ -2,7 +2,7 @@
 use pp_theme::{Contrast, Mode, Spec, Variant};
 use pp_ui::{
     About, Connection, Developer, DiagnosticRow, Entry, General, MainWindow, Playback,
-    PlayingPreferences, Shell, Sound, StreamDefaults, Styles, Theme,
+    PlayingPreferences, Shell, Sound, StreamDefaults, Theme,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -140,22 +140,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             name: "Server".into(),
             value: title.as_str().into(),
         }]));
-        let styles = ui.global::<Styles>();
-        styles.set_name(title.as_str().into());
-        styles.set_report(rows(
-            (1..=200)
-                .map(|i| format!("Skipped · option {i} · {title}").into())
-                .collect(),
-        ));
     }
     ui.global::<About>().set_busy(loading);
     if failed {
         ui.global::<About>()
             .set_error("Could not read the diagnostics or log file.".into());
-        ui.global::<Styles>()
-            .set_error("Could not read the selected style.".into());
     }
-    ui.global::<Styles>().set_busy(loading);
     ui.global::<Developer>().set_frames("Unavailable".into());
     ui.window().set_maximized(true);
     ui.run()?;

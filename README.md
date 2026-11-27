@@ -101,7 +101,7 @@ flowchart LR
 
 The Slint window sends actions to `pp-app`, the UI-independent Rust core. `pp-subsonic` talks to the server. `pp-library` mirrors its catalogue in SQLite so browsing and Jump can read from disk. `pp-audio` decodes with Symphonia and handles gapless playback, ReplayGain, EQ and crossfades.
 
-The other crates in [crates/](crates/) include `pp-theme` for Material 3 colours, `pp-desktop` for MPRIS, desktop portals and Omarchy, `pp-styles` for style files and `pp-ui` for shared Slint controls. The [native shell](app-native/ARCHITECTURE.md) lives in `app-native/`. The earlier Tauri and Svelte frontend lives in `app/`.
+The other crates in [crates/](crates/) include `pp-theme` for Material 3 colours, `pp-desktop` for MPRIS, desktop portals and Omarchy, `pp-ui` for shared Slint controls. The [native shell](app-native/ARCHITECTURE.md) lives in `app-native/`. The earlier Tauri and Svelte frontend lives in `app/`.
 
 ## Development
 

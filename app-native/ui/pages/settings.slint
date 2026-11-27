@@ -7,7 +7,6 @@ import { PlayingPreferencesPanel } from "playing_preferences.slint";
 import { ShortcutsPanel } from "shortcuts.slint";
 import { PlaybackSettingsPanel } from "playback_settings.slint";
 import { AboutPanel } from "about.slint";
-import { StylesPanel } from "styles.slint";
 export component SettingsPage inherits Rectangle {
     private property <string> tab: Shell.page-id;
     changed tab => { view.viewport-y = 0px; }
@@ -15,9 +14,9 @@ export component SettingsPage inherits Rectangle {
     private property <string> removal-name;
     VerticalLayout { padding: Theme.space-5; spacing: Theme.space-3;
         Label { text: "Settings"; font-size: Theme.text-xl; font-weight: 650; }
-        SettingsTabs { options: ["General","Server","Playback","Appearance","Now Playing","Shortcuts","Styles","About"];
+        SettingsTabs { options: ["General","Server","Playback","Appearance","Now Playing","Shortcuts","About"];
             current: Shell.page-id == "" ? "Appearance" : Shell.page-id;
-            index: self.current == "General" ? 0 : self.current == "Server" ? 1 : self.current == "Playback" ? 2 : self.current == "Now Playing" ? 4 : self.current == "Shortcuts" ? 5 : self.current == "Styles" ? 6 : self.current == "About" ? 7 : 3;
+            index: self.current == "General" ? 0 : self.current == "Server" ? 1 : self.current == "Playback" ? 2 : self.current == "Now Playing" ? 4 : self.current == "Shortcuts" ? 5 : self.current == "About" ? 6 : 3;
             change(name) => { Shell.navigate("Settings",name); }
         }
         view := Flickable { accessible-role: tab-panel; accessible-label: Shell.page-id + " settings";
@@ -31,7 +30,6 @@ export component SettingsPage inherits Rectangle {
                 if Shell.page-id == "Shortcuts": ShortcutsPanel {}
                 if Shell.page-id == "Playback": PlaybackSettingsPanel {}
                 if Shell.page-id == "About": AboutPanel {}
-                if Shell.page-id == "Styles": StylesPanel {}
                 if Shell.page-id == "General": GeneralPanel {}
                 if Shell.page-id == "Server": VerticalLayout {
                     spacing: 10px;

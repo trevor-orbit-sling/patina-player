@@ -1,8 +1,0 @@
-cargo +nightly fuzz run --fuzz-dir crates/pp-styles/fuzz import -- -dict=crates/pp-styles/fuzz/style.dict -max_total_time=3600 -print_final_stats=1
-INFO: Seed: 2032943537
-Done 82826804 runs in 3601 second(s)
-stat::number_of_executed_units: 82826804
-stat::average_exec_per_sec:     23001
-stat::new_units_added:          26575
-stat::slowest_unit_time_sec:    0
-stat::peak_rss_mb:              537
