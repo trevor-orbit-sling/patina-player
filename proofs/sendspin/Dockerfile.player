@@ -1,0 +1,10 @@
+FROM docker.io/library/python:3.12-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libasound2 libportaudio2 \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip install --no-cache-dir --root-user-action=ignore 'sendspin==9.1.0'
+COPY asound.conf /proof/asound.conf
+COPY player.sh /proof/player.sh
+RUN chmod 755 /proof/player.sh
+ENV ALSA_CONFIG_PATH=/proof/asound.conf
+CMD ["/proof/player.sh"]
