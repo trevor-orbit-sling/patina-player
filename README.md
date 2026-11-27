@@ -34,7 +34,7 @@ In **Settings → Appearance**, pick a Material palette from the playing cover, 
 
 ## Install
 
-Until the first public release, [build from source](#build-from-source). The [GitHub Releases page](https://github.com/trevor-orbit-sling/patina-player/releases) is the download location for x86_64 Linux packages. Release binaries need **glibc 2.35 or newer** and use the desktop’s windowing, font and audio libraries.
+Until the first public release, [build from source](#build-from-source). The [GitHub Releases page](https://github.com/trevor-orbit-sling/patina-player/releases) is the download location for x86_64 and aarch64 Linux packages. Supported systems are **Ubuntu 24.04+, Debian 13+, Fedora and Arch**. Release builds target glibc 2.39 and use the desktop’s windowing, font and audio libraries.
 
 | Format | After downloading the package |
 | --- | --- |
@@ -43,7 +43,7 @@ Until the first public release, [build from source](#build-from-source). The [Gi
 | Fedora | `sudo dnf install ./patina-player-*.x86_64.rpm` |
 | Arch / Omarchy | The [AUR recipes](packaging/aur/) are awaiting publication. `patina-player-bin` uses the release binary and `patina-player` builds from source. |
 
-On **aarch64**, build from source. The player runs on an M1 Mac under Arch Linux ARM. Windows and macOS are not supported yet.
+On **aarch64**, use the `aarch64` AppImage or RPM, or the `arm64` Debian package. The player runs on an M1 Mac under Arch Linux ARM. Windows and macOS are not supported yet.
 
 ## Build from source
 
@@ -84,7 +84,7 @@ cargo build --release --locked -p patina-player-native
 
 If you use `just`, run `just cargo build --release --locked -p patina-player-native` to take the shared build lock.
 
-For local x86_64 packages, install `cargo-deb`, `cargo-generate-rpm` and `appimagetool`, then run `PATINA_SKIP_NATIVE_BUILD=1 just bundle` after the release build above. These packages use your system’s glibc. See the [release guide](packaging/RELEASE.md) for distribution builds and signing.
+For local packages, install `cargo-deb`, `cargo-generate-rpm`, RPM’s `find-requires` and `appimagetool`, then run `PATINA_SKIP_NATIVE_BUILD=1 just bundle` after the release build above. These packages use your system’s glibc. See the [release guide](packaging/RELEASE.md) for distribution builds and signing.
 
 ## How it works
 

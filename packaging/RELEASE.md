@@ -1,20 +1,17 @@
 # Release artifacts
 
-`just release VERSION` builds and stages the native Slint executable as an AppImage,
-Debian package and RPM in `dist/VERSION/`. The AppImage contains the executable and
-application data without WebKitGTK or Tauri runtime files. The source archive
-is named `patina-player-VERSION.tar.gz`; the binary archive
-`patina-player-bin-VERSION-x86_64.tar.gz` contains the installable Debian bundle
-and is provided for downstream binary packagers. AppStream screenshots point at
-the future GitHub release paths `screenshots/library.png` and
-`screenshots/now-playing.png`; replace these placeholders with reviewed images
-when those release images are ready. Validation uses AppStream's `--no-net`
-mode because the future screenshot URLs do not exist before publication.
+GitHub Actions builds and signs draft releases for x86_64 and aarch64. See the [maintainer release guide](../docs/RELEASING.md) for secret setup, tagging and publication.
 
-The release command never creates a tag, publishes a GitHub release, pushes, or
-uploads. It prints the exact `gh release create` invocation for a maintainer to
-run after review.
+Both architectures build natively inside `packaging/Containerfile.release` on Ubuntu 24.04 with glibc 2.39 and PipeWire 1.0. Supported systems are Ubuntu 24.04+, Debian 13+, Fedora and Arch. Packages use the system audio and windowing libraries. The release script checks the executable's glibc requirements before packaging it.
 
-Arch `pkgver` cannot contain hyphens, so a prerelease such as `0.1.0-rc1` is
-recorded in AUR metadata as `0.1.0_rc1`; the GitHub tag and artifact names retain
-the upstream hyphenated version.
+## Local staging
+
+Install Podman, the repository Rust toolchain, AppStream, cargo-deb, cargo-generate-rpm, RPM's `find-requires` and appimagetool on the matching architecture. Run `just release VERSION` in a release checkout. This updates local version metadata, builds the native Slint executable and stages signed files in `dist/VERSION/`. Set the Last.fm build variables in the calling environment if needed. The signer reads the key in `${XDG_CONFIG_HOME:-$HOME/.config}/patina-player-release/minisign.key` and verifies it against `packaging/minisign.pub`.
+
+The AppImage, RPM and binary tarball use the architecture suffix `x86_64` or `aarch64`. Debian packages use `amd64` or `arm64`. The Debian payload and license are also available in `patina-player-bin-VERSION-ARCH.tar.gz`. The source archive is `patina-player-VERSION.tar.gz`. Each file and the SHA-256 manifest has a detached minisign signature.
+
+The GitHub build jobs call `scripts/release.sh VERSION ARCH --stage-only`. The x86_64 job supplies the shared source archive and binary AUR recipe. After the install matrix succeeds, `scripts/release.py VERSION --sign-only --arch x86_64 --arch aarch64` signs the combined payload.
+
+AppStream screenshot URLs point to the planned release locations `screenshots/library.png` and `screenshots/now-playing.png`. Validation uses `--no-net` while the release is staged.
+
+Arch `pkgver` uses underscores for prereleases, for example `0.1.0_rc1`. The GitHub tag and release filenames retain the upstream hyphen.
