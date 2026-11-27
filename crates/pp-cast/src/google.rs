@@ -1,7 +1,7 @@
 //! CastV2 sender. Receiver certificates are self-signed; TLS encrypts the channel
 //! but does not authenticate the device. Only connect to devices on a trusted LAN.
 use crate::{
-    Device, DeviceKind, Error, Input, Media, Playback, Protocol, Renderer, Result, Status,
+    Device, DeviceKind, Error, Input, Media, Playback, Protocol, Renderer, Result, Status, TvScreen,
 };
 use rustls::{
     DigitallySignedStruct, SignatureScheme,
@@ -19,10 +19,13 @@ use std::{
 
 const RECEIVER: &str = "urn:x-cast:com.google.cast.receiver";
 const CONNECTION: &str = "urn:x-cast:com.google.cast.tp.connection";
+const PATINA_APP: &str = "A9E4F378";
+const DEFAULT_APP: &str = "CC1AD845";
 const HEARTBEAT: &str = "urn:x-cast:com.google.cast.tp.heartbeat";
 const MEDIA: &str = "urn:x-cast:com.google.cast.media";
 const LIMIT: usize = 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(3);
+const CUSTOM_LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 const MISSED_PROBES: u8 = 3;
 type CastWire = rustls::StreamOwned<rustls::ClientConnection, TcpStream>;
@@ -87,9 +90,13 @@ pub struct GoogleCast {
     session_ended: bool,
     transport: String,
     session: String,
+    app_id: &'static str,
+    screen: TvScreen,
     media_session: Option<i64>,
     request: u64,
     queue_id: Option<String>,
+    preview_id: Option<String>,
+    current_item: Option<u64>,
     status: Option<Status>,
     fallback_load: Option<Value>,
     media_failed: bool,
@@ -199,9 +206,30 @@ impl GoogleCast {
         {
             fallback["currentTime"] = json!(position.as_secs_f64());
             fallback["autoplay"] = json!(playback == Playback::Playing);
+            if fallback["queueData"].is_object() {
+                fallback["queueData"]["startTime"] = fallback["currentTime"].clone();
+                fallback["queueData"]["items"][0]["autoplay"] = fallback["autoplay"].clone();
+            }
         }
+        let item = s["currentItemId"].as_u64();
+        if self.current_item.is_none() {
+            self.current_item = item;
+        }
+        let moved_to_preview = item.is_some() && item != self.current_item;
         self.status = Some(Status {
-            queue_id: self.queue_id.clone(),
+            queue_id: if moved_to_preview {
+                self.preview_id.clone()
+            } else {
+                s["media"]["customData"]["patinaQueueId"]
+                    .as_str()
+                    .map(str::to_owned)
+            }
+            .or_else(|| {
+                self.status
+                    .as_ref()
+                    .and_then(|status| status.queue_id.clone())
+            })
+            .or_else(|| self.queue_id.clone()),
             playback,
             position,
             volume: self.volume,
@@ -209,8 +237,12 @@ impl GoogleCast {
         });
     }
     fn wait_for(&mut self, request: u64) -> Result<Value> {
+        self.wait_for_timeout(request, self.timeout)
+    }
+
+    fn wait_for_timeout(&mut self, request: u64, timeout: Duration) -> Result<Value> {
         // The socket timeout bounds each read; a cap also bounds unsolicited messages.
-        let deadline = Instant::now() + self.timeout;
+        let deadline = Instant::now() + timeout;
         for _ in 0..64 {
             if Instant::now() >= deadline {
                 break;
@@ -241,6 +273,7 @@ impl GoogleCast {
     fn load_item(&mut self, payload: Value) -> Result<bool> {
         self.media_session = None;
         self.status = None;
+        self.current_item = None;
         self.media_failed = false;
         self.command(&self.transport.clone(), MEDIA, payload)?;
         let reply = self.wait_for(self.request)?;
@@ -281,7 +314,12 @@ impl GoogleCast {
         Ok(())
     }
 
-    fn connect_at(address: SocketAddr, timeout: Duration) -> Result<Self> {
+    fn connect_at(
+        address: SocketAddr,
+        timeout: Duration,
+        launch_timeout: Duration,
+        screen: TvScreen,
+    ) -> Result<Self> {
         let mut cast = Self {
             wire: None,
             address,
@@ -292,9 +330,13 @@ impl GoogleCast {
             session_ended: false,
             transport: String::new(),
             session: String::new(),
+            app_id: DEFAULT_APP,
+            screen,
             media_session: None,
             request: 0,
             queue_id: None,
+            preview_id: None,
+            current_item: None,
             status: None,
             fallback_load: None,
             media_failed: false,
@@ -303,30 +345,54 @@ impl GoogleCast {
             closed: false,
         };
         cast.open_wire()?;
-        cast.command(
+        if screen != TvScreen::Google {
+            match cast.launch(PATINA_APP, launch_timeout) {
+                Ok(()) => return Ok(cast),
+                Err(error) => {
+                    tracing::warn!(%error, "Patina Cast receiver unavailable; using Google standard")
+                }
+            }
+        }
+        if cast.wire.is_none() {
+            cast.open_wire()?;
+        }
+        cast.launch(DEFAULT_APP, timeout)?;
+        Ok(cast)
+    }
+
+    pub fn connect_with_screen(device: &Device, screen: TvScreen) -> Result<Self> {
+        if device.protocol != Protocol::GoogleCast {
+            return Err(err("Not a Google Cast device"));
+        }
+        Self::connect_at(device.address, IO_TIMEOUT, CUSTOM_LAUNCH_TIMEOUT, screen)
+    }
+
+    pub fn uses_patina_screen(&self) -> bool {
+        self.app_id == PATINA_APP
+    }
+
+    fn launch(&mut self, app_id: &'static str, timeout: Duration) -> Result<()> {
+        self.command(
             "receiver-0",
             RECEIVER,
-            json!({"type":"LAUNCH","appId":"CC1AD845"}),
+            json!({"type":"LAUNCH","appId":app_id}),
         )?;
-        let reply = cast.wait_for(cast.request)?;
+        let reply = self.wait_for_timeout(self.request, timeout)?;
         let app = receiver_apps(&reply)?
             .iter()
-            .find(|app| app["appId"] == "CC1AD845")
-            .ok_or_else(|| err("Default Media Receiver did not launch"))?;
-        cast.transport = app["transportId"]
+            .find(|app| app["appId"] == app_id)
+            .ok_or_else(|| err(format!("Cast receiver {app_id} did not launch")))?;
+        let transport = app["transportId"]
             .as_str()
-            .ok_or_else(|| err("Missing Cast transport"))?
-            .into();
-        cast.session = app["sessionId"]
+            .ok_or_else(|| err("Missing Cast transport"))?;
+        let session = app["sessionId"]
             .as_str()
-            .ok_or_else(|| err("Missing Cast session"))?
-            .into();
-        cast.send(
-            &cast.transport.clone(),
-            CONNECTION,
-            json!({"type":"CONNECT"}),
-        )?;
-        Ok(cast)
+            .ok_or_else(|| err("Missing Cast session"))?;
+        self.send(transport, CONNECTION, json!({"type":"CONNECT"}))?;
+        self.transport = transport.into();
+        self.session = session.into();
+        self.app_id = app_id;
+        Ok(())
     }
 
     /// Query the receiver before linking a new TLS socket to the original app.
@@ -343,7 +409,7 @@ impl GoogleCast {
         let reply = self.wait_for(self.request)?;
         let Some(app) = receiver_apps(&reply)?
             .iter()
-            .find(|app| app["appId"] == "CC1AD845" && app["sessionId"] == self.session)
+            .find(|app| app["appId"] == self.app_id && app["sessionId"] == self.session)
         else {
             return Ok(false);
         };
@@ -407,63 +473,140 @@ fn media_stopped(reply: &Value) -> bool {
             .is_some_and(|media| media.iter().all(|item| item["playerState"] == "IDLE"))
 }
 
+fn media_item(media: &Media, screen: TvScreen, force_mp3: bool) -> Result<Value> {
+    let supported = matches!(
+        media.mime_type.to_ascii_lowercase().as_str(),
+        "audio/mpeg"
+            | "audio/mp3"
+            | "audio/mp4"
+            | "audio/aac"
+            | "audio/ogg"
+            | "audio/wav"
+            | "audio/x-wav"
+            | "audio/flac"
+    );
+    let mp3 = force_mp3 || !supported;
+    let (url, mime) = if mp3 {
+        (
+            media
+                .mp3_url
+                .as_ref()
+                .ok_or_else(|| err("Unsupported Cast codec and no MP3 fallback URL"))?,
+            "audio/mpeg",
+        )
+    } else {
+        (&media.url, media.mime_type.as_str())
+    };
+    let mut metadata = json!({
+        "metadataType":3,"title":media.title,"artist":media.artist,"albumName":media.album
+    });
+    if let Some(cover) = &media.cover_url {
+        metadata["images"] = json!([{"url":cover}]);
+    }
+    let mut item =
+        json!({"contentId":url,"contentType":mime,"streamType":"BUFFERED","metadata":metadata});
+    if let Some(duration) = media.duration {
+        item["duration"] = json!(duration.as_secs_f64());
+    }
+    if screen != TvScreen::Google {
+        let mut data = json!({"patinaQueueId":media.queue_id});
+        if let Some(accent) = &media.tv.accent {
+            data["accent"] = json!(accent);
+        }
+        let quality = if mp3 {
+            &media.tv.fallback_quality
+        } else {
+            &media.tv.quality
+        };
+        if let Some(quality) = quality {
+            data["quality"] = json!(quality);
+        } else if let Some(codec) = mime.strip_prefix("audio/") {
+            data["quality"] = json!(match codec {
+                "mpeg" => "MP3".to_owned(),
+                "mp4" => "AAC".to_owned(),
+                codec => codec.to_ascii_uppercase(),
+            });
+        }
+        if screen == TvScreen::Lyrics && !media.tv.lyrics.is_empty() {
+            let lyrics = Value::Array(
+                media
+                    .tv
+                    .lyrics
+                    .iter()
+                    .map(|cue| json!({"t_ms":cue.t_ms,"line":cue.line}))
+                    .collect(),
+            );
+            // A queue LOAD carries the current item twice. Leave room for the
+            // rest of the request within the receiver's message budget.
+            if lyrics.to_string().len() <= 24 * 1024 {
+                data["lyrics"] = lyrics;
+            }
+        }
+        item["customData"] = data;
+    }
+    Ok(item)
+}
+
 impl Renderer for GoogleCast {
     fn discover(timeout: Duration) -> Result<Vec<Device>> {
         discover(timeout)
     }
     fn connect(device: &Device) -> Result<Self> {
-        if device.protocol != Protocol::GoogleCast {
-            return Err(err("Not a Google Cast device"));
-        }
-        Self::connect_at(device.address, IO_TIMEOUT)
+        Self::connect_with_screen(device, TvScreen::default())
     }
     fn input(&self) -> Input {
         Input::MediaUrl
     }
     fn load(&mut self, media: &Media, position: Duration, autoplay: bool) -> Result<()> {
-        let supported = matches!(
-            media.mime_type.to_ascii_lowercase().as_str(),
-            "audio/mpeg"
-                | "audio/mp3"
-                | "audio/mp4"
-                | "audio/aac"
-                | "audio/ogg"
-                | "audio/wav"
-                | "audio/x-wav"
-                | "audio/flac"
-        );
-        let (url, mime) = if supported {
-            (&media.url, media.mime_type.as_str())
+        self.load_with_next(media, None, position, autoplay)
+    }
+
+    fn load_with_next(
+        &mut self,
+        media: &Media,
+        next: Option<&Media>,
+        position: Duration,
+        autoplay: bool,
+    ) -> Result<()> {
+        let screen = if self.uses_patina_screen() {
+            self.screen
         } else {
-            (
-                media
-                    .mp3_url
-                    .as_ref()
-                    .ok_or_else(|| err("Unsupported Cast codec and no MP3 fallback URL"))?,
-                "audio/mpeg",
-            )
+            TvScreen::Google
         };
-        let mut metadata = json!({"metadataType":3,"title":media.title,"artist":media.artist,"albumName":media.album});
-        if let Some(cover) = &media.cover_url {
-            metadata["images"] = json!([{"url":cover}]);
-        }
-        let mut item =
-            json!({"contentId":url,"contentType":mime,"streamType":"BUFFERED","metadata":metadata});
-        if let Some(duration) = media.duration {
-            item["duration"] = json!(duration.as_secs_f64());
-        }
-        self.queue_id = Some(media.queue_id.clone());
-        let payload = json!({"type":"LOAD","sessionId":self.session,"media":item,"autoplay":autoplay,"currentTime":position.as_secs_f64()});
-        self.fallback_load = media
-            .mp3_url
-            .as_ref()
-            .filter(|_| !matches!(mime, "audio/mpeg" | "audio/mp3"))
-            .map(|fallback| {
-                let mut payload = payload.clone();
-                payload["media"]["contentId"] = json!(fallback);
-                payload["media"]["contentType"] = json!("audio/mpeg");
-                payload
+        let item = media_item(media, screen, false)?;
+        let preview = next
+            .filter(|_| screen != TvScreen::Google)
+            .and_then(|next| media_item(next, TvScreen::Patina, false).ok());
+        let load = |item: Value| {
+            let mut result = json!({
+                "type":"LOAD","sessionId":self.session,"media":item,
+                "autoplay":autoplay,"currentTime":position.as_secs_f64()
             });
+            if let Some(preview) = &preview {
+                result["queueData"] = json!({
+                    "queueType":"PLAYLIST","repeatMode":"REPEAT_OFF","startIndex":0,
+                    "startTime":position.as_secs_f64(),
+                    "items":[{"media":item,"autoplay":autoplay},{"media":preview,"autoplay":false}]
+                });
+            }
+            result
+        };
+        let have_fallback = media.mp3_url.is_some()
+            && !matches!(
+                item["contentType"].as_str(),
+                Some("audio/mpeg" | "audio/mp3")
+            );
+        let payload = load(item);
+        self.preview_id = preview
+            .as_ref()
+            .and_then(|item| item["customData"]["patinaQueueId"].as_str())
+            .map(str::to_owned);
+        self.fallback_load = if have_fallback {
+            Some(load(media_item(media, screen, true)?))
+        } else {
+            None
+        };
+        self.queue_id = Some(media.queue_id.clone());
         if !self.load_item(payload)? {
             self.load_mp3()?;
         }
@@ -953,6 +1096,194 @@ mod tests {
     }
 
     #[test]
+    fn patina_receiver_loads_lyrics_accent_quality_and_next_up() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let mock = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
+            let mut wire = rustls::StreamOwned::new(
+                rustls::ServerConnection::new(mock_config()).unwrap(),
+                socket,
+            );
+            let mut loads = Vec::new();
+            while let Some((namespace, message)) = request(&mut wire) {
+                let Some(id) = message["requestId"].as_u64() else {
+                    continue;
+                };
+                match message["type"].as_str() {
+                    Some("LAUNCH" | "GET_STATUS") if namespace == RECEIVER => {
+                        if message["type"] == "LAUNCH" {
+                            assert_eq!(message["appId"], "A9E4F378");
+                        }
+                        response(
+                            &mut wire,
+                            RECEIVER,
+                            json!({
+                                "type":"RECEIVER_STATUS","requestId":id,"status":{"applications":[
+                                    {"appId":PATINA_APP,"sessionId":"custom-session","transportId":"custom-channel"}
+                                ]}
+                            }),
+                        );
+                    }
+                    Some("LOAD") => {
+                        let rejected = message["media"]["contentType"] == "audio/flac";
+                        let reply = if rejected {
+                            json!({"type":"LOAD_FAILED","requestId":id})
+                        } else {
+                            json!({"type":"MEDIA_STATUS","requestId":id,"status":[
+                                {"mediaSessionId":42,"playerState":"PLAYING","currentItemId":1,"media":message["media"]}
+                            ]})
+                        };
+                        loads.push(message);
+                        response(&mut wire, MEDIA, reply);
+                    }
+                    Some("GET_STATUS") if namespace == MEDIA => response(
+                        &mut wire,
+                        MEDIA,
+                        json!({
+                             "type":"MEDIA_STATUS","requestId":id,"status":[{"mediaSessionId":42,"playerState":"PAUSED","currentItemId":2}]
+                        }),
+                    ),
+                    _ => panic!("unexpected mock request"),
+                }
+            }
+            loads
+        });
+        let mut cast =
+            GoogleCast::connect_at(address, IO_TIMEOUT, IO_TIMEOUT, TvScreen::Lyrics).unwrap();
+        assert!(cast.uses_patina_screen());
+        let current = Media {
+            queue_id: "current".into(),
+            url: "http://fixture/a.flac".into(),
+            mime_type: "audio/flac".into(),
+            mp3_url: Some("http://fixture/a.mp3".into()),
+            cover_url: Some("http://fixture/cover".into()),
+            title: "Current".into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            duration: Some(Duration::from_secs(27)),
+            tv: crate::TvMetadata {
+                accent: Some("#83d5c6".into()),
+                quality: Some("FLAC 24/44.1".into()),
+                fallback_quality: Some("MP3 320".into()),
+                lyrics: vec![crate::TimedLine {
+                    t_ms: 1200,
+                    line: "A timed line".into(),
+                }],
+            },
+        };
+        let next = Media {
+            queue_id: "next".into(),
+            title: "Next".into(),
+            cover_url: Some("http://fixture/next-cover".into()),
+            url: "http://fixture/b.mp3".into(),
+            mime_type: "audio/mpeg".into(),
+            tv: Default::default(),
+            ..current.clone()
+        };
+        assert!(
+            media_item(&current, TvScreen::Patina, false).unwrap()["customData"]["lyrics"]
+                .is_null()
+        );
+        assert!(media_item(&current, TvScreen::Google, false).unwrap()["customData"].is_null());
+        cast.load_with_next(&current, Some(&next), Duration::from_secs(3), true)
+            .unwrap();
+        assert_eq!(
+            cast.poll().unwrap().unwrap().queue_id.as_deref(),
+            Some("next")
+        );
+        cast.closed = true;
+        drop(cast);
+        let loads = mock.join().unwrap();
+        assert_eq!(loads.len(), 2);
+        for (load, quality) in loads.iter().zip(["FLAC 24/44.1", "MP3 320"]) {
+            let data = &load["media"]["customData"];
+            assert_eq!(data["accent"], "#83d5c6");
+            assert_eq!(data["quality"], quality);
+            assert_eq!(data["lyrics"], json!([{"t_ms":1200,"line":"A timed line"}]));
+            assert_eq!(load["queueData"]["items"][0]["media"], load["media"]);
+            let preview = &load["queueData"]["items"][1];
+            assert_eq!(preview["autoplay"], false);
+            assert_eq!(
+                preview["media"]["metadata"],
+                json!({
+                    "metadataType":3,"title":"Next","artist":"Artist","albumName":"Album",
+                    "images":[{"url":"http://fixture/next-cover"}],
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn receiver_choice_falls_back_on_launch_error_missing_app_and_timeout() {
+        for (screen, outcome) in [
+            (TvScreen::Google, "standard"),
+            (TvScreen::default(), "error"),
+            (TvScreen::Patina, "missing"),
+            (TvScreen::Lyrics, "timeout"),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let mock = thread::spawn(move || {
+                let config = mock_config();
+                let mut launches = Vec::new();
+                for _ in 0..if outcome == "timeout" { 2 } else { 1 } {
+                    let (socket, _) = listener.accept().unwrap();
+                    socket.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
+                    let mut wire = rustls::StreamOwned::new(
+                        rustls::ServerConnection::new(config.clone()).unwrap(),
+                        socket,
+                    );
+                    while let Some((ns, message)) = request(&mut wire) {
+                        if message["type"] != "LAUNCH" {
+                            continue;
+                        }
+                        assert_eq!(ns, RECEIVER);
+                        let id = message["requestId"].as_u64().unwrap();
+                        let app = message["appId"].as_str().unwrap();
+                        launches.push(app.to_owned());
+                        let reply = match (app, outcome) {
+                            (PATINA_APP, "error") => json!({"type":"LAUNCH_ERROR","requestId":id}),
+                            (PATINA_APP, "missing") => json!({
+                                "type":"RECEIVER_STATUS","requestId":id,"status":{"applications":[]}
+                            }),
+                            (PATINA_APP, "timeout") => {
+                                thread::sleep(Duration::from_millis(350));
+                                break;
+                            }
+                            (DEFAULT_APP, _) => json!({
+                                "type":"RECEIVER_STATUS","requestId":id,"status":{"applications":[
+                                    {"appId":DEFAULT_APP,"sessionId":"default-session","transportId":"default-channel"}
+                                ]}
+                            }),
+                            _ => panic!("unexpected Cast app"),
+                        };
+                        response(&mut wire, RECEIVER, reply);
+                    }
+                }
+                launches
+            });
+            let mut cast = GoogleCast::connect_at(
+                address,
+                Duration::from_millis(250),
+                Duration::from_millis(250),
+                screen,
+            )
+            .unwrap();
+            assert!(!cast.uses_patina_screen());
+            cast.closed = true;
+            drop(cast);
+            let expected = if screen == TvScreen::Google {
+                vec![DEFAULT_APP]
+            } else {
+                vec![PATINA_APP, DEFAULT_APP]
+            };
+            assert_eq!(mock.join().unwrap(), expected);
+        }
+    }
+
+    #[test]
     fn delayed_pong_and_transient_loss_reattach_before_handoff() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -1027,7 +1358,13 @@ mod tests {
             }
             commands
         });
-        let mut cast = GoogleCast::connect_at(address, Duration::from_millis(500)).unwrap();
+        let mut cast = GoogleCast::connect_at(
+            address,
+            Duration::from_millis(500),
+            Duration::from_millis(500),
+            TvScreen::Google,
+        )
+        .unwrap();
         cast.load(
             &Media {
                 queue_id: "continuing-track".into(),
@@ -1039,6 +1376,7 @@ mod tests {
                 artist: String::new(),
                 album: String::new(),
                 duration: None,
+                tv: Default::default(),
             },
             Duration::ZERO,
             true,
@@ -1191,7 +1529,7 @@ mod tests {
             kind: DeviceKind::Tv,
             address,
         };
-        let mut cast = GoogleCast::connect(&device).unwrap();
+        let mut cast = GoogleCast::connect_with_screen(&device, TvScreen::Google).unwrap();
         cast.stop().unwrap();
         let media = Media {
             queue_id: "q1".into(),
@@ -1203,6 +1541,7 @@ mod tests {
             artist: "Artist".into(),
             album: "Album".into(),
             duration: Some(Duration::from_secs(30)),
+            tv: Default::default(),
         };
         let mut missing_fallback = media.clone();
         missing_fallback.mime_type = "audio/unsupported".into();

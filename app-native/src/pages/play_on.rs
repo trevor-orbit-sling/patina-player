@@ -2,7 +2,7 @@ use crate::{Context, View, model};
 use pp_app::{
     Failure,
     player::Status,
-    cast::{Device, DeviceKind, Protocol},
+    cast::{Device, DeviceKind, Protocol, TvScreen},
 };
 use pp_ui::{MainWindow, PlayOnModel, ReceiverKind, ReceiverRow};
 use slint::ComponentHandle;
@@ -27,7 +27,36 @@ pub fn state(view: &View, device: Option<Device>, waiting: bool, status: Status)
     });
 }
 
+fn screen_index(screen: TvScreen) -> i32 {
+    match screen {
+        TvScreen::Patina => 0,
+        TvScreen::Lyrics => 1,
+        TvScreen::Google => 2,
+    }
+}
+
 pub fn install(ui: &MainWindow, ctx: &Context) {
+    ctx.submit(|app, view| async move {
+        let screen = screen_index(app.cast().tv_screen());
+        view.update(move |ui| ui.global::<PlayOnModel>().set_tv_screen(screen));
+        Ok(())
+    });
+    let commands = ctx.clone();
+    ui.global::<PlayOnModel>().on_set_tv_screen(move |index| {
+        let screen = match index {
+            1 => TvScreen::Lyrics,
+            2 => TvScreen::Google,
+            _ => TvScreen::Patina,
+        };
+        commands.submit(move |app, view| async move {
+            let result = app.cast().set_tv_screen(screen).await;
+            if result.is_err() {
+                let previous = screen_index(app.cast().tv_screen());
+                view.update(move |ui| ui.global::<PlayOnModel>().set_tv_screen(previous));
+            }
+            result
+        });
+    });
     let devices = Arc::new(Mutex::new(Vec::<Device>::new()));
     let discovered = devices.clone();
     let commands = ctx.clone();

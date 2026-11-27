@@ -24,6 +24,8 @@ export global PlayOnModel {
     in-out property <string> failed-id;
     in-out property <string> error;
     in-out property <int> completed;
+    in-out property <int> tv-screen;
+    callback set-tv-screen(int);
     callback discover();
     callback select(string);
 }
@@ -89,12 +91,13 @@ export component PlayOnControl inherits Rectangle {
     property <string> waiting-label: PlayOnModel.selected-name == "Music Assistant"
         ? "Waiting for Music Assistant — choose Patina as a source there"
         : "Waiting for " + PlayOnModel.selected-name + " — choose Patina as a source there";
-    property <length> picker-height: min(min(440px, max(190px, Shell.window-height - 128px)),
+    property <length> picker-height: min(min(520px, max(240px, Shell.window-height - 128px)),
         2 * Theme.space-3 + Theme.control + 52px + 2 * Theme.space-1
         + PlayOnModel.devices.length * (52px + Theme.space-1)
         + (PlayOnModel.waiting ? Theme.control + 12px + Theme.space-1 : 0px)
         + (PlayOnModel.searching || PlayOnModel.devices.length == 0 ? Theme.control + Theme.space-1 : 0px)
-        + (PlayOnModel.error != "" ? Theme.control + Theme.space-1 : 0px));
+        + (PlayOnModel.error != "" ? Theme.control + Theme.space-1 : 0px)
+        + Theme.control + 2 * Theme.space-1);
     property <bool> opens-up: root.above || self.absolute-position.y + self.height + self.picker-height + Theme.space-1 > Shell.window-height;
     property <int> completed: PlayOnModel.completed;
     changed completed => { if popup.is-open { root.dismiss(); } }
@@ -222,6 +225,16 @@ export component PlayOnControl inherits Rectangle {
                                     }
                                 }
                             }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.roles.outline-variant; }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            kind: text;
+                            icon: Icons.settings;
+                            label: "Casting settings";
+                            activated => { root.dismiss(); Shell.navigate("Settings", "Casting"); }
                         }
                     }
                 }

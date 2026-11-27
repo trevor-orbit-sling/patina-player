@@ -454,6 +454,7 @@ mod tests {
             artist: String::new(),
             album: String::new(),
             duration: None,
+            tv: Default::default(),
         }
     }
 

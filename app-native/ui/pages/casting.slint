@@ -1,0 +1,17 @@
+import { Caption, Segmented, SettingsGroup, Theme } from "../../../crates/pp-ui/ui/patina.slint";
+import { PlayOnModel } from "play_on.slint";
+
+export component CastingPanel inherits VerticalLayout {
+    spacing: Theme.space-3;
+    SettingsGroup {
+        title: "TV screen";
+        Segmented {
+            label: "TV screen";
+            options: ["Patina", "Patina with lyrics", "Google standard"];
+            current <=> PlayOnModel.tv-screen;
+            enabled: !PlayOnModel.switching;
+            changed(value) => { PlayOnModel.set-tv-screen(value); }
+        }
+        Caption { text: "Applies the next time you connect to Google Cast."; wrap: word-wrap; }
+    }
+}

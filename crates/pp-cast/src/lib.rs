@@ -86,6 +86,28 @@ pub enum Input {
     Pcm,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TvScreen {
+    #[default]
+    Patina,
+    Lyrics,
+    Google,
+}
+
+#[derive(Clone, Default)]
+pub struct TvMetadata {
+    pub accent: Option<String>,
+    pub quality: Option<String>,
+    pub fallback_quality: Option<String>,
+    pub lyrics: Vec<TimedLine>,
+}
+
+#[derive(Clone)]
+pub struct TimedLine {
+    pub t_ms: i64,
+    pub line: String,
+}
+
 #[derive(Clone)]
 pub struct Media {
     pub queue_id: String,
@@ -98,6 +120,7 @@ pub struct Media {
     pub artist: String,
     pub album: String,
     pub duration: Option<Duration>,
+    pub tv: TvMetadata,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,6 +161,17 @@ pub trait Renderer: Send {
     /// Replace the current item. The application advances its queue on an Ended status.
     /// PCM renderers may report metadata here while Patina continues to own the audio clock.
     fn load(&mut self, media: &Media, position: Duration, autoplay: bool) -> Result<()>;
+
+    /// URL renderers can advertise the upcoming item alongside the current LOAD.
+    fn load_with_next(
+        &mut self,
+        media: &Media,
+        _next: Option<&Media>,
+        position: Duration,
+        autoplay: bool,
+    ) -> Result<()> {
+        self.load(media, position, autoplay)
+    }
     fn play(&mut self) -> Result<()>;
     fn pause(&mut self) -> Result<()>;
     fn seek(&mut self, position: Duration) -> Result<()>;

@@ -132,6 +132,7 @@ const SETTINGS: &[&str] = &[
     "Appearance",
     "General",
     "Playback",
+    "Casting",
     "Now Playing",
     "Shortcuts",
     "About",

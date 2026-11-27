@@ -375,6 +375,24 @@ impl ThemeState {
         }
     }
 
+    /// Calculate the desktop's primary role for this exact cover without changing the desktop.
+    pub(crate) fn accent_for_cover(&self, bytes: Option<Vec<u8>>) -> Option<String> {
+        let mut preview = {
+            let current = self.lock();
+            Inner {
+                settings: current.settings.clone(),
+                file: None,
+                hints: current.hints.clone(),
+                system_dark: current.system_dark,
+                omarchy: current.omarchy,
+                omarchy_detected: current.omarchy_detected,
+                cover: bytes.map(Cover::new),
+                rev: current.rev,
+            }
+        };
+        preview.payload().tokens.remove("--md-sys-color-primary")
+    }
+
     pub fn button_layout(&self) -> String {
         self.lock().hints.button_layout.clone()
     }

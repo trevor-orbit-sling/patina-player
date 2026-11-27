@@ -19,6 +19,7 @@ fn media(queue_id: &str, title: &str) -> Media {
         artist: "Patina fixture".into(),
         album: "Sendspin protocol proof".into(),
         duration: Some(Duration::from_secs(6)),
+        tv: Default::default(),
     }
 }
 

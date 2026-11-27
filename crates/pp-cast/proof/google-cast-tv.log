@@ -1,0 +1,4 @@
+$ just quick pp-cast
+test google::tests::patina_receiver_loads_lyrics_accent_quality_and_next_up ... ok
+test google::tests::receiver_choice_falls_back_on_launch_error_missing_app_and_timeout ... ok
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.03s

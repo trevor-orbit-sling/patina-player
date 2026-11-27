@@ -1,9 +1,13 @@
 //! Route selection and the network side of the playback worker.
-use crate::{CastApi, Failure};
+use crate::{App, CastApi, Core, Failure, library::Track};
 use pp_cast::{Input, Media, Renderer, Status};
-use std::{sync::mpsc, thread, time::Duration};
+use std::{
+    sync::{Arc, Weak, mpsc},
+    thread,
+    time::Duration,
+};
 
-pub use pp_cast::{Device, DeviceKind, Protocol};
+pub use pp_cast::{Device, DeviceKind, Protocol, TvScreen};
 
 struct Backend {
     discover: fn(Duration) -> pp_cast::Result<Vec<Device>>,
@@ -30,6 +34,68 @@ const BACKENDS: &[(Protocol, Backend)] = &[
 
 fn failed(message: &'static str) -> Failure {
     Failure::new("play-on", message)
+}
+
+const TV_SCREEN: &str = "cast.tvScreen";
+
+struct CastScreen {
+    app: Weak<Core>,
+    runtime: tokio::runtime::Handle,
+    show_lyrics: bool,
+}
+
+impl CastScreen {
+    fn decorate(&self, media: &mut Media, track: &Track) {
+        let Some(core) = self.app.upgrade() else {
+            return;
+        };
+        let app = App { core };
+        let (accent, lyrics) = self.runtime.block_on(async {
+            tokio::join!(
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    let cover = match track.cover_id.as_deref() {
+                        Some(id) => crate::covers::get(&app, id, crate::covers::SIZE).await.ok(),
+                        None => None,
+                    };
+                    let app = app.clone();
+                    tokio::task::spawn_blocking(move || {
+                        app.core
+                            .theme
+                            .accent_for_cover(cover.map(|cover| cover.bytes))
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                }),
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    if self.show_lyrics {
+                        app.lyrics()
+                            .for_track(track)
+                            .await
+                            .ok()
+                            .flatten()
+                            .filter(|lyrics| lyrics.synced)
+                    } else {
+                        None
+                    }
+                }),
+            )
+        });
+        media.tv.accent = accent.ok().flatten();
+        if let Some(lyrics) = lyrics.ok().flatten() {
+            let offset = lyrics.offset_ms.saturating_add(lyrics.adjustment_ms);
+            media.tv.lyrics = lyrics
+                .lines
+                .into_iter()
+                .filter_map(|line| {
+                    Some(pp_cast::TimedLine {
+                        t_ms: line.start?.saturating_sub(offset).max(0),
+                        line: line.value,
+                    })
+                })
+                .collect();
+        }
+    }
 }
 
 impl CastApi<'_> {
@@ -99,6 +165,30 @@ impl CastApi<'_> {
         devices
     }
 
+    pub fn tv_screen(&self) -> TvScreen {
+        match self
+            .0
+            .core
+            .settings
+            .get(TV_SCREEN)
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+        {
+            Some("lyrics") => TvScreen::Lyrics,
+            Some("google") => TvScreen::Google,
+            _ => TvScreen::Patina,
+        }
+    }
+
+    pub async fn set_tv_screen(&self, screen: TvScreen) -> Result<(), Failure> {
+        let value = match screen {
+            TvScreen::Patina => "patina",
+            TvScreen::Lyrics => "lyrics",
+            TvScreen::Google => "google",
+        };
+        self.0.settings().set(TV_SCREEN.into(), value.into()).await
+    }
+
     pub async fn select(&self, device: Device) -> Result<(), Failure> {
         let _selection = self.0.core.cast_selection.lock().await;
         if self
@@ -111,11 +201,29 @@ impl CastApi<'_> {
             .iter()
             .find(|(protocol, _)| *protocol == device.protocol)
             .ok_or_else(|| failed("This receiver type is unavailable."))?;
+        let screen = self.tv_screen();
+        let app = Arc::downgrade(&self.0.core);
+        let runtime = self.0.core.runtime.clone();
         let session = tokio::task::spawn_blocking(move || {
-            let renderer = (backend.1.connect)(&device).map_err(|_| {
-                failed("Could not connect. Check that the receiver is still online.")
-            })?;
-            Remote::start(device, renderer)
+            let (renderer, screen): (Box<dyn Renderer>, _) =
+                if device.protocol == Protocol::GoogleCast {
+                    let renderer = pp_cast::GoogleCast::connect_with_screen(&device, screen)
+                        .map_err(|_| {
+                            failed("Could not connect. Check that the receiver is still online.")
+                        })?;
+                    let presentation = renderer.uses_patina_screen().then_some(CastScreen {
+                        app,
+                        runtime,
+                        show_lyrics: screen == TvScreen::Lyrics,
+                    });
+                    (Box::new(renderer), presentation)
+                } else {
+                    let renderer = (backend.1.connect)(&device).map_err(|_| {
+                        failed("Could not connect. Check that the receiver is still online.")
+                    })?;
+                    (renderer, None)
+                };
+            Remote::start_with_screen(device, renderer, screen)
         })
         .await
         .map_err(|_| failed("Could not start the receiver connection."))??;
@@ -133,7 +241,13 @@ impl CastApi<'_> {
 }
 
 pub(crate) enum Command {
-    Load(Box<Media>, Duration, bool),
+    Load {
+        media: Box<Media>,
+        next: Option<Box<Media>>,
+        track: Option<Box<Track>>,
+        position: Duration,
+        autoplay: bool,
+    },
     Play,
     Pause,
     Seek(Duration),
@@ -144,9 +258,24 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    fn execute(self, renderer: &mut dyn Renderer) -> pp_cast::Result<()> {
+    fn execute(
+        self,
+        renderer: &mut dyn Renderer,
+        screen: Option<&CastScreen>,
+    ) -> pp_cast::Result<()> {
         match self {
-            Self::Load(media, position, autoplay) => renderer.load(&media, position, autoplay),
+            Self::Load {
+                mut media,
+                next,
+                track,
+                position,
+                autoplay,
+            } => {
+                if let (Some(screen), Some(track)) = (screen, track) {
+                    screen.decorate(&mut media, &track);
+                }
+                renderer.load_with_next(&media, next.as_deref(), position, autoplay)
+            }
             Self::Play => renderer.play(),
             Self::Pause => renderer.pause(),
             Self::Seek(position) => renderer.seek(position),
@@ -170,6 +299,8 @@ pub(crate) struct Remote {
     pub device: Device,
     pub input: Input,
     pub loaded: Option<String>,
+    pub preview: Option<String>,
+    pub patina_screen: bool,
     pub waiting: bool,
     pub local_volume: f32,
     pub local_muted: bool,
@@ -183,7 +314,17 @@ pub(crate) struct Remote {
 }
 
 impl Remote {
-    pub(crate) fn start(device: Device, mut renderer: Box<dyn Renderer>) -> Result<Self, Failure> {
+    #[cfg(test)]
+    pub(crate) fn start(device: Device, renderer: Box<dyn Renderer>) -> Result<Self, Failure> {
+        Self::start_with_screen(device, renderer, None)
+    }
+
+    fn start_with_screen(
+        device: Device,
+        mut renderer: Box<dyn Renderer>,
+        screen: Option<CastScreen>,
+    ) -> Result<Self, Failure> {
+        let patina_screen = screen.is_some();
         let input = renderer.input();
         let waiting = renderer.waiting_for_approval();
         let poll_every = match input {
@@ -216,7 +357,7 @@ impl Remote {
                         Ok((revision, epoch, command)) if !stopped && !failed_route => {
                             serial = revision;
                             pcm_epoch = epoch;
-                            command.execute(&mut *renderer)
+                            command.execute(&mut *renderer, screen.as_ref())
                         }
                         Ok(_) => continue,
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -278,6 +419,8 @@ impl Remote {
             serial: 0,
             pcm_epoch: 0,
             loaded: None,
+            preview: None,
+            patina_screen,
             waiting,
             local_volume: 1.0,
             local_muted: false,

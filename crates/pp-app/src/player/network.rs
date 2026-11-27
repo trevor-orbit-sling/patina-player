@@ -56,6 +56,25 @@ impl Entry {
                 .as_deref()
                 .map(|id| media.client.cover_art_url(id, 512).as_url().to_string());
         }
+        let quality = media.quality.format.as_deref().map_or_else(
+            || track.quality.clone(),
+            |codec| {
+                let codec = if codec == "opus" {
+                    "Opus".into()
+                } else {
+                    codec.to_ascii_uppercase()
+                };
+                Some(
+                    media
+                        .quality
+                        .max_bit_rate
+                        .map_or_else(|| codec.clone(), |rate| format!("{codec} {rate}")),
+                )
+            },
+        );
+        let fallback_quality = mp3_url
+            .as_ref()
+            .map(|_| format!("MP3 {}", media.quality.max_bit_rate.unwrap_or(320)));
         pp_cast::Media {
             queue_id: self.public.queue_id.clone(),
             url,
@@ -66,6 +85,11 @@ impl Entry {
             artist: track.artist.clone(),
             album: track.album.clone(),
             duration: self.audio.duration,
+            tv: pp_cast::TvMetadata {
+                quality,
+                fallback_quality,
+                ..Default::default()
+            },
         }
     }
 }
@@ -393,11 +417,25 @@ impl Playback {
         let Some(remote) = &mut self.remote else {
             return Ok(());
         };
-        let current = self.engine.as_ref().and_then(|engine| {
-            engine
-                .audio
-                .current_track()
-                .and_then(|id| engine.entries.get(&id))
+        let (current, next) = self.engine.as_ref().map_or((None, None), |engine| {
+            let queue = engine.audio.queue();
+            let current = queue.current.and_then(|id| engine.entries.get(&id));
+            let next = if remote.patina_screen && self.view.repeat != Repeat::One {
+                queue
+                    .current
+                    .and_then(|current| queue.tracks.iter().position(|id| *id == current))
+                    .and_then(|index| {
+                        queue.tracks.get(index + 1).or_else(|| {
+                            (self.view.repeat == Repeat::All && queue.tracks.len() > 1)
+                                .then(|| queue.tracks.first())
+                                .flatten()
+                        })
+                    })
+                    .and_then(|id| engine.entries.get(id))
+            } else {
+                None
+            };
+            (current, next)
         });
         let id = current.map(|entry| &entry.public.queue_id);
         if id == remote.loaded.as_ref() {
@@ -421,19 +459,48 @@ impl Playback {
                     .as_ref()
                     .is_some_and(|engine| !engine.audio.is_paused()),
             };
-            remote.send(Command::Load(
-                Box::new(entry.receiver_media(remote.input)),
-                Duration::from_secs_f64(position),
-                playing,
-            ))?;
+            remote.send(Command::Load {
+                media: Box::new(entry.receiver_media(remote.input)),
+                next: next.map(|entry| Box::new(entry.receiver_media(remote.input))),
+                track: remote
+                    .patina_screen
+                    .then(|| Box::new(entry.public.track.clone())),
+                position: Duration::from_secs_f64(position),
+                autoplay: playing,
+            })?;
+            remote.preview = next.map(|entry| entry.public.queue_id.clone());
             if remote.input == Input::MediaUrl {
                 self.view.position_secs = position;
             }
         } else {
             remote.send(Command::Stop)?;
+            remote.preview = None;
             self.remote_status = Status::Stopped;
         }
         remote.loaded = id.cloned();
+        Ok(())
+    }
+
+    fn advance_receiver(&mut self) -> Result<(), Failure> {
+        let next = self.view.index + 1;
+        let index = match self.view.repeat {
+            Repeat::One => Some(self.view.index),
+            _ if next < self.order.len() as i64 => Some(next),
+            Repeat::All if !self.order.is_empty() => Some(0),
+            _ => None,
+        };
+        if let Some(index) = index {
+            if index == self.view.index
+                && let Some(remote) = &mut self.remote
+            {
+                remote.loaded = None;
+            }
+            self.restart_at(index as usize, false);
+            self.load_remote()?;
+        } else {
+            self.remote_status = Status::Stopped;
+        }
+        self.dirty = true;
         Ok(())
     }
 
@@ -457,6 +524,15 @@ impl Playback {
                 self.dirty |= self.view.muted != muted;
                 self.view.muted = muted;
             }
+            if remote.patina_screen
+                && !self.stopped
+                && status.queue_id.is_some()
+                && status.queue_id == remote.preview
+                && status.queue_id != remote.loaded
+            {
+                self.advance_receiver()?;
+                return Ok(());
+            }
             if remote.input == Input::MediaUrl
                 && !self.stopped
                 && status.queue_id.is_some()
@@ -467,20 +543,7 @@ impl Playback {
                 self.view.position_secs = position;
                 match status.playback {
                     ReceiverState::Ended if self.remote_status == Status::Playing => {
-                        let next = self.view.index + 1;
-                        let index = match self.view.repeat {
-                            Repeat::One => Some(self.view.index),
-                            _ if next < self.order.len() as i64 => Some(next),
-                            Repeat::All if !self.order.is_empty() => Some(0),
-                            _ => None,
-                        };
-                        if let Some(index) = index {
-                            self.restart_at(index as usize, false);
-                            self.load_remote()?;
-                        } else {
-                            self.remote_status = Status::Stopped;
-                        }
-                        self.dirty = true;
+                        self.advance_receiver()?;
                     }
                     ReceiverState::Ended | ReceiverState::Buffering => {}
                     ReceiverState::Playing | ReceiverState::Paused => {

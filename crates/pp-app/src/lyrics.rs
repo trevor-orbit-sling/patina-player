@@ -152,9 +152,16 @@ impl crate::LyricsApi<'_> {
         let Some(row) = state.current.filter(|row| row.queue_id == queue_id) else {
             return Ok(None);
         };
+        self.for_track(&row.track).await
+    }
+
+    pub(crate) async fn for_track(
+        &self,
+        track: &crate::library::Track,
+    ) -> Result<Option<TrackLyrics>, Failure> {
+        let app = self.0;
         let accounts = &app.core.accounts;
         let (server, client) = accounts.client().await?;
-        let track = row.track;
         let mut result = None;
         if accounts.supports(&server, "songLyrics")
             && let Ok(list) = client.get_lyrics_by_song_id(&track.id).await
