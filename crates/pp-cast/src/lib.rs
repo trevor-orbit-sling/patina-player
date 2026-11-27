@@ -1,6 +1,9 @@
 //! Network playback endpoints. The application owns the queue and playback policy.
 #![forbid(unsafe_code)]
 
+mod snapcast;
+pub use snapcast::Snapcast;
+
 use std::{net::SocketAddr, time::Duration};
 
 pub const PCM_RATE: u32 = 48_000;
