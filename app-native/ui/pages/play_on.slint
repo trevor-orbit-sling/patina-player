@@ -65,11 +65,16 @@ component OutputRow inherits ActionSurface {
         padding-left: Theme.space-2;
         padding-right: Theme.space-2;
         spacing: Theme.space-3;
+        // Fixed-size children of a layout sit at the top; centre them in the row explicitly.
         Rectangle {
-            width: 34px; height: 34px;
-            border-radius: Theme.radius-s;
-            background: root.on ? Theme.clear : Theme.roles.surface-container-high;
-            Glyph { source: root.icon; width: 19px; ink: root.on ? root.ink : Theme.roles.on-surface-variant; }
+            width: 34px;
+            Rectangle {
+                width: 34px; height: 34px;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-s;
+                background: root.on ? Theme.clear : Theme.roles.surface-container-high;
+                Glyph { source: root.icon; width: 19px; ink: root.on ? root.ink : Theme.roles.on-surface-variant; }
+            }
         }
         VerticalLayout {
             alignment: center;
@@ -84,7 +89,6 @@ component OutputRow inherits ActionSurface {
         }
         Rectangle {
             width: 18px;
-            height: 24px;
             if root.pending: Glyph {
                 source: Icons.loader-circle;
                 ink: Theme.roles.primary;
