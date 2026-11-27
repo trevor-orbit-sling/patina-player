@@ -47,9 +47,9 @@ On **aarch64**, build from source. The player runs on an M1 Mac under Arch Linux
 
 ## Build from source
 
-Install the native build dependencies for your distribution. The lists below were checked against clean x86_64 Podman containers running Debian 13, Fedora 45 and Arch Linux.
+Start from a checkout or unpack the source archive. We tested these package lists in fresh x86_64 Podman containers with the pinned Rust toolchain. Ubuntu 24.04 built the release binary. Debian 13, Fedora 45 and Arch Linux built the debug binary.
 
-**Debian 13 / Ubuntu**
+**Debian 13 / Ubuntu 24.04**
 
 ```sh
 sudo apt update
