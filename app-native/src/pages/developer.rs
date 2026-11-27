@@ -106,10 +106,18 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     });
     let frames = Rc::new(RefCell::new(Frames::default()));
     let f = frames.clone();
+    let frame_trace = std::env::var_os("PATINA_FRAME_TRACE").is_some();
+    let mut trace_last = None;
     let weak = ui.as_weak();
     let instrumented = ui
         .window()
         .set_rendering_notifier(move |state, _| {
+            if matches!(state, slint::RenderingState::AfterRendering) && frame_trace {
+                let now = Instant::now();
+                if let Some(last) = trace_last.replace(now) {
+                    eprintln!("PATINA_FRAME_US {}", now.duration_since(last).as_micros());
+                }
+            }
             if matches!(state, slint::RenderingState::AfterRendering)
                 && weak
                     .upgrade()
