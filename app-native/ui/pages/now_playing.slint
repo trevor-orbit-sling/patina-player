@@ -166,8 +166,9 @@ component PlayerControls inherits VerticalLayout {
         lyric-button := DeckButton { over-art: !root.panel; kind: icon; icon: Icons.mic-vocal; label: LyricsModel.open ? "Hide lyrics" : "Show lyrics"; selected: LyricsModel.open;
             activated => { LyricsModel.open = !LyricsModel.open; }
         }
+        Rectangle { horizontal-stretch: 1; }
         DeckButton { over-art: !root.panel; kind: icon; icon: Playback.muted ? Icons.volume-x : Icons.volume-2; label: Playback.muted ? "Unmute" : "Mute"; activated => { Playback.command("Mute"); } }
-        Slider { over-art: !root.panel; horizontal-stretch: 1; label: "Volume"; wheel-enabled: true; maximum: 1; step: 0.05; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
+        Slider { over-art: !root.panel; width: 140px; horizontal-stretch: 0; label: "Volume"; wheel-enabled: true; maximum: 1; step: 0.05; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
     }
     if SpectrumModel.on && !Theme.reduced-motion: Rectangle {
         height: 22px;
