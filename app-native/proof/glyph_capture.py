@@ -8,6 +8,7 @@ settled frames only; it cannot classify in-flight animation or establish the
 cause of a GPU-specific corruption.
 """
 import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -62,6 +63,36 @@ def main():
             w.point(10, 100)
             time.sleep(.5)
             refs[state] = capture('reference-' + state)
+        if os.environ.get('PP_GLYPH_STREAM'):
+            x, y = play_position()
+            width, height = Image.open(session.profile / 'reference-Playing.png').size
+            left, top = int(x - 24), int(y - 24)
+            frames = session.profile / f'glyph-stream-{time.monotonic_ns()}'
+            frames.mkdir()
+            with session.window_stream() as node:
+                with (session.profile / 'glyph-stream.log').open('w') as log:
+                    stream = subprocess.Popen([
+                        'gst-launch-1.0', '-q', 'pipewiresrc', 'path=' + str(node),
+                        '!', 'videoconvert', '!', 'videocrop',
+                        f'left={left}', f'top={top}', f'right={width-left-48}',
+                        f'bottom={height-top-48}', '!', 'videorate', '!',
+                        'video/x-raw,framerate=30/1', '!', 'pngenc', '!',
+                        'multifilesink', f'location={frames}/frame-%04d.png',
+                    ], env=session.env, stdout=log, stderr=log)
+                    try:
+                        time.sleep(1)
+                        w.point(x, y)
+                        for _ in range(20):
+                            w.input('down 272')
+                            time.sleep(.025)
+                            w.input('up 272')
+                            time.sleep(.075)
+                        time.sleep(.5)
+                    finally:
+                        stream.terminate()
+                        stream.wait(timeout=10)
+            print(f'IN-FLIGHT {len(list(frames.glob("frame-*.png")))} frames in {frames}', flush=True)
+            return
         errors = []
         next_errors = []
         next_reference = refs['Playing'][1]
