@@ -622,6 +622,17 @@ Done: each protocol discovered, plays, pauses, seeks, changes volume and track, 
 device disappearing; proofs with real receivers where possible (Sendspin reference client and
 snapclient in containers; Google Cast needs Trevor's device for the final check).
 
+### N.15 Patina on the TV (custom Cast receiver)
+
+Port the balanced Now Playing view to a Google Cast Custom Web Receiver. CAF handles media
+commands. The TV follows the cover’s colours, shows queue or synced lyrics, and dims during
+long pauses. With no custom App ID configured, the sender uses the Default Media Receiver.
+Done: the build-free receiver renders playing, track crossfade, paused, idle, long metadata,
+pale and dark covers at 1920×1080 and 1280×720. Track changes keep the layout fixed, text
+contrast is at least 4.5:1 and the mock runs with local art and no console errors.
+Proof: headless Chromium screenshots and contrast/geometry checks in `cast-receiver/proof/`.
+Device registration, hosting and the separate on-TV check are described in `docs/CAST-RECEIVER.md`.
+
 ### Future: AI DJ (idea, Trevor 2026-11-25; not scheduled)
 
 Similarity sources, cheapest first:
