@@ -20,6 +20,14 @@ Keep the existing music metadata (`metadataType: 3`, `title`, `artist`, `albumNa
 {
   "quality": "FLAC 24/44.1",
   "accent": "#e88a64",
+  "font": "Noto Sans",
+  "radius": 12,
+  "theme": {
+    "surface": "#282331",
+    "onSurface": "#f0e7f1",
+    "onSurfaceVariant": "#d5c5d8",
+    "primary": "#edbada"
+  },
   "lyrics": [
     { "t_ms": 1200, "line": "The ferry leaves before the light" },
     { "t_ms": 6800, "line": "One last lamp along the quay" }
@@ -27,7 +35,19 @@ Keep the existing music metadata (`metadataType: 3`, `title`, `artist`, `albumNa
 }
 ```
 
-Patina sends the current item and a paused preview of the next item through a standard Cast queue. Patina starts the next track according to its playback queue. Timestamped lyrics replace the preview when available. The accent comes from the same Rust colour engine and cover as the desktop primary colour. Use device-reachable stream and cover URLs. [CAF queueing](https://developers.google.com/cast/docs/web_receiver/queueing)
+Patina sends the current item and a paused preview of the next item through a standard Cast queue. Patina starts the next track according to its playback queue. Timestamped lyrics appear between the track details and the progress bar. Next up stays visible below the bar when a queue preview is available. The accent comes from the same Rust colour engine and cover as the desktop primary colour. Use device-reachable stream and cover URLs. [CAF queueing](https://developers.google.com/cast/docs/web_receiver/queueing)
+
+### Per-track appearance
+
+| Field | Sender value | Receiver behaviour |
+| --- | --- | --- |
+| `font` | `"Noto Sans"`, `"Inter"`, or `"JetBrains Mono"` | Local variable fonts with Latin and Latin Extended coverage. The native default is System, which resolves to Noto Sans on the reference desktop. The TV uses bundled Noto Sans by default and JetBrains Mono for time and line counts. |
+| `radius` | A finite number of desktop pixels, clamped to 0–24 | Defaults to 12. Send the native art radius (`12 × shape-scale`). At 1080p this becomes 24 TV pixels by default. The badge and queue row use half the art radius and the thumbnail uses one third. |
+| `theme` | An object with optional `surface`, `onSurface`, `onSurfaceVariant`, `primary` strings in `#RRGGBB` | Surface colours the field behind the sleeve, onSurface colours the title and active lyric, onSurfaceVariant colours the quieter text, and primary colours the playback status and progress. Send a coordinated high-contrast palette for Omarchy. |
+
+Appearance applies only to the current media item. Omitted or malformed fields fall back independently. The default dark verdigris roles are surface `#0e1513`, onSurface `#dde4e1`, onSurfaceVariant `#bec9c5` and primary `#83d5c6`. With artwork, the receiver blurs the sleeve once at 256 × 256 and applies the native 70% black scrim. An explicit surface tints the scrim. A valid theme primary takes precedence over the existing accent, then the cover-derived accent, then the fallback primary.
+
+The three font families and their SIL Open Font Licences ship in [receiver assets](../cast-receiver/assets/).
 
 ## Local preview and proof
 
