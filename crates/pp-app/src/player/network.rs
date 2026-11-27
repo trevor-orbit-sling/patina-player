@@ -132,6 +132,7 @@ impl Playback {
         self.remote_status = status;
         self.view.renderer = Some(remote.device.clone());
         self.view.receiver_waiting = remote.waiting;
+        self.view.receiver_buffering = false;
         self.view.receiver_pairing.clone_from(&remote.pairing);
         self.remote = Some(remote);
         // The next snapshot publishes the same public queue and the new output together.
@@ -184,6 +185,7 @@ impl Playback {
         self.remote = None;
         self.view.renderer = None;
         self.view.receiver_waiting = false;
+        self.view.receiver_buffering = false;
         self.view.receiver_pairing = None;
         self.view.volume = original_volume;
         self.view.muted = original_muted;
@@ -351,6 +353,7 @@ impl Playback {
                     self.restart_at(self.view.index.max(0) as usize, true);
                 }
                 self.remote_status = Status::Stopped;
+                self.view.receiver_buffering = false;
                 self.view.position_secs = 0.0;
                 Command::Stop
             }
@@ -418,6 +421,11 @@ impl Playback {
         let Some(remote) = &mut self.remote else {
             return Ok(());
         };
+        // The Cast queue is mirrored locally for navigation. Keep its engine
+        // paused, so its audio clock and crossfade cannot change the playhead.
+        if remote.input == Input::MediaUrl {
+            engine_pause(&mut self.engine, true);
+        }
         let (current, next) = self.engine.as_ref().map_or((None, None), |engine| {
             let queue = engine.audio.queue();
             let current = queue.current.and_then(|id| engine.entries.get(&id));
@@ -469,13 +477,13 @@ impl Playback {
                 position: Duration::from_secs_f64(position),
                 autoplay: playing,
             })?;
-            remote.preview = next.map(|entry| entry.public.queue_id.clone());
             if remote.input == Input::MediaUrl {
+                self.view.receiver_buffering = true;
                 self.view.position_secs = position;
             }
         } else {
             remote.send(Command::Stop)?;
-            remote.preview = None;
+            self.view.receiver_buffering = false;
             self.remote_status = Status::Stopped;
         }
         remote.loaded = id.cloned();
@@ -529,20 +537,16 @@ impl Playback {
                 self.dirty |= self.view.muted != muted;
                 self.view.muted = muted;
             }
-            if remote.patina_screen
-                && !self.stopped
-                && status.queue_id.is_some()
-                && status.queue_id == remote.preview
-                && status.queue_id != remote.loaded
-            {
-                self.advance_receiver()?;
-                return Ok(());
-            }
+            // Next-up is a display/preload hint. Only FINISHED from the
+            // renderer's current media session can move the application queue.
             if remote.input == Input::MediaUrl
                 && !self.stopped
                 && status.queue_id.is_some()
                 && status.queue_id == remote.loaded
             {
+                let buffering = status.playback == ReceiverState::Buffering;
+                self.dirty |= self.view.receiver_buffering != buffering;
+                self.view.receiver_buffering = buffering;
                 let position = status.position.as_secs_f64();
                 self.dirty |= self.view.position_secs != position;
                 self.view.position_secs = position;
@@ -735,7 +739,10 @@ mod tests {
         let cache = StreamCache::new(profile.path().join("cache"), 1024).unwrap();
         let tracks = vec![
             track("First", cache.clone(), client.clone()),
-            track("Second", cache, client),
+            track("Second", cache.clone(), client.clone()),
+            track("Third", cache.clone(), client.clone()),
+            track("Fourth", cache.clone(), client.clone()),
+            track("Fifth", cache, client),
         ];
         let (actions, seen) = mpsc::channel();
         let (updates, statuses) = mpsc::channel();
@@ -746,7 +753,7 @@ mod tests {
             kind: DeviceKind::Tv,
             address: "127.0.0.1:1".parse().unwrap(),
         };
-        let remote = Remote::start(
+        let mut remote = Remote::start(
             device,
             Box::new(Receiver {
                 input: Input::MediaUrl,
@@ -757,6 +764,7 @@ mod tests {
             }),
         )
         .unwrap();
+        remote.patina_screen = true;
         let settings = crate::settings::Settings::load(profile.path());
         let (state, view) = watch::channel(Snapshot::default());
         let (events, _) = tokio::sync::broadcast::channel(16);
@@ -767,6 +775,8 @@ mod tests {
         player.route(Some(remote)).unwrap();
         player.apply(Intent::Replace(tracks, 0, false)).unwrap();
         player.publish(&settings, &events, &state);
+        assert!(view.borrow().state.receiver_buffering);
+        assert!(player.engine.as_ref().unwrap().audio.is_paused());
         expect("load First 0ns true");
 
         player.apply(Intent::Pause).unwrap();
@@ -787,6 +797,44 @@ mod tests {
             .queue_id
             .clone();
         assert_eq!(view.borrow().state.position_secs, 8.0);
+
+        // A preview item from CAF is only a hint, even if reported as PLAYING.
+        updates
+            .send(pp_cast::Status {
+                queue_id: Some(player.order[1].clone()),
+                playback: ReceiverState::Playing,
+                position: Duration::ZERO,
+                volume: Some(0.55),
+                muted: None,
+            })
+            .unwrap();
+        updates
+            .send(pp_cast::Status {
+                queue_id: Some(first.clone()),
+                playback: ReceiverState::Buffering,
+                position: Duration::from_secs(120),
+                volume: None,
+                muted: None,
+            })
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while view.borrow().state.position_secs != 120.0 && Instant::now() < deadline {
+            player.pump_remote().unwrap();
+            if player.dirty {
+                player.publish(&settings, &events, &state);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(view.borrow().state.position_secs, 120.0);
+        assert_eq!(view.borrow().state.index, 0);
+        assert!(view.borrow().state.receiver_buffering);
+        assert!(
+            seen.try_recv().is_err(),
+            "preview or buffering advanced the queue"
+        );
+        println!(
+            "Preview PLAYING and a current BUFFERING timestamp at track duration produced no LOAD."
+        );
 
         updates
             .send(pp_cast::Status {
@@ -809,6 +857,46 @@ mod tests {
         assert_eq!(view.borrow().state.index, 1);
         assert_eq!(view.borrow().state.volume, 0.6);
         assert_eq!(view.borrow().state.position_secs, 0.0);
+        let second = view
+            .borrow()
+            .state
+            .current
+            .as_ref()
+            .unwrap()
+            .queue_id
+            .clone();
+        for _ in 0..3 {
+            player.apply(Intent::Next).unwrap();
+            player.publish(&settings, &events, &state);
+        }
+        updates
+            .send(pp_cast::Status {
+                queue_id: Some(second),
+                playback: ReceiverState::Ended,
+                position: Duration::from_secs(120),
+                volume: None,
+                muted: None,
+            })
+            .unwrap();
+        expect("load Fifth 0ns true");
+        assert_eq!(view.borrow().state.index, 4);
+        assert!(player.engine.as_ref().unwrap().audio.is_paused());
+        let deadline = Instant::now() + Duration::from_millis(550);
+        while Instant::now() < deadline {
+            player.pump_remote().unwrap();
+            if player.dirty {
+                player.publish(&settings, &events, &state);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(view.borrow().state.index, 4);
+        assert!(
+            seen.try_recv().is_err(),
+            "extra receiver load from rapid skips"
+        );
+        println!(
+            "Three Next intents produced only the final LOAD; the superseded end did not advance."
+        );
         player.remote.take().unwrap().disconnect().unwrap();
         expect("disconnect");
     }

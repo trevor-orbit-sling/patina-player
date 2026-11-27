@@ -307,6 +307,8 @@ impl Command {
     }
 }
 
+const CAST_LOAD_DELAY: Duration = Duration::from_millis(250);
+
 pub(crate) const RECONNECTING: &str = "receiver-reconnecting";
 
 enum Update {
@@ -320,7 +322,6 @@ pub(crate) struct Remote {
     pub device: Device,
     pub input: Input,
     pub loaded: Option<String>,
-    pub preview: Option<String>,
     pub patina_screen: bool,
     pub waiting: bool,
     pub pairing: Option<Pairing>,
@@ -348,6 +349,7 @@ impl Remote {
         screen: Option<CastScreen>,
     ) -> Result<Self, Failure> {
         let patina_screen = screen.is_some();
+        let debounce_loads = device.protocol == Protocol::GoogleCast;
         let input = renderer.input();
         let waiting = renderer.waiting_for_approval();
         let pairing = renderer.pairing();
@@ -371,10 +373,12 @@ impl Remote {
                 let mut stopped = false;
                 let mut failed_route = false;
                 let mut reported_loss = false;
+                let mut pending_load: Option<(std::time::Instant, Command)> = None;
                 loop {
                     let action = requests.recv_timeout(Duration::from_millis(5));
                     let result = match action {
                         Ok((_, _, Command::Disconnect(done))) => {
+                            pending_load = None;
                             if !stopped {
                                 stopped = renderer.disconnect().is_ok();
                             }
@@ -384,11 +388,57 @@ impl Remote {
                         Ok((revision, epoch, command)) if !stopped && !failed_route => {
                             serial = revision;
                             pcm_epoch = epoch;
+                            match command {
+                                Command::Load { .. } if debounce_loads => {
+                                    pending_load = Some((
+                                        std::time::Instant::now() + CAST_LOAD_DELAY,
+                                        command,
+                                    ));
+                                    continue;
+                                }
+                                Command::Stop => pending_load = None,
+                                _ => {}
+                            }
+                            if let Some((
+                                _,
+                                Command::Load {
+                                    autoplay, position, ..
+                                },
+                            )) = &mut pending_load
+                            {
+                                match command {
+                                    Command::Play => {
+                                        *autoplay = true;
+                                        continue;
+                                    }
+                                    Command::Pause => {
+                                        *autoplay = false;
+                                        continue;
+                                    }
+                                    Command::Seek(time) => {
+                                        *position = time;
+                                        continue;
+                                    }
+                                    _ => {}
+                                }
+                            }
                             command.execute(&mut *renderer, screen.as_ref())
                         }
                         Ok(_) => continue,
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                         Err(mpsc::RecvTimeoutError::Timeout) if stopped || failed_route => continue,
+                        Err(mpsc::RecvTimeoutError::Timeout) if pending_load.is_some() => {
+                            if pending_load
+                                .as_ref()
+                                .is_some_and(|(when, _)| std::time::Instant::now() >= *when)
+                            {
+                                let (_, load) = pending_load.take().expect("pending Cast load");
+                                load.execute(&mut *renderer, screen.as_ref())
+                            } else {
+                                // The application's selected track is already ahead of the receiver.
+                                continue;
+                            }
+                        }
                         Err(mpsc::RecvTimeoutError::Timeout) => {
                             let approval = renderer.waiting_for_approval();
                             if waiting != approval {
@@ -451,7 +501,6 @@ impl Remote {
             serial: 0,
             pcm_epoch: 0,
             loaded: None,
-            preview: None,
             patina_screen,
             waiting,
             pairing,
@@ -507,7 +556,11 @@ impl Remote {
     pub fn disconnect(&mut self) -> Result<(), Failure> {
         let (done, reply) = mpsc::channel();
         self.send(Command::Disconnect(done))?;
-        match reply.recv_timeout(Duration::from_secs(20)) {
+        let timeout = match self.device.protocol {
+            Protocol::GoogleCast => Duration::from_secs(55),
+            _ => Duration::from_secs(20),
+        };
+        match reply.recv_timeout(timeout) {
             Ok(true) => Ok(()),
             _ => Err(failed(
                 "Could not confirm that the receiver stopped. Try switching output again when it is reachable.",
