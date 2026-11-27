@@ -3,17 +3,16 @@
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import gzip
 import hashlib
 import json
-import os
+import platform
 from pathlib import Path
 import re
 import shutil
-import shlex
 import subprocess
-import sys
 import tarfile
 
 
@@ -35,9 +34,16 @@ def replace_once(path: Path, pattern: str, replacement: str) -> None:
 
 def version_files(version: str) -> None:
     aur_version = version.replace("-", "_")
-    replace_once(ROOT / "Cargo.toml", r'^version = "[^"]+"$', f'version = "{version}"')
-    library_manifest = ROOT / "crates/pp-library/Cargo.toml"
-    replace_once(library_manifest, r'^(pp-subsonic = \{ path = "\.\./pp-subsonic", version = ")[^"]+(" \})$', rf'\g<1>{version}\g<2>')
+    manifest = ROOT / "Cargo.toml"
+    replace_once(manifest, r'^version = "[^"]+"$', f'version = "{version}"')
+    for member in [ROOT / "app-native/Cargo.toml", *ROOT.glob("crates/*/Cargo.toml")]:
+        # Only version constraints on path dependencies follow the workspace version.
+        text = member.read_text()
+        updated = re.sub(r'^(pp-[\w-]+ = \{(?=[^}]*path = )[^}]*?version = ")[^"]+',
+                         rf'\g<1>{version}', text, flags=re.MULTILINE)
+        if updated != text:
+            member.write_text(updated)
+    run("cargo", "update", "--workspace")
     package = ROOT / "app/package.json"
     data = json.loads(package.read_text())
     data["version"] = version
@@ -98,7 +104,7 @@ def update_aur(version: str, source_tar: Path, deb: Path) -> None:
     text = re.sub(r'^sha256sums=.*$', f"sha256sums=('{deb_sha}' '{license_sha}')", text, count=1, flags=re.MULTILINE)
     bin_pkg.write_text(text)
 
-    for folder, source, sums in ((source_dir, f"$pkgname-{aur_version}.tar.gz::https://github.com/trevor-orbit-sling/patina-player/releases/download/v{version}/patina-player-{version}.tar.gz", [source_sha]),
+    for folder, source, sums in ((source_dir, f"patina-player-{aur_version}.tar.gz::https://github.com/trevor-orbit-sling/patina-player/releases/download/v{version}/patina-player-{version}.tar.gz", [source_sha]),
                                  (bin_dir, f"patina-player-{aur_version}.deb::https://github.com/trevor-orbit-sling/patina-player/releases/download/v{version}/{deb.name.replace(' ', '%20')}", [deb_sha, license_sha])):
         srcinfo = folder / ".SRCINFO"
         lines = srcinfo.read_text().splitlines()
@@ -120,101 +126,80 @@ def update_aur(version: str, source_tar: Path, deb: Path) -> None:
         srcinfo.write_text("\n".join(result) + "\n")
 
 
-def copy_one(pattern: str, stage: Path, name: str) -> Path:
-    """Copy the single bundle matching pattern into stage under a space-free name."""
-    matches = sorted(ROOT.glob(pattern))
-    if len(matches) != 1 or not matches[0].is_file():
-        raise SystemExit(f"Expected exactly one bundle matching {pattern}; found {len(matches)}")
-    target = stage / name
-    shutil.copy2(matches[0], target)
-    return target
+DEB_ARCH = {"x86_64": "amd64", "aarch64": "arm64"}
+
+
+def binary_names(version: str, arch: str) -> tuple[str, str, str, str]:
+    return (
+        f"patina-player-{version}-{arch}.AppImage",
+        f"patina-player_{version}_{DEB_ARCH[arch]}.deb",
+        f"patina-player-{version}-1.{arch}.rpm",
+        f"patina-player-bin-{version}-{arch}.tar.gz",
+    )
+
+
+def stage_packages(version: str, arch: str, stage: Path, include_source: bool) -> None:
+    appimage, deb, rpm, binary_tar = binary_names(version, arch)
+    target = ROOT / "target"
+    stage.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(target / appimage, stage / appimage)
+    shutil.copy2(target / "debian" / deb, stage / deb)
+    shutil.copy2(target / "generate-rpm" / rpm.replace("player-", "player-native-", 1), stage / rpm)
+    with tarfile.open(stage / binary_tar, "w:gz") as archive:
+        archive.add(stage / deb, arcname=deb)
+        archive.add(ROOT / "LICENSE", arcname="LICENSE")
+
+    if include_source:
+        source = stage / f"patina-player-{version}.tar.gz"
+        make_source_tarball(version, source)
+        if arch == "x86_64":  # The AUR binary recipe targets official Arch Linux.
+            update_aur(version, source, stage / deb)
+            if shutil.which("makepkg"):
+                for recipe in (ROOT / "packaging/aur").glob("*/PKGBUILD"):
+                    info = subprocess.check_output(["makepkg", "--printsrcinfo"], cwd=recipe.parent)
+                    recipe.with_name(".SRCINFO").write_bytes(info)
+
+
+def sign_packages(version: str, arches: list[str], stage: Path) -> None:
+    names = [f"patina-player-{version}.tar.gz"]
+    for arch in arches:
+        names.extend(binary_names(version, arch))
+    rows = []
+    for name in sorted(names):
+        digest = hashlib.sha256((stage / name).read_bytes()).hexdigest()
+        rows.append(f"{digest}  {name}")
+    (stage / "SHA256SUMS").write_text("\n".join(rows) + "\n")
+    run("scripts/sign-release.sh", str(stage), "SHA256SUMS", *names)
 
 
 def main() -> None:
-    prepare_only = len(sys.argv) == 3 and sys.argv[2] == "--prepare-only"
-    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and not prepare_only):
-        raise SystemExit("usage: release.py VERSION [--prepare-only]")
-    version = sys.argv[1]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("version", metavar="VERSION")
+    parser.add_argument("--arch", choices=DEB_ARCH, action="append",
+                        help="native package architecture (repeat to sign a combined release)")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--prepare-only", action="store_true", help="set source and recipe versions before building")
+    modes.add_argument("--stage-only", action="store_true", help="stage unsigned native bundles (x86_64 also stages source)")
+    modes.add_argument("--sign-only", action="store_true", help="checksum, sign and verify already staged bundles")
+    args = parser.parse_args()
+    arches = args.arch or [platform.machine()]
+    if len(set(arches)) != len(arches) or any(arch not in DEB_ARCH for arch in arches):
+        parser.error("unsupported or duplicate architecture")
+    if len(arches) != 1 and not args.sign_only:
+        parser.error("only --sign-only accepts multiple architectures")
+    version = args.version
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", version):
-        raise SystemExit(f"Invalid release version: {version}")
-
-    version_files(version)
-    if prepare_only:
+        parser.error(f"invalid release version: {version}")
+    if args.prepare_only:
+        version_files(version)
         return
-    run("appstreamcli", "validate", "--pedantic", "--no-net", "--override=cid-contains-uppercase-letter=info", "packaging/io.github.trevororbitsling.PatinaPlayer.metainfo.xml")
 
     stage = ROOT / "dist" / version
-    stage.mkdir(parents=True, exist_ok=True)
-    artifacts = [
-        copy_one("target/patina-player-*.AppImage", stage, f"patina-player-{version}-x86_64.AppImage"),
-        copy_one("target/debian/*.deb", stage, f"patina-player_{version}_amd64.deb"),
-        copy_one("target/generate-rpm/*.rpm", stage, f"patina-player-{version}-1.x86_64.rpm"),
-    ]
-    source_tar = stage / f"patina-player-{version}.tar.gz"
-    make_source_tarball(version, source_tar)
-    artifacts.append(source_tar)
-
-    # The binary release archive carries the installable Debian payload for
-    # downstream packagers and a copy of the matching license.
-    bin_tar = stage / f"patina-player-bin-{version}-x86_64.tar.gz"
-    deb = next(path for path in artifacts if path.suffix == ".deb")
-    with tarfile.open(bin_tar, "w:gz") as archive:
-        archive.add(deb, arcname=deb.name)
-        license_file = ROOT / "LICENSE"
-        if license_file.is_file():
-            archive.add(license_file, arcname="LICENSE")
-    artifacts.append(bin_tar)
-
-    update_aur(version, source_tar, deb)
-
-    sums = stage / "SHA256SUMS"
-    rows = []
-    for path in sorted(artifacts, key=lambda item: item.name):
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        rows.append(f"{digest}  {path.name}")
-    sums.write_text("\n".join(rows) + "\n")
-
-    config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "patina-player-release"
-    config.mkdir(parents=True, exist_ok=True)
-    secret_key = config / "minisign.key"
-    public_key = ROOT / "packaging/minisign.pub"
-    if shutil.which("minisign"):
-        generate = ["minisign", "-G", "-s", str(secret_key), "-p", str(public_key), "-W"]
-        sign = ["minisign", "-S", "-s", str(secret_key), "-m", str(sums)]
-        verify = ["minisign", "-V", "-p", str(public_key), "-m", str(sums)]
-    elif shutil.which("podman") and secret_key.exists() and public_key.exists():
-        # No host minisign: run Fedora's minisign in a throwaway container; key mounted read-only.
-        base = ["podman", "run", "--rm", "-v", f"{secret_key}:/k/minisign.key:ro,Z", "-v", f"{public_key}:/k/minisign.pub:ro,Z",
-                "-v", f"{sums.parent}:/d:Z", "registry.fedoraproject.org/fedora:latest", "sh", "-c"]
-        tool = "dnf -q -y install minisign >/dev/null && "
-        generate = None
-        sign = base + [tool + "minisign -S -s /k/minisign.key -m /d/SHA256SUMS && minisign -V -p /k/minisign.pub -m /d/SHA256SUMS"]
-        verify = None
-    else:
-        raise SystemExit("minisign (or podman with an existing key) is required; install it and rerun just release VERSION")
-    if generate and (not secret_key.exists() or not public_key.exists()):
-        secret_key.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(generate, check=True, cwd=ROOT)
-        secret_key.chmod(0o600)
-    subprocess.run(sign, check=True, cwd=ROOT)
-    if verify:
-        subprocess.run(verify, check=True, cwd=ROOT)
-
-    for recipe_dir in ("packaging/aur/patina-player", "packaging/aur/patina-player-bin"):
-        recipe = ROOT / recipe_dir
-        # Regenerate canonical metadata where makepkg is available. SRCINFO is
-        # also updated deterministically above on Fedora hosts without makepkg.
-        if shutil.which("makepkg"):
-            result = subprocess.run(["makepkg", "--printsrcinfo"], cwd=recipe, check=True, text=True, capture_output=True)
-            (recipe / ".SRCINFO").write_text(result.stdout)
-
+    if not args.sign_only:
+        stage_packages(version, arches[0], stage, include_source=arches[0] == "x86_64" or not args.stage_only)
+    if not args.stage_only:
+        sign_packages(version, arches, stage)
     print(f"Release artifacts staged in {stage.relative_to(ROOT)}")
-    if public_key.exists():
-        print("Minisign public key:")
-        print(public_key.read_text().strip())
-    files = " ".join(shlex.quote(str(path.relative_to(ROOT))) for path in [*artifacts, sums, stage / "SHA256SUMS.minisig"])
-    print("\nAfter review, publish manually with:")
-    print(f"gh release create v{version} {files} --title 'Patina Player {version}' --notes-file CHANGELOG.md")
 
 
 if __name__ == "__main__":

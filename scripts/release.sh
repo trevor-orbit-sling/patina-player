@@ -1,15 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-}"
-if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-  echo "Usage: just release VERSION" >&2
-  exit 2
-fi
-
-cd "$ROOT"
-python3 scripts/release.py "$VERSION" --prepare-only
-cd "$ROOT"
-./scripts/package-native.sh "$VERSION"
-python3 scripts/release.py "$VERSION"
+cd "$(dirname "$0")/.."
+version=${1:?usage: release.sh VERSION [ARCH [--stage-only]]}
+arch=${2:-$(uname -m)}
+python3 scripts/release.py "$version" --arch "$arch" --prepare-only
+appstreamcli validate --pedantic --no-net --override=cid-contains-uppercase-letter=info packaging/*.metainfo.xml
+./scripts/package-native.sh "$version" "$arch"
+python3 scripts/release.py "$version" --arch "$arch" "${@:3}"
