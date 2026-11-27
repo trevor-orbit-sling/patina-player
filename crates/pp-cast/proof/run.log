@@ -1,0 +1,29 @@
+2026-11-27, local Podman proof, Snapserver/Snapclient Debian 13 0.31.0
+
+$ XDG_RUNTIME_DIR=/run/user/1000 just quick pp-cast
+Finished clippy and test profiles
+running 3 tests
+pcm_stays_connected_across_track_metadata_and_is_little_endian ... ok
+pause_and_seek_replace_the_source_connection ... ok
+rpc_ignores_notifications_and_reports_server_errors ... ok
+test result: ok. 3 passed; 0 failed
+
+$ XDG_RUNTIME_DIR=/run/user/1000 just cargo deny check
+advisories ok, bans ok, licenses ok, sources ok
+(exit 0; duplicate-dependency warnings emitted)
+
+$ crates/pp-cast/proof/run.sh
+connected client=patina-proof control=127.0.0.1:23905
+remote volume=61 mute=true; unmute preserved volume
+track change, pause, seek, resume, second seek and stop passed
+server loss detected and reconnect succeeded
+captured 2198400 bytes; tones in order at seconds {440: 0, 660: 3, 880: 7, 1100: 9}
+recovered capture 844800 bytes; nonzero bytes=179720
+
+Snapclient log excerpt:
+[Notice] (Connection) Connected to 127.0.0.1
+[Info] (Controller) Codec: pcm, sampleformat: 48000:16:2
+[Error] (Connection) Error reading message header of length 0: End of file
+[Notice] (Connection) Connected to 127.0.0.1
+[Info] (Controller) Codec: pcm, sampleformat: 48000:16:2
+(The EOF is the intentional server stop.)
