@@ -375,8 +375,8 @@ impl ThemeState {
         }
     }
 
-    /// Calculate the desktop's primary role for this exact cover without changing the desktop.
-    pub(crate) fn accent_for_cover(&self, bytes: Option<Vec<u8>>) -> Option<String> {
+    /// Resolve appearance for this cover without changing the active desktop theme.
+    pub(crate) fn payload_for_cover(&self, bytes: Option<Vec<u8>>) -> ThemePayload {
         let mut preview = {
             let current = self.lock();
             Inner {
@@ -390,7 +390,7 @@ impl ThemeState {
                 rev: current.rev,
             }
         };
-        preview.payload().tokens.remove("--md-sys-color-primary")
+        preview.payload()
     }
 
     pub fn button_layout(&self) -> String {

@@ -73,6 +73,8 @@ pub struct PlayerState {
     #[serde(skip)]
     pub receiver_waiting: bool,
     #[serde(skip)]
+    pub receiver_buffering: bool,
+    #[serde(skip)]
     pub receiver_pairing: Option<pp_cast::Pairing>,
     pub status: Status,
     pub current: Option<QueueItem>,
@@ -94,6 +96,7 @@ impl Default for PlayerState {
         Self {
             renderer: None,
             receiver_waiting: false,
+            receiver_buffering: false,
             receiver_pairing: None,
             status: Status::Stopped,
             current: None,
@@ -250,7 +253,7 @@ impl Media {
         }
     }
 
-    fn cached_waveform(&self) -> Option<pp_audio::Waveform> {
+    pub(crate) fn cached_waveform(&self) -> Option<pp_audio::Waveform> {
         self.cache.waveform(&self.waveform_key()).ok().flatten()
     }
 

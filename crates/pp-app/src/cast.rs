@@ -1,5 +1,5 @@
 //! Route selection and the network side of the playback worker.
-use crate::{App, CastApi, Core, Failure, library::Track};
+use crate::{App, CastApi, Core, Failure, library::Track, theme::FontChoice};
 use pp_cast::{Input, Media, Renderer, Status};
 use std::{
     sync::{Arc, Weak, mpsc},
@@ -31,6 +31,11 @@ pub(crate) fn local_cast_unavailable() -> Failure {
 
 const TV_SCREEN: &str = "cast.tvScreen";
 
+pub(crate) struct CastTrack {
+    pub track: Track,
+    pub source: crate::player::Media,
+}
+
 struct CastScreen {
     app: Weak<Core>,
     runtime: tokio::runtime::Handle,
@@ -38,12 +43,26 @@ struct CastScreen {
 }
 
 impl CastScreen {
-    fn decorate(&self, media: &mut Media, track: &Track) {
+    fn decorate(&self, media: &mut Media, cast_track: &CastTrack) {
+        // This is a bounded, cache-only read. A miss uses the receiver's plain
+        // progress bar and never requests analysis or waits for it to finish.
+        if let Some(cached) = cast_track.source.cached_waveform() {
+            let peaks = crate::player::Waveform::from(cached).peaks;
+            let count = peaks.len().min(200);
+            media.tv.waveform = (0..count)
+                .map(|index| {
+                    let span =
+                        &peaks[index * peaks.len() / count..(index + 1) * peaks.len() / count];
+                    span.iter().sum::<f32>() / span.len() as f32
+                })
+                .collect();
+        }
+        let track = &cast_track.track;
         let Some(core) = self.app.upgrade() else {
             return;
         };
         let app = App { core };
-        let (accent, lyrics) = self.runtime.block_on(async {
+        let (appearance, lyrics) = self.runtime.block_on(async {
             tokio::join!(
                 tokio::time::timeout(Duration::from_secs(3), async {
                     let cover = match track.cover_id.as_deref() {
@@ -54,11 +73,10 @@ impl CastScreen {
                     tokio::task::spawn_blocking(move || {
                         app.core
                             .theme
-                            .accent_for_cover(cover.map(|cover| cover.bytes))
+                            .payload_for_cover(cover.map(|cover| cover.bytes))
                     })
                     .await
                     .ok()
-                    .flatten()
                 }),
                 tokio::time::timeout(Duration::from_secs(3), async {
                     if self.show_lyrics {
@@ -74,7 +92,32 @@ impl CastScreen {
                 }),
             )
         });
-        media.tv.accent = accent.ok().flatten();
+        if let Some(appearance) = appearance.ok().flatten() {
+            let role = |name: &str| {
+                appearance
+                    .tokens
+                    .get(&format!("--md-sys-color-{name}"))
+                    .cloned()
+            };
+            let palette = || {
+                Some(pp_cast::TvTheme {
+                    surface: role("surface")?,
+                    on_surface: role("on-surface")?,
+                    on_surface_variant: role("on-surface-variant")?,
+                    primary: role("primary")?,
+                })
+            };
+            media.tv.accent = role("primary");
+            media.tv.theme = palette();
+            media.tv.radius = Some(12.0 * appearance.settings.radius);
+            media.tv.font = match appearance.settings.font {
+                FontChoice::System | FontChoice::Noto | FontChoice::NotoSans => Some("Noto Sans"),
+                FontChoice::Inter => Some("Inter"),
+                FontChoice::JetbrainsMono | FontChoice::Mono => Some("JetBrains Mono"),
+                _ => None,
+            }
+            .map(str::to_owned);
+        }
         if let Some(lyrics) = lyrics.ok().flatten() {
             let offset = lyrics.offset_ms.saturating_add(lyrics.adjustment_ms);
             media.tv.lyrics = lyrics
@@ -264,7 +307,7 @@ pub(crate) enum Command {
     Load {
         media: Box<Media>,
         next: Option<Box<Media>>,
-        track: Option<Box<Track>>,
+        track: Option<Box<CastTrack>>,
         position: Duration,
         autoplay: bool,
     },
@@ -307,6 +350,8 @@ impl Command {
     }
 }
 
+const CAST_LOAD_DELAY: Duration = Duration::from_millis(250);
+
 pub(crate) const RECONNECTING: &str = "receiver-reconnecting";
 
 enum Update {
@@ -320,7 +365,6 @@ pub(crate) struct Remote {
     pub device: Device,
     pub input: Input,
     pub loaded: Option<String>,
-    pub preview: Option<String>,
     pub patina_screen: bool,
     pub waiting: bool,
     pub pairing: Option<Pairing>,
@@ -342,12 +386,30 @@ impl Remote {
         Self::start_with_screen(device, renderer, None)
     }
 
+    #[cfg(test)]
+    pub(crate) fn start_patina_test(
+        device: Device,
+        renderer: Box<dyn Renderer>,
+        app: &App,
+    ) -> Result<Self, Failure> {
+        Self::start_with_screen(
+            device,
+            renderer,
+            Some(CastScreen {
+                app: Arc::downgrade(&app.core),
+                runtime: app.core.runtime.clone(),
+                show_lyrics: false,
+            }),
+        )
+    }
+
     fn start_with_screen(
         device: Device,
         mut renderer: Box<dyn Renderer>,
         screen: Option<CastScreen>,
     ) -> Result<Self, Failure> {
         let patina_screen = screen.is_some();
+        let debounce_loads = device.protocol == Protocol::GoogleCast;
         let input = renderer.input();
         let waiting = renderer.waiting_for_approval();
         let pairing = renderer.pairing();
@@ -371,10 +433,12 @@ impl Remote {
                 let mut stopped = false;
                 let mut failed_route = false;
                 let mut reported_loss = false;
+                let mut pending_load: Option<(std::time::Instant, Command)> = None;
                 loop {
                     let action = requests.recv_timeout(Duration::from_millis(5));
                     let result = match action {
                         Ok((_, _, Command::Disconnect(done))) => {
+                            pending_load = None;
                             if !stopped {
                                 stopped = renderer.disconnect().is_ok();
                             }
@@ -384,11 +448,57 @@ impl Remote {
                         Ok((revision, epoch, command)) if !stopped && !failed_route => {
                             serial = revision;
                             pcm_epoch = epoch;
+                            match command {
+                                Command::Load { .. } if debounce_loads => {
+                                    pending_load = Some((
+                                        std::time::Instant::now() + CAST_LOAD_DELAY,
+                                        command,
+                                    ));
+                                    continue;
+                                }
+                                Command::Stop => pending_load = None,
+                                _ => {}
+                            }
+                            if let Some((
+                                _,
+                                Command::Load {
+                                    autoplay, position, ..
+                                },
+                            )) = &mut pending_load
+                            {
+                                match command {
+                                    Command::Play => {
+                                        *autoplay = true;
+                                        continue;
+                                    }
+                                    Command::Pause => {
+                                        *autoplay = false;
+                                        continue;
+                                    }
+                                    Command::Seek(time) => {
+                                        *position = time;
+                                        continue;
+                                    }
+                                    _ => {}
+                                }
+                            }
                             command.execute(&mut *renderer, screen.as_ref())
                         }
                         Ok(_) => continue,
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                         Err(mpsc::RecvTimeoutError::Timeout) if stopped || failed_route => continue,
+                        Err(mpsc::RecvTimeoutError::Timeout) if pending_load.is_some() => {
+                            if pending_load
+                                .as_ref()
+                                .is_some_and(|(when, _)| std::time::Instant::now() >= *when)
+                            {
+                                let (_, load) = pending_load.take().expect("pending Cast load");
+                                load.execute(&mut *renderer, screen.as_ref())
+                            } else {
+                                // The application's selected track is already ahead of the receiver.
+                                continue;
+                            }
+                        }
                         Err(mpsc::RecvTimeoutError::Timeout) => {
                             let approval = renderer.waiting_for_approval();
                             if waiting != approval {
@@ -451,7 +561,6 @@ impl Remote {
             serial: 0,
             pcm_epoch: 0,
             loaded: None,
-            preview: None,
             patina_screen,
             waiting,
             pairing,
@@ -507,7 +616,11 @@ impl Remote {
     pub fn disconnect(&mut self) -> Result<(), Failure> {
         let (done, reply) = mpsc::channel();
         self.send(Command::Disconnect(done))?;
-        match reply.recv_timeout(Duration::from_secs(20)) {
+        let timeout = match self.device.protocol {
+            Protocol::GoogleCast => Duration::from_secs(55),
+            _ => Duration::from_secs(20),
+        };
+        match reply.recv_timeout(timeout) {
             Ok(true) => Ok(()),
             _ => Err(failed(
                 "Could not confirm that the receiver stopped. Try switching output again when it is reachable.",

@@ -99,7 +99,20 @@ pub struct TvMetadata {
     pub accent: Option<String>,
     pub quality: Option<String>,
     pub fallback_quality: Option<String>,
+    pub waveform: Vec<f32>,
+    pub font: Option<String>,
+    pub radius: Option<f32>,
+    pub theme: Option<TvTheme>,
     pub lyrics: Vec<TimedLine>,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TvTheme {
+    pub surface: String,
+    pub on_surface: String,
+    pub on_surface_variant: String,
+    pub primary: String,
 }
 
 #[derive(Clone, PartialEq, Eq)]

@@ -109,9 +109,6 @@ export component PlayOnControl inherits Rectangle {
     property <bool> remote: PlayOnModel.selected-id != "";
     property <string> trigger-label: !root.remote ? "Play on" : (PlayOnModel.waiting ? "Waiting for " :
         PlayOnModel.playing ? "Playing on " : "Connected to ") + PlayOnModel.selected-name;
-    property <string> waiting-label: PlayOnModel.selected-name == "Music Assistant"
-        ? "Waiting for Music Assistant — choose Patina as a source there"
-        : "Waiting for " + PlayOnModel.selected-name + " — choose Patina as a source there";
     property <length> picker-height: min(min(520px, max(240px, Shell.window-height - 128px)),
         2 * Theme.space-3 + Theme.control + 52px + 2 * Theme.space-1
         + PlayOnModel.devices.length * (52px + Theme.space-1)
@@ -214,7 +211,9 @@ export component PlayOnControl inherits Rectangle {
                                         title: receiver.title;
                                         detail: self.pending ? "Connecting…" : self.failed ? "Couldn’t connect"
                                             : self.waiting ? (PlayOnModel.pairing-status == "Connected"
-                                                ? "Connected · Choose Patina live input" : root.waiting-label)
+                                                ? "Connected · Open Browse on your Music Assistant speaker"
+                                                : PlayOnModel.pairing-code != "" ? "Pair Patina Player in Music Assistant settings"
+                                                : "Waiting for " + receiver.title)
                                             : receiver.detail + (self.selected ? " · " + PlayOnModel.playback-detail : "");
                                         icon: receiver.kind == ReceiverKind.tv ? Icons.tv
                                             : receiver.kind == ReceiverKind.speaker-group ? Icons.speaker-group

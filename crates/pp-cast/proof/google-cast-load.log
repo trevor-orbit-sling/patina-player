@@ -1,0 +1,22 @@
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just quick pp-cast
+test google::tests::patina_receiver_loads_lyrics_accent_quality_and_next_up ... ok
+test google::tests::mock_tls_receiver_commands_and_end ... ok
+test google::tests::slow_load_and_superseded_status_never_retry_or_advance ... ok
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.63s
+
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 just cargo test -p pp-app player::network::tests -- --nocapture
+Preview PLAYING and a current BUFFERING timestamp at track duration produced no LOAD.
+Three Next intents produced only the final LOAD; the superseded end did not advance.
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 54 filtered out; finished in 2.15s
+
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just cargo check -p patina-player-native
+    Finished `dev` profile [unoptimized] target(s) in 1m 00s
+
+Patina TV cached waveform and appearance metadata
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just quick pp-cast
+test google::tests::patina_receiver_loads_lyrics_accent_quality_and_next_up ... ok
+test google::tests::slow_load_and_superseded_status_never_retry_or_advance ... ok
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.62s
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 just cargo test -p pp-app player::network::tests -- --nocapture
+Cached LOAD carried a waveform; the uncached LOAD was sent with no analysis.
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 54 filtered out; finished in 2.18s

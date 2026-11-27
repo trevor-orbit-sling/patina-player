@@ -48,13 +48,21 @@ binary; the normal command above remains the reproducible build path.
 
 ## Music Assistant technical-preview setup
 
-Open **Settings → Casting**, find Music Assistant, and choose **Pair**.
-Use **Open Music Assistant** to go to Settings → Players on the discovered
-server. Open Patina’s **Start setup → Pair device** action, paste the code from
-Patina, then enable the **Sendspin Source** plugin and select Patina under
-**Live Inputs** for a player or group. The status updates in Patina as Music
-Assistant approves the input. Use **Forget pairing** to remove the stored
-credential, then pair again from the same settings page.
+In Patina, select **Play on → Music Assistant**. Open **Settings → Casting** to
+copy the pairing token and open Music Assistant on the discovered server.
+
+1. In Music Assistant, open **Settings → Players → Patina Player → Start setup**.
+   Choose **Pair device** and paste the token at **Enter the pairing token**.
+2. Start a track in Patina. Its status changes to **Connected** as soon as
+   Music Assistant approves the input.
+3. In Music Assistant, choose the speaker or group that should play. Open
+   **Browse** and press **Play** on **Sendspin Source (Patina Player)**. If
+   several inputs are available, open the **Sendspin Source** folder first.
+   Music Assistant 2.10.12 loads this plugin automatically.
+
+Patina keeps a paired identity across reconnects. If an older Patina build already
+paired successfully, reconnect to Music Assistant from the updated build first.
+**Forget pairing** in Patina is available if you need to pair again.
 
 The code is a private Sendspin pairing token. Advanced installations can
 override the saved identity path with `PATINA_SENDSPIN_IDENTITY` and the web
@@ -62,6 +70,34 @@ address with `PATINA_MUSIC_ASSISTANT_URL`. See the official
 [Sendspin spec](https://github.com/Sendspin/spec), [Music Assistant Sendspin
 setup](https://www.music-assistant.io/player-support/sendspin/), and [Sendspin
 Source plugin](https://www.music-assistant.io/plugins/sendspin-source/).
+
+### Music Assistant 2.10.12 regression
+
+Run `proofs/sendspin/ma-2.10.12.sh` from the repo root. The script starts the
+official `ghcr.io/music-assistant/server:2.10.12` image on a private Podman
+network with a reference speaker. It checks schema 65, replays the setup and
+Browse API actions used by the Music Assistant UI, streams PCM, and verifies
+playback and remembered pairing. It prints the location of raw logs under
+`target/` and removes the proof's containers and network at exit.
+[Captured proof](logs/ma-2.10.12.log)
+
+The encrypted `client/hello` lists only `source@v1` in `supported_roles` and
+includes `"source@v1_support": {"features": {"line_sense": true}}`. The
+[aiosendspin 10.2.1 parser](https://github.com/Sendspin/aiosendspin/blob/10.2.1/aiosendspin/models/core.py#L492-L508)
+drops `source@v1` when the support object is absent. Music Assistant then falls
+back to its player type. Strict aiosendspin 11 closes the connection on this
+older hello. If a server closes before its first activation, Patina retries
+once without the support object and keeps that hello format for the session.
+After approval, Patina sends `client/state` with
+availability and signal state. It waits for `server/command` to start sharing
+PCM. Music Assistant's pinned aiosendspin release sends that command to an
+approved capture-only role even when the `playback` activity is absent.
+[MA device classification](https://github.com/music-assistant/server/blob/2.10.12/music_assistant/providers/sendspin/provider.py#L1280-L1323)
+· [Pinned source start handling](https://github.com/Sendspin/aiosendspin/blob/10.2.1/aiosendspin/server/roles/source/v1.py#L131-L151)
+
+Patina writes connection, hello, pairing, approval, stream, and error events at
+info level under `pp_cast::sendspin`.
+
 
 To exercise token pairing on a connection that has already been waiting, run
 `PP_SENDSPIN_PAIRING=1 bash proofs/sendspin/run.sh`. The fixture enters the

@@ -20,3 +20,19 @@ Integration requirements and limits:
 4. Select **This computer**. Confirm the receiver goes quiet before computer audio resumes. If Patina cannot reach the receiver, it should keep the remote route and show an error. Reconnect and retry.
 
 Record the device model, firmware and outcome.
+
+## Slow loads and rapid skips
+
+The Patina receiver receives Next up as a paused queue preview with a preload
+hint. Patina advances the desktop queue on `IDLE/FINISHED` from the current
+media session. The local audio engine stays paused during Cast playback.
+Short bursts of skips settle for 250 ms before the sender loads the final
+selection.
+
+The mock holds a FLAC LOAD open for 15 seconds and sends a preview status
+before acknowledging it. The sender allows up to 35 seconds for the reply and
+services heartbeats during the wait. An empty acknowledgment, an interrupted
+status, and a failure for an earlier request never trigger MP3. An explicit
+failure for the selected request or its media session allows one MP3 retry.
+
+[CastV2 and application regression output](google-cast-load.log)

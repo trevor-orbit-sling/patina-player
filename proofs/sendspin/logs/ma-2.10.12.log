@@ -1,0 +1,42 @@
+$ proofs/sendspin/ma-2.10.12.sh
+Pinned server parser: old hello drops source@v1; support object preserves it
+Music Assistant 2.10.12 (schema 65), aiosendspin 10.2.1
+Patina registered as type SOURCE before pairing
+MA Start setup offered the audio-input consent screen
+Paired input in the speaker’s Browse results: Sendspin Source (Patina Player)
+Browse → Sendspin Source (Patina Player) → Play started playback on the separate reference player
+2026-11-27T09:51:32.688012Z  INFO pp_cast::sendspin: Connecting to Sendspin server address=127.0.0.1:8927
+2026-11-27T09:51:32.688974Z  INFO pp_cast::sendspin: Sendspin WebSocket connected address=127.0.0.1:8927
+2026-11-27T09:51:32.801278Z  INFO pp_cast::sendspin: Received Sendspin server/hello source_role=true pcm=true
+2026-11-27T09:51:32.801491Z  INFO pp_cast::sendspin: Sent Sendspin client/hello role="source@v1" legacy_source_support=true
+2026-11-27T09:51:32.811801Z  INFO pp_cast::sendspin: Received Sendspin server/activate source_active=false playback_active=false pairing=false
+2026-11-27T09:51:48.975589Z  INFO pp_cast::sendspin: Sendspin token pairing started
+2026-11-27T09:51:49.020520Z  INFO pp_cast::sendspin: Sendspin token pairing complete; saved long-term credential
+2026-11-27T09:51:49.020547Z  INFO pp_cast::sendspin: Received Sendspin server/activate source_active=true playback_active=false pairing=false
+2026-11-27T09:51:49.020554Z  INFO pp_cast::sendspin: Sendspin source approved; waiting for the server to select the input
+2026-11-27T09:51:49.031460Z  INFO pp_cast::sendspin: Sendspin source stream started sample_rate=48000 channels=2
+2026-11-27T09:51:55.138357Z  INFO pp_cast::sendspin: Sendspin source stream stopped for disconnect
+2026-11-27T09:51:55.138715Z  INFO pp_cast::sendspin: Sendspin connection closed
+proof complete: 288000 frames, 48000 Hz stereo i16, one natural track change
+2026-11-27T09:51:55.139382Z  INFO pp_cast::sendspin: Connecting to Sendspin server address=127.0.0.1:8927
+2026-11-27T09:51:55.140167Z  INFO pp_cast::sendspin: Sendspin WebSocket connected address=127.0.0.1:8927
+2026-11-27T09:51:55.143169Z  INFO pp_cast::sendspin: Received Sendspin server/hello source_role=true pcm=true
+2026-11-27T09:51:55.143398Z  INFO pp_cast::sendspin: Sent Sendspin client/hello role="source@v1" legacy_source_support=true
+2026-11-27T09:51:55.143862Z  INFO pp_cast::sendspin: Received Sendspin server/activate source_active=true playback_active=false pairing=false
+2026-11-27T09:51:55.143883Z  INFO pp_cast::sendspin: Sendspin paired connection authenticated
+2026-11-27T09:51:55.143915Z  INFO pp_cast::sendspin: Sendspin source approved; waiting for the server to select the input
+2026-11-27T09:51:55.146880Z  INFO pp_cast::sendspin: Sendspin source stream started sample_rate=48000 channels=2
+2026-11-27T09:51:55.247315Z  INFO pp_cast::sendspin: Sendspin source stream stopped for disconnect
+2026-11-27T09:51:55.247431Z  INFO pp_cast::sendspin: Sendspin connection closed
+proof complete: the remembered identity recovered the source role without pairing again
+Reference player opened the stream from Music Assistant.
+INFO:sendspin.daemon.daemon:Audio format: flac 48000Hz/24-bit/2ch
+INFO:sendspin.audio:Stream STARTED: 3 chunks, 0.20 seconds buffered
+
+Strict aiosendspin 11.0.0 compatibility check with proofs/sendspin/run.sh, pairing enabled and approval after 3 seconds.
+2026-11-27T09:52:01.963307Z  INFO pp_cast::sendspin: Sendspin server closed after legacy hello; retrying with the current hello
+2026-11-27T09:52:02.471704Z  INFO pp_cast::sendspin: Sent Sendspin client/hello role="source@v1" legacy_source_support=false
+INFO Patina connection #1
+INFO approved source after 3 seconds on its original connection
+INFO PCM delivered to aiosendspin: chunks=60 frames=288000 server_timestamp_us=28743555693
+INFO:sendspin.audio:Stream STARTED: 4 chunks, 0.29 seconds buffered

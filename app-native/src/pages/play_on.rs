@@ -17,6 +17,7 @@ pub fn state(view: &View, state: &pp_app::player::PlayerState) {
     let pairing = state.receiver_pairing.clone();
     let waiting = state.receiver_waiting;
     let status = state.status;
+    let buffering = state.receiver_buffering;
     view.update(move |ui| {
         let model = ui.global::<PlayOnModel>();
         model.set_selected_id(device.as_ref().map(key).unwrap_or_default().into());
@@ -24,7 +25,7 @@ pub fn state(view: &View, state: &pp_app::player::PlayerState) {
         model.set_playing(status == Status::Playing);
         model.set_pairing_status(match &pairing {
             Some(Pairing::Code(_)) => "Waiting for pairing",
-            Some(Pairing::Paired) => "Paired · Choose Patina live input",
+            Some(Pairing::Paired) => "Paired · Waiting for input approval",
             Some(Pairing::Connected) => "Connected",
             None => "",
         }.into());
@@ -32,10 +33,14 @@ pub fn state(view: &View, state: &pp_app::player::PlayerState) {
             Some(Pairing::Code(code)) => code.into(),
             _ => "".into(),
         });
-        model.set_playback_detail(match status {
-            Status::Playing => "Playing",
-            Status::Paused => "Paused",
-            Status::Stopped => "Connected",
+        model.set_playback_detail(if buffering {
+            "Buffering…"
+        } else {
+            match status {
+                Status::Playing => "Playing",
+                Status::Paused => "Paused",
+                Status::Stopped => "Connected",
+            }
         }.into());
         model.set_selected_name(device.map(|d| d.name).unwrap_or_default().into());
     });
