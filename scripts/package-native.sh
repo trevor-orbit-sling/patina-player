@@ -17,7 +17,7 @@ fi
 mkdir -p target/debian
 cargo deb -o "target/debian/patina-player_${VERSION}_${deb_arch}.deb" -p patina-player-native --no-build --no-strip
 mkdir -p target/generate-rpm
-(cd app-native && cargo generate-rpm --arch "$arch" --auto-req builtin --output "../target/generate-rpm/patina-player-native-${VERSION}-1.${arch}.rpm")
+(cd app-native && cargo generate-rpm --arch "$arch" --auto-req find-requires --output "../target/generate-rpm/patina-player-native-${VERSION}-1.${arch}.rpm")
 
 APPDIR="$ROOT/target/AppDir"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/metainfo" "$APPDIR/usr/share/icons/hicolor/128x128/apps" "$APPDIR/usr/share/licenses/patina-player-native"

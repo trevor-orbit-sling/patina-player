@@ -42,7 +42,7 @@ assets = [
   ["../app/src-tauri/icons/icon.png", "usr/share/icons/hicolor/128x128/apps/io.github.trevororbitsling.PatinaPlayer.png", "644"],
   ["../LICENSE", "usr/share/licenses/patina-player-native/LICENSE", "644"],
 ]
-depends = "libwayland-client0, libxkbcommon0, libegl1, libfontconfig1, libfreetype6, libx11-6, libxkbcommon-x11-0, libglib2.0-0, libasound2, libpipewire-0.3-0, libdbus-1-3"
+depends = "libwayland-client0, libxkbcommon0, libegl1, libfontconfig1, libfreetype6, libx11-6, libxkbcommon-x11-0, libglib2.0-0, libasound2, libpipewire-0.3-0, libdbus-1-3, libx11-xcb1, libxcursor1, libxi6, libgl1"
 
 [package.metadata.generate-rpm]
 assets = [
@@ -67,6 +67,10 @@ libEGL = "*"
 fontconfig = "*"
 freetype = "*"
 libX11 = "*"
+libX11-xcb = "*"
+libXcursor = "*"
+libXi = "*"
+libGL = "*"
 glib2 = "*"
 
 [[example]]

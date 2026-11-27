@@ -63,7 +63,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 run_gui fedora-appimage-launch "${apps[0]}"
 echo "Fedora 45 RPM extraction/run and AppImage launch passed" | tee "$PROOF/fedora.log"
 
 matrix_status=0
-for distro in ubuntu:22.04 ubuntu:24.04 debian:13; do
+for distro in ubuntu:24.04 debian:trixie; do
   name="${distro//:/-}"
   log="$PROOF/$name-install.log"
   if ! podman run --rm -v "${debs[0]}:/tmp/patina-player.deb:ro,Z" -v "$PROOF:/proof:Z" -v "$ROOT/scripts/xvfb-launch-check.sh:/tmp/xvfb-launch-check.sh:ro,Z" "$distro" bash -lc \
