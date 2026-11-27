@@ -1,0 +1,14 @@
+INFO preapproved the isolated proof identity for source@v1
+INFO Starting Sendspin server on port 8927
+INFO Sendspin server started successfully on 0.0.0.0:8927
+INFO REFERENCE aiosendspin=11.0.0
+INFO REFERENCE server started with strict compliance and isolated unpaired approval
+INFO requested source stream from aiosendspin source role
+INFO REFERENCE player role is active: True
+INFO SOURCE activated: 48000 Hz 2-channel 16-bit PCM; relaying to reference player
+INFO PCM delivered to aiosendspin: chunks=1 frames=4800 server_timestamp_us=14543372850
+INFO PCM delivered to aiosendspin: chunks=30 frames=144000 server_timestamp_us=14546287124
+INFO PCM delivered to aiosendspin: chunks=60 frames=288000 server_timestamp_us=14549306545
+WARNING [vBYqL5KiZ5YzaqcO4kXBWJQSDdC70J1HLE8zS8bckSU] WebSocket closed, close_code=1006
+INFO 10.89.6.2 [27/Nov/2026:05:55:31 +0000] "GET /sendspin HTTP/1.1" 101 0 "-" "-"
+INFO SOURCE stream ended: chunks=60 frames=288000 timestamp_span_us=5933695
