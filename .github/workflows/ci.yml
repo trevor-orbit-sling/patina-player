@@ -26,7 +26,10 @@ jobs:
         run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
       - name: Check formatting
-        run: cargo fmt --all --check
+        run: |
+          for manifest in app-native/Cargo.toml crates/*/Cargo.toml; do
+            cargo fmt --manifest-path "$manifest" --check
+          done
       - name: Lint native app and crates
         run: cargo clippy --locked --workspace --exclude patina-player --all-targets -- -D warnings
       - name: Test native app and crates
