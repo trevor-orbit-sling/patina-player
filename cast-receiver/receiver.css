@@ -59,7 +59,7 @@ header { min-width: 0; }
 .next-title { font-weight: 600; }
 .with-lyrics .layout { gap: 5.6rem; }
 .with-lyrics .sleeve { width: 28rem; height: 28rem; }
-.with-lyrics .info { width: 45rem; gap: 1.1rem; }
+.with-lyrics .info { width: 46rem; gap: 1.1rem; }
 .with-lyrics .title { font-size: 2.5rem; }
 .with-lyrics .byline { -webkit-line-clamp: 1; }
 .lyric-heading { margin-bottom: .35rem; }
