@@ -2,11 +2,15 @@
 
 use std::{
     f32::consts::TAU,
+    io::Write,
+    os::unix::fs::OpenOptionsExt,
     thread,
     time::{Duration, Instant},
 };
 
-use pp_cast::{Device, Media, PCM_CHANNELS, PCM_RATE, Pairing, Renderer, Sendspin};
+use pp_cast::{
+    Device, DeviceKind, Media, PCM_CHANNELS, PCM_RATE, Pairing, Protocol, Renderer, Sendspin,
+};
 
 fn media(queue_id: &str, title: &str) -> Media {
     Media {
@@ -24,15 +28,42 @@ fn media(queue_id: &str, title: &str) -> Media {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let devices = Sendspin::discover(Duration::from_secs(5))?;
-    let device: Device = devices
-        .into_iter()
-        .next()
-        .ok_or("no Sendspin server discovered on the isolated network")?;
-    println!("discovered {} at {}", device.name, device.address);
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .with_ansi(false)
+        .init();
+    let device = if let Ok(address) = std::env::var("PP_SENDSPIN_PROOF_ADDRESS") {
+        let address: std::net::SocketAddr = address.parse()?;
+        if !address.ip().is_loopback() {
+            return Err("The explicit proof endpoint must be loopback".into());
+        }
+        Device {
+            id: format!("manual:{address}"),
+            name: "Music Assistant proof".into(),
+            protocol: Protocol::Sendspin,
+            kind: DeviceKind::MusicAssistant,
+            address,
+        }
+    } else {
+        Sendspin::discover(Duration::from_secs(5))?
+            .into_iter()
+            .next()
+            .ok_or("no Sendspin server discovered on the isolated network")?
+    };
+    println!("using {} at {}", device.name, device.address);
 
     let mut renderer = Sendspin::connect(&device)?;
-    assert!(matches!(renderer.pairing(), Some(Pairing::Code(_))));
+    let Some(Pairing::Code(code)) = renderer.pairing() else {
+        return Err("a fresh source should offer a pairing code".into());
+    };
+    if let Some(path) = std::env::var_os("PP_SENDSPIN_PROOF_CODE_FILE") {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)?
+            .write_all(code.as_bytes())?;
+    }
     renderer.load(
         &media("fixture-a", "Continuous fixture A"),
         Duration::ZERO,
@@ -47,7 +78,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(180);
     println!("waiting for Music Assistant source approval");
     while renderer.waiting_for_approval() {
-        assert!(waiting_since.elapsed() < Duration::from_secs(approval_delay + 30));
+        assert!(waiting_since.elapsed() < Duration::from_secs(approval_delay + 60));
         renderer.poll()?;
         thread::sleep(Duration::from_millis(100));
     }
@@ -85,5 +116,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "proof complete: {} frames, {} Hz stereo i16, one natural track change",
         sample_index, PCM_RATE
     );
+    if std::env::var_os("PP_SENDSPIN_PROOF_RECONNECT").is_some() {
+        let mut renderer = Sendspin::connect(&device)?;
+        assert!(matches!(
+            renderer.pairing(),
+            Some(Pairing::Paired | Pairing::Connected)
+        ));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !matches!(renderer.pairing(), Some(Pairing::Connected)) {
+            assert!(
+                Instant::now() < deadline,
+                "The remembered pairing did not activate"
+            );
+            renderer.poll()?;
+            thread::sleep(Duration::from_millis(100));
+        }
+        renderer.disconnect()?;
+        println!(
+            "proof complete: the remembered identity recovered the source role without pairing again"
+        );
+    }
     Ok(())
 }
