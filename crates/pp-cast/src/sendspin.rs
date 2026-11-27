@@ -831,6 +831,15 @@ async fn connected(
         transport = next_transport;
         activation = next_activation;
     }
+    if !activation_has_source(&activation) {
+        activation = wait_for_source_activation(
+            &mut stream,
+            &mut transport,
+            activation,
+            Duration::from_secs(5),
+        )
+        .await?;
+    }
     let roles = activation["payload"]["active_roles"].as_array();
     let active =
         roles.is_some_and(|roles| roles.iter().any(|role| role.as_str() == Some("source@v1")));
@@ -1156,6 +1165,54 @@ where
     }
 }
 
+async fn wait_for_source_activation<S>(
+    stream: &mut S,
+    transport: &mut TransportState,
+    mut activation: Value,
+    timeout: Duration,
+) -> Result<Value>
+where
+    S: Stream<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    let deadline = Instant::now() + timeout;
+    while !activation_has_source(&activation) {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(activation);
+        }
+        let next = tokio::time::timeout(remaining, recv_encrypted_json(stream, transport))
+            .await
+            .map_err(|_| {
+                Error("Sendspin server did not activate source@v1 after approval".into())
+            })??;
+        match msg_type(&next) {
+            Some("server/activate") => {
+                activation = merge_activation(&activation, next);
+            }
+            Some("server/state") | Some("group/update") | Some("server/time") => {}
+            _ => {}
+        }
+    }
+    Ok(activation)
+}
+
+fn activation_has_source(activation: &Value) -> bool {
+    activation["payload"]["active_roles"]
+        .as_array()
+        .is_some_and(|roles| roles.iter().any(|role| role.as_str() == Some("source@v1")))
+}
+
+fn merge_activation(previous: &Value, mut next: Value) -> Value {
+    for field in ["activities", "active_roles"] {
+        if next["payload"].get(field).is_none()
+            && let Some(previous_value) = previous["payload"].get(field)
+        {
+            next["payload"][field] = previous_value.clone();
+        }
+    }
+    next
+}
+
 async fn sync_clock_burst<S, R>(
     sink: &mut S,
     stream: &mut R,
@@ -1339,5 +1396,32 @@ mod tests {
         assert_eq!(filter.server_time(2_000_000), 2_025_000);
         filter.update(2_000_000, 25_000.0, 100.0);
         assert_eq!(filter.server_time(2_000_000), 2_025_000);
+    }
+
+    #[test]
+    fn later_activation_preserves_omitted_role_and_activity_fields() {
+        let first = json!({
+            "type":"server/activate",
+            "payload":{"activities":["playback"],"active_roles":[]}
+        });
+        let next = json!({"type":"server/activate","payload":{}});
+        let merged = merge_activation(&first, next);
+        assert!(!activation_has_source(&first));
+        assert_eq!(merged["payload"]["activities"], json!(["playback"]));
+        assert_eq!(merged["payload"]["active_roles"], json!([]));
+        assert!(!activation_has_source(&merged));
+    }
+
+    #[test]
+    fn later_activation_can_enable_the_source_role() {
+        let first = json!({
+            "type":"server/activate",
+            "payload":{"activities":[],"active_roles":[]}
+        });
+        let next = json!({
+            "type":"server/activate",
+            "payload":{"activities":["playback"],"active_roles":["source@v1"]}
+        });
+        assert!(activation_has_source(&merge_activation(&first, next)));
     }
 }
