@@ -52,13 +52,22 @@ impl RasterCache {
         if size > LIMIT {
             return;
         }
-        if self.bytes + size > LIMIT {
-            self.images.clear();
-            self.bytes = 0;
-        }
-        if let Some(old) = self.images.insert(key, image) {
+        if let Some(old) = self.images.remove(&key) {
             self.bytes -= old.pixels.len();
         }
+        while self.bytes + size > LIMIT {
+            let victim = self
+                .images
+                .keys()
+                .find(|key| key.2 != 0)
+                .or_else(|| self.images.keys().next())
+                .cloned();
+            let Some(victim) = victim else { break };
+            if let Some(old) = self.images.remove(&victim) {
+                self.bytes -= old.pixels.len();
+            }
+        }
+        self.images.insert(key, image);
         self.bytes += size;
     }
 }
@@ -625,46 +634,73 @@ impl crate::CoversApi<'_> {
     }
 
     async fn rgba_for(&self, id: &str, size: u32, player: bool) -> Result<RgbaImage, Failure> {
+        valid_size(size)?;
         let cache = &self.0.core.covers;
-        let state = cache.tint_state(player);
-        let permit = cache.decode_slot(size).await?;
-        let cover = get(self.0, id, size).await?;
-        let key = (
-            cover.path.clone(),
-            size,
-            state.map_or(0, |s| s.revision.saturating_add(1)),
-            state.map_or(0, |s| s.strength),
-        );
-        if let Some(image) = cache.rasters.lock().unwrap().images.get(&key).cloned() {
-            return Ok(image);
-        }
-        let original_key = (cover.path.clone(), size, 0, 0);
-        let original = cache
-            .rasters
-            .lock()
-            .unwrap()
-            .images
-            .get(&original_key)
-            .cloned();
-        let (original, result) = blocking(move || {
-            let _permit = permit;
-            let original = match original {
-                Some(image) => image,
-                None => rgba(cover.bytes, size)?,
+        let account = self
+            .0
+            .core
+            .accounts
+            .id()
+            .ok_or_else(|| Failure::new("signed-out", "Connect a music server first."))?;
+        let path = cache_path(&cache.dir, &account, id, size);
+        let original_key = (path.clone(), size, 0, 0);
+        loop {
+            let state = cache.tint_state(player);
+            let key = (
+                path.clone(),
+                size,
+                state.map_or(0, |s| s.revision.saturating_add(1)),
+                state.map_or(0, |s| s.strength),
+            );
+            let (hit, original) = {
+                let rasters = cache.rasters.lock().unwrap();
+                (
+                    rasters.images.get(&key).cloned(),
+                    rasters.images.get(&original_key).cloned(),
+                )
             };
-            let mut result = original.clone();
-            if let Some(state) = state {
-                tint(&mut result, state.ramp, state.strength);
+            if self.0.core.accounts.id().as_deref() != Some(account.as_str()) {
+                return Err(Failure::new("cover", "The music server changed."));
             }
-            Ok((original, result))
-        })
-        .await?;
-        let mut rasters = cache.rasters.lock().unwrap();
-        rasters.put(original_key, original);
-        if state.is_some() {
-            rasters.put(key, result.clone());
+            if let Some(image) = hit {
+                if cache.tint_state(player) == state {
+                    return Ok(image);
+                }
+                continue;
+            }
+            let permit = cache.decode_slot(size).await?;
+            let bytes = if original.is_none() {
+                Some(get(self.0, id, size).await?.bytes)
+            } else {
+                None
+            };
+            let (original, result) = blocking(move || {
+                let _permit = permit;
+                let original = match original {
+                    Some(image) => image,
+                    None => rgba(bytes.expect("missing raster has source"), size)?,
+                };
+                let mut result = original.clone();
+                if let Some(state) = state {
+                    tint(&mut result, state.ramp, state.strength);
+                }
+                Ok((original, result))
+            })
+            .await?;
+            {
+                let mut rasters = cache.rasters.lock().unwrap();
+                rasters.put(original_key.clone(), original);
+                if state.is_some() {
+                    rasters.put(key, result.clone());
+                }
+            }
+            if self.0.core.accounts.id().as_deref() != Some(account.as_str()) {
+                return Err(Failure::new("cover", "The music server changed."));
+            }
+            if cache.tint_state(player) == state {
+                return Ok(result);
+            }
         }
-        Ok(result)
     }
 }
 
