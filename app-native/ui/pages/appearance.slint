@@ -1,4 +1,4 @@
-import { Theme, MaterialRoles, Icons, SettingsGroup, SettingsToggle, Cover, Glyph, Label, Caption, Field, Button, Chip, Switch } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, MaterialRoles, Icons, SettingsGroup, SettingsToggle, Cover, Glyph, Label, Caption, Field, Button, Chip, Switch, Slider, Segmented } from "../../../crates/pp-ui/ui/patina.slint";
 import { TopBar } from "../top_bar.slint";
 import { Playback } from "../state.slint";
 export struct Choice { value: string, label: string, enabled: bool }
@@ -11,6 +11,9 @@ export global Appearance {
     in-out property <string> seed;
     in-out property <bool> ignore;
     in-out property <bool> instant;
+    in-out property <bool> tint-artwork;
+    in-out property <float> tint-strength;
+    in-out property <bool> tint-everywhere;
     in-out property <bool> omarchy;
     in-out property <bool> match-omarchy;
     in-out property <string> instant-key;
@@ -89,6 +92,28 @@ export component AppearancePanel inherits HorizontalLayout {
                 change(v) => { Appearance.choose("matchOmarchy", v ? "true" : "false", self.pointer-focus); }
             }
             for option in Appearance.colour-options: AppearanceOption { setting: option; }
+        }
+        SettingsGroup {
+            title: "Artwork";
+            SettingsToggle {
+                title: "Tint artwork to theme";
+                help: "Recolour album art with your theme's colours.";
+                checked: Appearance.tint-artwork;
+                change(v) => { Appearance.choose("tintArtwork", v ? "true" : "false", self.pointer-focus); }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                Label { text: "Strength"; }
+                Slider { horizontal-stretch: 1; label: "Artwork tint strength"; enabled: Appearance.tint-artwork; value: Appearance.tint-strength; value-description: "\{round(Appearance.tint-strength)} percent"; commit-on-release: true;
+                    changed(v) => { Appearance.change("tintStrength", "\{round(v)}"); } }
+                Caption { text: "\{round(Appearance.tint-strength)}%"; }
+            }
+            VerticalLayout {
+                spacing: Theme.space-2;
+                Label { text: "Apply to"; }
+                Segmented { label: "Apply artwork tint to"; enabled: Appearance.tint-artwork; options: ["Everywhere", "Grids and lists only"]; current: Appearance.tint-everywhere ? 0 : 1;
+                    changed(v) => { Appearance.choose("tintEverywhere", v == 0 ? "true" : "false", false); } }
+            }
         }
         SettingsGroup {
             title: "Now Playing";

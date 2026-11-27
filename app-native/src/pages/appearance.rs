@@ -94,6 +94,9 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
     appearance.set_match_omarchy(s.match_omarchy);
     appearance.set_ignore(s.ignore_surfaces);
     appearance.set_instant(s.instant);
+    appearance.set_tint_artwork(s.tint_artwork);
+    appearance.set_tint_strength(f32::from(s.tint_strength));
+    appearance.set_tint_everywhere(s.tint_everywhere);
     theme.set_shape_scale(s.radius);
     let mut rows = Vec::new();
     let mut add = |key: &str, label: &str, choices: &[(&str, &str)]| {
@@ -299,8 +302,10 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 ));
             }
             let mut settings = serde_json::to_value(payload.settings).expect("serialize settings");
-            settings[&key] = if key == "instant" || key == "ignoreSurfaces" || key == "matchOmarchy" {
+            settings[&key] = if key == "instant" || key == "ignoreSurfaces" || key == "matchOmarchy" || key == "tintArtwork" || key == "tintEverywhere" {
                 (value == "true").into()
+            } else if key == "tintStrength" {
+                (value.parse::<f32>().unwrap_or(100.0).round().clamp(0.0, 100.0) as u8).into()
             } else {
                 value.into()
             };

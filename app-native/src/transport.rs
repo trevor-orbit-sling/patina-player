@@ -134,7 +134,7 @@ pub fn state(app: &App, view: &View, state: &PlayerState, current: &mut Option<S
         let view = view.clone();
         tokio::spawn(async move {
             if let Some(cover) = cover
-                && let Ok(pixels) = app.covers().rgba(&cover, 96).await
+                && let Ok(pixels) = app.covers().player_rgba(&cover, 96).await
             {
                 let id = id.clone();
                 view.update(move |ui| {

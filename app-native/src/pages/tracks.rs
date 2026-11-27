@@ -485,7 +485,6 @@ impl Load {
                         if let Ok(index) = usize::try_from(index - m.get_offset())
                             && let Some(mut row) = rows.row_data(index)
                             && row.id == id
-                            && row.art.size().width == 0
                         {
                             row.art = art.clone();
                             rows.set_row_data(index, row);

@@ -10,6 +10,7 @@ import { Shell, Playback, CoverPose } from "../state.slint";
 
 
 export global NowPlayingModel {
+    in-out property <int> art-revision;
     in-out property <image> cover;
     in-out property <image> blur;
     in-out property <image> next-art;

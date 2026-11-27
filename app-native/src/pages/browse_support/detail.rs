@@ -111,7 +111,7 @@ impl DetailRequest {
         });
         if let Some(cover) = art
             && albums::active(&app, &self.account)
-            && let Ok(pixels) = app.covers().rgba(&cover, 320).await
+            && let Ok(pixels) = app.covers().player_rgba(&cover, 320).await
         {
             let check = self.clone();
             view.update(move |ui| {

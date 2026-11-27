@@ -92,16 +92,18 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     ui.global::<NowPlayingModel>().on_load(move |id| {
         let Some(ui) = weak.upgrade() else { return };
         let source = ui.global::<pp_ui::Connection>().get_active_id();
-        let key = (source, id.clone());
+        let key = (source, id.clone(), ui.global::<NowPlayingModel>().get_art_revision());
         let needs_art = requested_art.borrow().as_ref() != Some(&key);
+        let revision = key.2;
         if needs_art {
-            let direction = (directions.hash_one(&key) % 16) as i32;
+            let changed_track = requested_art.borrow().as_ref().is_none_or(|(old_source, old_id, _)| old_source != &key.0 || old_id != &key.1);
+            let direction = (directions.hash_one((&key.0, &key.1)) % 16) as i32;
             ui.global::<NowPlayingModel>().set_direction(direction);
-            ui.global::<NowPlayingModel>().set_cover(Default::default());
+            if changed_track { ui.global::<NowPlayingModel>().set_cover(Default::default()); }
             if requested_art
                 .borrow()
                 .as_ref()
-                .is_some_and(|(old, _)| old != &key.0)
+                .is_some_and(|(old, _, _)| old != &key.0)
             {
                 ui.global::<NowPlayingModel>().set_blur(Default::default());
             }
@@ -190,17 +192,19 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 view.update(move |ui| {
                     if ui.global::<Playback>().get_queue_id() == identity
                         && ui.global::<pp_ui::Connection>().get_active_id() == source
+                        && ui.global::<NowPlayingModel>().get_art_revision() == revision
                     {
                         ui.global::<NowPlayingModel>()
                             .set_blur(blurred.map(raster).unwrap_or_default());
                     }
                 });
                 if let Some(cover) = cover
-                    && let Ok(pixels) = app.covers().rgba(&cover, 1024).await
+                    && let Ok(pixels) = app.covers().player_rgba(&cover, 1024).await
                 {
                     view.update(move |ui| {
                         if ui.global::<Playback>().get_queue_id() == id
                             && ui.global::<pp_ui::Connection>().get_active_id() == account
+                            && ui.global::<NowPlayingModel>().get_art_revision() == revision
                         {
                             ui.global::<NowPlayingModel>().set_cover(raster(pixels));
                         }

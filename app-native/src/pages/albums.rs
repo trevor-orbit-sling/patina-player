@@ -413,7 +413,6 @@ async fn run_request(app: App, view: View, request: Request, serial: Arc<AtomicI
                 let rows = catalog.get_rows();
                 if let Some(mut row) = rows.row_data(row_index)
                     && row.id == id
-                    && row.art.size().width == 0
                 {
                     row.art = raster(pixels);
                     rows.set_row_data(row_index, row);
@@ -584,6 +583,15 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             let mut state = state.borrow_mut();
             state.window = (first, count, pixels);
             request(&ctx, &mut state, Duration::from_millis(22));
+        });
+    }
+    {
+        let state = state.clone();
+        let ctx = ctx.clone();
+        catalog.on_retint(move || {
+            let mut state = state.borrow_mut();
+            state.block = (-1, 0, 0, 0);
+            request(&ctx, &mut state, Duration::ZERO);
         });
     }
     {

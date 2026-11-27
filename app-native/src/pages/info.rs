@@ -26,7 +26,7 @@ async fn fetch(app: &App, view: &View, kind: String, id: String) -> Result<(), F
         let pixels = if let Some(image) = image {
             art_app.info().image_rgba(&image, 144).await.ok()
         } else if let Some(cover) = cover {
-            art_app.covers().rgba(&cover, 144).await.ok()
+            art_app.covers().player_rgba(&cover, 144).await.ok()
         } else {
             None
         };

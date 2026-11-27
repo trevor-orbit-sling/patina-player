@@ -113,7 +113,21 @@ fn position_bucket(value: f32, lyrics_open: bool) -> i64 {
     (value.max(0.) * if lyrics_open { 4. } else { 1. }).floor() as i64
 }
 
+fn tint_signature(
+    p: &pp_app::theme::ThemePayload,
+) -> (bool, u8, bool, Option<u32>, Option<u32>, Option<u32>) {
+    (
+        p.settings.tint_artwork,
+        p.settings.tint_strength,
+        p.settings.tint_everywhere,
+        p.role_argb("surface"),
+        p.role_argb("primary"),
+        p.role_argb("on-surface"),
+    )
+}
+
 pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut theme_rev: u64) {
+    let mut tint = app.theme().get(None).await.ok().map(|p| tint_signature(&p));
     let mut current = None;
     let mut player_rev = 0;
     let mut seek_rev = 0;
@@ -144,8 +158,63 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                 }
                 Ok(Event::ThemeChanged(payload)) if payload.rev >= theme_rev => {
                     theme_rev = payload.rev;
+                    let next = tint_signature(&payload);
+                    let refresh = tint
+                        .as_ref()
+                        .is_some_and(|old| old != &next && (old.0 || next.0));
+                    tint = Some(next);
                     let prefs = app.prefs().get();
-                    view.update(move |ui| pages::appearance::paint(&ui, &payload, &prefs));
+                    view.update(move |ui| {
+                        pages::appearance::paint(&ui, &payload, &prefs);
+                        if refresh {
+                            let shell = ui.global::<Shell>();
+                            let page = shell.get_page();
+                            if [
+                                "Albums",
+                                "Artists",
+                                "Album artists",
+                                "Genres",
+                                "Playlists",
+                                "Genre",
+                            ]
+                            .contains(&page.as_str())
+                            {
+                                ui.global::<pp_ui::Catalog>().invoke_retint();
+                            }
+                            if ["Tracks", "Album", "Artist", "Playlist"].contains(&page.as_str()) {
+                                ui.global::<pp_ui::TracksModel>().invoke_retry();
+                            }
+                            match page.as_str() {
+                                "Home" => ui.global::<pp_ui::HomeModel>().invoke_refresh(),
+                                "For You" => {
+                                    ui.global::<pp_ui::ForYouModel>().invoke_refresh(false)
+                                }
+                                "Album" => ui
+                                    .global::<pp_ui::Details>()
+                                    .invoke_load_album(shell.get_page_id()),
+                                "Artist" => ui
+                                    .global::<pp_ui::Details>()
+                                    .invoke_load_artist(shell.get_page_id()),
+                                "Playlist" => ui
+                                    .global::<pp_ui::Details>()
+                                    .invoke_load_playlist(shell.get_page_id()),
+                                _ => {}
+                            }
+                            if shell.get_queue_open() {
+                                ui.global::<pp_ui::QueueModel>().invoke_refresh();
+                            }
+                            let player = ui.global::<pp_ui::NowPlayingModel>();
+                            player.set_art_revision(player.get_art_revision().wrapping_add(1));
+                            let id = ui.global::<Playback>().get_queue_id();
+                            if !id.is_empty() {
+                                player.invoke_load(id);
+                            }
+                        }
+                    });
+                    if refresh {
+                        let mut force = None;
+                        transport::state(&app, &view, &app.player().state(), &mut force);
+                    }
                 }
                 Ok(Event::LibrarySync(s)) => {
                     let complete = matches!(s, SyncStatus::Complete { .. });
