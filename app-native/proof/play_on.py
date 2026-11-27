@@ -112,6 +112,8 @@ def exercise(w, receiver):
 
     w.click("Open Now Playing")
     w.node("Back to library")
+    if w.lookup("Hide lyrics", BUTTON_ROLES):
+        w.click("Hide lyrics", BUTTON_ROLES)
     w.click(active)
     w.checked("Proof receiver · Snapcast", True)
     w.screenshot("play-on-now-playing")

@@ -24,7 +24,12 @@ export component PlayOnControl inherits Rectangle {
     in property <bool> above;
     in property <bool> over-art;
     in property <bool> compact;
-    width: min(200px, trigger.preferred-width);
+    width: min(156px, trigger.preferred-width);
+    property <length> picker-height: min(min(360px, max(168px, Shell.window-height - 160px)),
+        2 * Theme.space-3 + (2 + PlayOnModel.devices.length) * (Theme.control + Theme.space-1) - Theme.space-1
+        + (PlayOnModel.searching || PlayOnModel.switching || PlayOnModel.devices.length == 0 ? 2 * Theme.control : 0px)
+        + (PlayOnModel.error != "" ? 2 * Theme.control : 0px));
+    property <bool> opens-up: root.above || self.absolute-position.y + self.height + self.picker-height + Theme.space-1 > Shell.window-height;
     height: Theme.control;
     property <int> completed: PlayOnModel.completed;
     changed completed => { if popup.is-open { root.dismiss(); } }
@@ -38,7 +43,7 @@ export component PlayOnControl inherits Rectangle {
         selected: PlayOnModel.selected-id != "";
         ink: root.over-art ? (self.selected ? Theme.art-accent : Theme.art-ink)
             : self.selected ? Theme.roles.primary : Theme.roles.on-surface-variant;
-        Tooltip {
+        if !popup.is-open: Tooltip {
             WrappedTooltip { message: PlayOnModel.selected-name == "" ? "Play on" : "Playing on " + PlayOnModel.selected-name; }
         }
         activated => {
@@ -53,10 +58,9 @@ export component PlayOnControl inherits Rectangle {
 
     popup := PopupWindow {
         x: root.above ? root.width - self.width : 0px;
-        y: root.above ? -self.height - Theme.space-1 : root.height + Theme.space-1;
+        y: root.opens-up ? -self.height - Theme.space-1 : root.height + Theme.space-1;
         width: 320px;
-        height: min(min(360px, max(168px, Shell.window-height - 160px)),
-            148px + PlayOnModel.devices.length * (Theme.control + Theme.space-1));
+        height: root.picker-height;
         close-policy: close-on-click-outside;
         forward-focus: keys;
         keys := TraceFocus {
@@ -67,7 +71,7 @@ export component PlayOnControl inherits Rectangle {
                 return reject;
             }
             Popover {
-                origin-bottom: root.above;
+                origin-bottom: root.opens-up;
                 origin-x: root.above ? self.width - trigger.width / 2 : trigger.width / 2;
                 VerticalLayout {
                     padding: Theme.space-3;
