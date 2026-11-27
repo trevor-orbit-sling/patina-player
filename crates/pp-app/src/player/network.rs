@@ -230,11 +230,21 @@ impl Playback {
         remote.send(command)
     }
 
-    pub(super) fn remote_play_on_change(&mut self) {
+    pub(super) fn remote_play_on_change(&mut self) -> Result<(), Failure> {
         if self.is_url_receiver() {
             self.remote_status = Status::Playing;
         } else if let Some(remote) = &mut self.remote {
-            let _ = remote.send(Command::Play);
+            remote.send(Command::Seek(Duration::ZERO))?;
+            remote.send(Command::Play)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn flush_remote_pcm(&mut self) {
+        if let Some(remote) = &mut self.remote
+            && remote.input == Input::Pcm
+        {
+            let _ = remote.send(Command::Seek(Duration::ZERO));
         }
     }
 

@@ -809,7 +809,7 @@ impl Playback {
                 }
                 self.unshuffled = original;
                 self.stopped = false;
-                self.remote_play_on_change();
+                self.remote_play_on_change()?;
             }
             StartShuffle(tracks, _) => return self.apply(Replace(tracks, 0, true)),
             InsertNext(tracks) => self.insert(tracks, true, None)?,
@@ -819,7 +819,7 @@ impl Playback {
                 if let Some(index) = self.order.iter().position(|id| id == &queue_id) {
                     self.restart_at(index, false);
                     self.stopped = false;
-                    self.remote_play_on_change();
+                    self.remote_play_on_change()?;
                 } else {
                     return Err(missing());
                 }
@@ -1149,8 +1149,10 @@ impl Playback {
         let paused = self.view.status != Status::Playing;
         if (0..count).contains(&to) {
             self.restart_at(to as usize, paused);
+            self.flush_remote_pcm();
         } else if self.view.repeat == Repeat::All {
             self.restart_at(to.rem_euclid(count) as usize, paused);
+            self.flush_remote_pcm();
         }
     }
 
