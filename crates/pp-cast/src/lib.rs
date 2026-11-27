@@ -19,11 +19,62 @@ pub enum Protocol {
     Snapcast,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeviceKind {
+    Tv,
+    Speaker,
+    SpeakerGroup,
+    MusicAssistant,
+    SendspinServer,
+    Multiroom,
+}
+
+/// Strip discovery identifiers while keeping user-supplied names and models readable.
+pub fn friendly_name(name: &str, fallback: &str) -> String {
+    fn has_identifier(value: &str) -> bool {
+        let value = value.strip_suffix(')').unwrap_or(value);
+        let first = value.split('-').next().unwrap_or_default();
+        matches!(first.len(), 8 | 32 | 64) && first.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }
+    let name = name.trim();
+    let name = match name.rsplit_once(" (") {
+        Some((label, suffix)) if has_identifier(suffix) => label.trim(),
+        _ => name,
+    };
+    if name.is_empty() || has_identifier(name) {
+        fallback.to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn receiver_names_keep_friendly_text_and_fall_back_for_raw_identifiers() {
+    assert_eq!(
+        friendly_name(
+            "Music Assistant (d5369777-music-assistant)",
+            "Sendspin server"
+        ),
+        "Music Assistant"
+    );
+    assert_eq!(
+        friendly_name("d5369777-a501-448d-815c-b5aeabc73c32", "Chromecast"),
+        "Chromecast"
+    );
+    assert_eq!(
+        friendly_name("TV (Living Room)", "Chromecast"),
+        "TV (Living Room)"
+    );
+    assert_eq!(friendly_name("  ", "Google Nest Mini"), "Google Nest Mini");
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Device {
     pub id: String,
     pub name: String,
     pub protocol: Protocol,
+    pub kind: DeviceKind,
     pub address: SocketAddr,
 }
 

@@ -50,6 +50,7 @@ class Receiver:
         env["PATINA_SNAPCAST_SERVER"] = f"127.0.0.1:{self.control.server_address[1]}"
         env["PATINA_SNAPCAST_SOURCE"] = f"127.0.0.1:{self.source.server_address[1]}"
         env["PATINA_SNAPCAST_STREAM"] = "Patina"
+        env["PP_PLAY_ON_FIXTURES"] = "1"
         self.available = True
 
     def lose_control(self):
@@ -66,26 +67,41 @@ class Receiver:
 
 def exercise(w, receiver):
     def active(label):
-        return label.startswith("Play on · Proof receiver")
+        return label == "Playing on Proof receiver"
+
+    def snapcast(label):
+        return label.startswith("Proof receiver, Snapcast · Multiroom")
+
+    local = "This computer, Local output"
 
     def position():
         return w.mpris("Position") / 1_000_000
 
     w.playback(True)
     w.click("Play on")
-    w.node("This computer")
-    w.checked("This computer", True)
-    w.node("Proof receiver · Snapcast")
+    w.node(local)
+    w.checked(local, True)
+    w.node(snapcast)
+    w.node("Living Room TV, Google Cast · TV")
+    w.node("Music Assistant, Sendspin · Music Assistant · Experimental")
+    w.node("Downstairs, Google Cast · Speaker group")
     w.screenshot("play-on-transport")
+    w.click("Living Room TV, Google Cast · TV")
+    w.node("Living Room TV, Couldn’t connect")
+    w.checked(local, True)
+    w.screenshot("play-on-error")
     w.key(ESC)
-    w.absent("This computer")
+    w.absent(local)
     w.key(ENTER)
-    w.node("This computer")
+    w.node(local)
     w.key(TAB)
     w.key(ENTER)
     w.node(active, BUTTON_ROLES)
     until(lambda: receiver.audio_bytes > 38400, "The receiver did not get post-DSP PCM")
     assert w.mpris("PlaybackStatus") == "Playing"
+    w.click("Volume", ("slider",), fx=0.58)
+    until(lambda: 45 <= receiver.volume["percent"] <= 70, "The transport slider did not reach Snapcast")
+    print("Transport volume slider reached Snapcast JSON-RPC", flush=True)
     print("Play on transport: keyboard open, Escape focus return, Tab and Enter select receiver", flush=True)
 
     w.player_method("Pause")
@@ -114,8 +130,10 @@ def exercise(w, receiver):
     w.node("Back to library")
     if w.lookup("Hide lyrics", BUTTON_ROLES):
         w.click("Hide lyrics", BUTTON_ROLES)
-    w.click(active)
-    w.checked("Proof receiver · Snapcast", True)
+    w.node(active, BUTTON_ROLES)
+    w.screenshot("play-on-active")
+    w.click(active, BUTTON_ROLES)
+    w.checked(snapcast, True)
     w.screenshot("play-on-now-playing")
     w.key(ENTER)
     w.node("Play on", BUTTON_ROLES)
@@ -124,7 +142,7 @@ def exercise(w, receiver):
     print("Play on Now Playing: selected receiver, keyboard hand-back and local volume restored", flush=True)
 
     w.click("Play on", BUTTON_ROLES)
-    w.node("Proof receiver · Snapcast")
+    w.node(snapcast)
     w.key(TAB)
     w.key(ENTER)
     w.node(active, BUTTON_ROLES)

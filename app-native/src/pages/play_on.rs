@@ -1,9 +1,10 @@
 use crate::{Context, View, model};
 use pp_app::{
     Failure,
-    cast::{Device, Protocol},
+    player::Status,
+    cast::{Device, DeviceKind, Protocol},
 };
-use pp_ui::{MainWindow, PlayOnModel, ReceiverRow};
+use pp_ui::{MainWindow, PlayOnModel, ReceiverKind, ReceiverRow};
 use slint::ComponentHandle;
 use std::sync::{Arc, Mutex};
 
@@ -11,11 +12,17 @@ fn key(device: &Device) -> String {
     format!("{:?}:{}", device.protocol, device.id)
 }
 
-pub fn state(view: &View, device: Option<Device>, waiting: bool) {
+pub fn state(view: &View, device: Option<Device>, waiting: bool, status: Status) {
     view.update(move |ui| {
         let model = ui.global::<PlayOnModel>();
         model.set_selected_id(device.as_ref().map(key).unwrap_or_default().into());
         model.set_waiting(waiting);
+        model.set_playing(status == Status::Playing);
+        model.set_playback_detail(match status {
+            Status::Playing => "Playing",
+            Status::Paused => "Paused",
+            Status::Stopped => "Connected",
+        }.into());
         model.set_selected_name(device.map(|d| d.name).unwrap_or_default().into());
     });
 }
@@ -40,12 +47,20 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                     .map(|device| ReceiverRow {
                         id: key(device).into(),
                         title: device.name.clone().into(),
-                        detail: match device.protocol {
-                            Protocol::GoogleCast => "Google Cast",
-                            Protocol::Sendspin => "Sendspin (experimental)",
-                            Protocol::Snapcast => "Snapcast",
-                        }
-                        .into(),
+                        detail: match (device.protocol, device.kind) {
+                            (Protocol::GoogleCast, DeviceKind::Tv) => "Google Cast · TV",
+                            (Protocol::GoogleCast, DeviceKind::SpeakerGroup) => "Google Cast · Speaker group",
+                            (Protocol::GoogleCast, _) => "Google Cast · Speaker",
+                            (Protocol::Sendspin, DeviceKind::MusicAssistant) => "Sendspin · Music Assistant · Experimental",
+                            (Protocol::Sendspin, _) => "Sendspin · Experimental",
+                            (Protocol::Snapcast, _) => "Snapcast · Multiroom",
+                        }.into(),
+                        kind: match device.kind {
+                            DeviceKind::Tv => ReceiverKind::Tv,
+                            DeviceKind::SpeakerGroup => ReceiverKind::SpeakerGroup,
+                            DeviceKind::Multiroom => ReceiverKind::Multiroom,
+                            _ => ReceiverKind::Speaker,
+                        },
                     })
                     .collect();
                 *discovered.lock().expect("receiver cache") = found;
@@ -84,6 +99,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 view.update(move |ui| {
                     let picker = ui.global::<PlayOnModel>();
                     picker.set_switching(false);
+                    picker.set_failed_id(if result.is_err() { id.into() } else { "".into() });
                     match result {
                         Ok(()) => {
                             picker.set_error("".into());

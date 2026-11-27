@@ -3,7 +3,7 @@ use crate::{CastApi, Failure};
 use pp_cast::{Input, Media, Renderer, Status};
 use std::{sync::mpsc, thread, time::Duration};
 
-pub use pp_cast::{Device, Protocol};
+pub use pp_cast::{Device, DeviceKind, Protocol};
 
 struct Backend {
     discover: fn(Duration) -> pp_cast::Result<Vec<Device>>,
@@ -44,18 +44,42 @@ impl CastApi<'_> {
                     .ok()
                     .filter(|address| address.ip().is_loopback())
             };
-            return match (
+            let (Some(address), Some(_)) = (
                 socket("PATINA_SNAPCAST_SERVER"),
                 socket("PATINA_SNAPCAST_SOURCE"),
-            ) {
-                (Some(address), Some(_)) => vec![Device {
-                    id: format!("proof:{address}"),
-                    name: "Proof receiver".into(),
-                    protocol: Protocol::Snapcast,
-                    address,
-                }],
-                _ => Vec::new(),
+            ) else {
+                return Vec::new();
             };
+            let mut devices = vec![Device {
+                id: format!("proof:{address}"),
+                name: "Proof receiver".into(),
+                protocol: Protocol::Snapcast,
+                kind: DeviceKind::Multiroom,
+                address,
+            }];
+            if std::env::var("PP_PLAY_ON_FIXTURES").as_deref() == Ok("1") {
+                devices.extend(
+                    [
+                        ("Living Room TV", Protocol::GoogleCast, DeviceKind::Tv),
+                        ("Office Speaker", Protocol::GoogleCast, DeviceKind::Speaker),
+                        ("Downstairs", Protocol::GoogleCast, DeviceKind::SpeakerGroup),
+                        (
+                            "Music Assistant (d5369777-music-assistant)",
+                            Protocol::Sendspin,
+                            DeviceKind::MusicAssistant,
+                        ),
+                    ]
+                    .into_iter()
+                    .map(|(name, protocol, kind)| Device {
+                        id: format!("proof:{name}"),
+                        name: pp_cast::friendly_name(name, "Receiver"),
+                        protocol,
+                        kind,
+                        address: "127.0.0.1:0".parse().expect("loopback fixture"),
+                    }),
+                );
+            }
+            return devices;
         }
         let tasks: Vec<_> = BACKENDS
             .iter()

@@ -17,8 +17,8 @@ use mdns_sd::{ScopedIp, ServiceDaemon, ServiceEvent};
 use serde_json::{Value, json};
 
 use crate::{
-    Device, Error, Input, Media, PCM_CHANNELS, PCM_RATE, Playback, Protocol, Renderer, Result,
-    Status,
+    Device, DeviceKind, Error, Input, Media, PCM_CHANNELS, PCM_RATE, Playback, Protocol, Renderer,
+    Result, Status,
 };
 
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
@@ -134,8 +134,12 @@ fn browse(timeout: Duration) -> Result<Vec<Device>> {
                     devices.retain(|device: &Device| device.id != id && device.address != address);
                     devices.push(Device {
                         id,
-                        name: instance.trim_end_matches("._snapcast._tcp.local.").into(),
+                        name: crate::friendly_name(
+                            instance.trim_end_matches("._snapcast._tcp.local."),
+                            "Snapcast server",
+                        ),
                         protocol: Protocol::Snapcast,
+                        kind: DeviceKind::Multiroom,
                         address,
                     });
                 }
@@ -239,6 +243,7 @@ impl Renderer for Snapcast {
                 id: format!("snapcast:{address}"),
                 name: "Snapcast server".into(),
                 protocol: Protocol::Snapcast,
+                kind: DeviceKind::Multiroom,
                 address,
             });
         }
@@ -466,6 +471,7 @@ mod tests {
             id: "test".into(),
             name: "test".into(),
             protocol: Protocol::Snapcast,
+            kind: DeviceKind::Multiroom,
             address,
         };
         let mut renderer = Snapcast {
@@ -522,6 +528,7 @@ mod tests {
             id: "test".into(),
             name: "test".into(),
             protocol: Protocol::Snapcast,
+            kind: DeviceKind::Multiroom,
             address,
         };
         let mut renderer = Snapcast {

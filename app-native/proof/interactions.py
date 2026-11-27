@@ -758,6 +758,10 @@ def next_pointer(w):
                 w.click_at(*start, count=2 if gesture == "double-click" else 1)
                 until(lambda: w.mpris("Metadata").get("xesam:title") != TRACK + "1",
                       "Next control did not advance")
+            # The queue ID arrives before the replacement track has a running
+            # clock. Let the new deck settle before reading its button bounds.
+            until(lambda: w.mpris("PlaybackStatus") == "Playing" and w.mpris("Position") >= 120_000,
+                  "The next track did not settle before testing Pause")
             w.playback(False)
             w.playback(True)
             w.click("Playback position", ("slider",), fx=0.4)

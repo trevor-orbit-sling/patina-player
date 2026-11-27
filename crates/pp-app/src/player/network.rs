@@ -522,7 +522,7 @@ fn engine_pause(engine: &mut Option<Engine>, paused: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cast::{Device, Protocol};
+    use crate::cast::{Device, DeviceKind, Protocol};
     use pp_cast::{Error, Media as ReceiverMedia, Renderer};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -674,6 +674,7 @@ mod tests {
             id: "fake".into(),
             name: "Test receiver".into(),
             protocol: Protocol::GoogleCast,
+            kind: DeviceKind::Tv,
             address: "127.0.0.1:1".parse().unwrap(),
         };
         let remote = Remote::start(
@@ -756,6 +757,7 @@ mod tests {
                 id: id.into(),
                 name: id.into(),
                 protocol,
+                kind: DeviceKind::Speaker,
                 address: "127.0.0.1:1".parse().unwrap(),
             };
             let remote = Remote::start(

@@ -1,6 +1,8 @@
 //! CastV2 sender. Receiver certificates are self-signed; TLS encrypts the channel
 //! but does not authenticate the device. Only connect to devices on a trusted LAN.
-use crate::{Device, Error, Input, Media, Playback, Protocol, Renderer, Result, Status};
+use crate::{
+    Device, DeviceKind, Error, Input, Media, Playback, Protocol, Renderer, Result, Status,
+};
 use rustls::{
     DigitallySignedStruct, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -680,9 +682,34 @@ fn decode_frame(data: &[u8]) -> Result<(String, Vec<u8>, Option<String>)> {
     ))
 }
 
+#[derive(Debug, Default)]
+struct Advertisement {
+    host: String,
+    port: u16,
+    id: String,
+    name: String,
+    model: String,
+    capabilities: Option<u32>,
+}
+
+impl Advertisement {
+    fn kind(&self) -> DeviceKind {
+        let model = self.model.to_ascii_lowercase();
+        if model.contains("group") {
+            DeviceKind::SpeakerGroup
+        } else if self.capabilities.is_some_and(|bits| bits & 1 != 0)
+            || ((model.contains("chromecast") || model.contains("tv")) && !model.contains("audio"))
+        {
+            DeviceKind::Tv
+        } else {
+            DeviceKind::Speaker
+        }
+    }
+}
+
 #[derive(Default)]
 struct Discovery {
-    instances: HashMap<String, (String, u16, String, String)>,
+    instances: HashMap<String, Advertisement>,
     addresses: HashMap<String, Ipv4Addr>,
 }
 fn dns_name(data: &[u8], pos: &mut usize) -> Result<String> {
@@ -768,8 +795,8 @@ fn parse_dns(data: &[u8], found: &mut Discovery) -> Result<()> {
                 let mut target = p + 6;
                 let host = dns_name(data, &mut target)?.to_ascii_lowercase();
                 let entry = found.instances.entry(name).or_default();
-                entry.0 = host;
-                entry.1 = port;
+                entry.host = host;
+                entry.port = port;
             }
             16 if name.ends_with("._googlecast._tcp.local") => {
                 let entry = found.instances.entry(name).or_default();
@@ -782,10 +809,16 @@ fn parse_dns(data: &[u8], found: &mut Discovery) -> Result<()> {
                     }
                     let txt = String::from_utf8_lossy(&data[q..q + size]);
                     if let Some(v) = txt.strip_prefix("id=") {
-                        entry.2 = v.into();
+                        entry.id = v.into();
                     }
                     if let Some(v) = txt.strip_prefix("fn=") {
-                        entry.3 = v.into();
+                        entry.name = v.into();
+                    }
+                    if let Some(v) = txt.strip_prefix("md=") {
+                        entry.model = v.into();
+                    }
+                    if let Some(v) = txt.strip_prefix("ca=") {
+                        entry.capabilities = v.parse().ok();
                     }
                     q += size;
                 }
@@ -831,7 +864,8 @@ fn discover(timeout: Duration) -> Result<Vec<Device>> {
         match socket.recv_from(&mut buf) {
             Ok((n, _)) => {
                 if parse_dns(&buf[..n], &mut found).is_ok() {
-                    for (instance, (host, _, _, _)) in &found.instances {
+                    for (instance, device) in &found.instances {
+                        let host = &device.host;
                         for kind in [33, 16] {
                             if queried.insert((instance.clone(), kind)) {
                                 query(&socket, instance, kind)?;
@@ -855,16 +889,18 @@ fn discover(timeout: Duration) -> Result<Vec<Device>> {
         }
     }
     let mut devices = Vec::new();
-    for (instance, (host, port, id, name)) in found.instances {
-        if let Some(ip) = found.addresses.get(&host)
-            && port != 0
-            && !id.is_empty()
+    for advertised in found.instances.into_values() {
+        if let Some(ip) = found.addresses.get(&advertised.host)
+            && advertised.port != 0
+            && !advertised.id.is_empty()
         {
+            let model = crate::friendly_name(&advertised.model, "Google Cast");
             devices.push(Device {
-                id,
-                name: if name.is_empty() { instance } else { name },
+                name: crate::friendly_name(&advertised.name, &model),
+                kind: advertised.kind(),
+                id: advertised.id,
                 protocol: Protocol::GoogleCast,
-                address: SocketAddr::from((*ip, port)),
+                address: SocketAddr::from((*ip, advertised.port)),
             });
         }
     }
@@ -1152,6 +1188,7 @@ mod tests {
             id: "mock".into(),
             name: "Mock".into(),
             protocol: Protocol::GoogleCast,
+            kind: DeviceKind::Tv,
             address,
         };
         let mut cast = GoogleCast::connect(&device).unwrap();
@@ -1235,14 +1272,21 @@ mod tests {
         let mut srv = vec![0, 0, 0, 0, 0x1f, 0x49];
         name(&mut srv, "mock.local");
         record(&mut bytes, instance, 33, &srv);
-        record(&mut bytes, instance, 16, b"\x07id=1234\x07fn=Test");
+        record(
+            &mut bytes,
+            instance,
+            16,
+            b"\x07id=1234\x07fn=Test\x0dmd=Chromecast",
+        );
         record(&mut bytes, "mock.local", 1, &[127, 0, 0, 1]);
         let mut found = Discovery::default();
         parse_dns(&bytes, &mut found).unwrap();
+        let device = &found.instances[instance];
         assert_eq!(
-            found.instances[instance],
-            ("mock.local".into(), 8009, "1234".into(), "Test".into())
+            (&*device.host, device.port, &*device.id, &*device.name),
+            ("mock.local", 8009, "1234", "Test")
         );
+        assert_eq!(device.kind(), DeviceKind::Tv);
         assert_eq!(found.addresses["mock.local"], Ipv4Addr::LOCALHOST);
     }
 }

@@ -584,6 +584,16 @@
   .pp-menu__hint { font-size: var(--pp-text-xs); color: var(--md-sys-color-on-surface-variant); }
   .pp-menu__item:is(:hover, :focus-visible, .is-hover) .pp-menu__hint { color: inherit; }
   .pp-menu__sep { block-size: 1px; margin: var(--pp-space-1) var(--pp-space-2); background: var(--md-sys-color-outline-variant); }
+  .pp-play-on-picker { position: static; inline-size: min(368px, 100%); }
+  .pp-play-on-heading { display: flex; align-items: center; padding-inline-start: var(--pp-space-2); }
+  .pp-play-on-heading strong { flex: 1; }
+  .pp-play-on-row { block-size: 52px; }
+  .pp-play-on-row .pp-qrow__title { font-weight: 600; }
+  .pp-play-on-row[aria-pressed="true"] { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+  .pp-play-on-row[aria-pressed="true"] :is(.pp-qrow__sub, .pp-icon) { color: inherit; }
+  .pp-play-on-glyph { display: grid; place-items: center; flex: 0 0 34px; block-size: 34px; border-radius: var(--pp-radius-s); background: var(--md-sys-color-surface-container-high); }
+  .pp-play-on-row[aria-pressed="true"] .pp-play-on-glyph { background: transparent; }
+  .pp-play-on-active { color: var(--md-sys-color-primary); }
   .pp-menu__item--danger { color: var(--md-sys-color-error); }
   .pp-menu__item--danger .pp-icon { color: inherit; }
 
@@ -990,6 +1000,12 @@
 <symbol id="i-paint-roller" viewBox="0 0 24 24"><rect width="16" height="6" x="2" y="2" rx="2"/><path d="M10 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect width="4" height="6" x="8" y="16" rx="1"/></symbol>
 <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
 <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+<symbol id="i-cast" viewBox="0 0 24 24"><path d="M2 7V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M2 11a10 10 0 0 1 10 10m-10-5a5 5 0 0 1 5 5m-5-.05v.1"/></symbol>
+<symbol id="i-laptop" viewBox="0 0 24 24"><path d="M4 17V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v11M2 17h20v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-tv" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="15" rx="2"/><path d="m7 2 5 5 5-5"/></symbol>
+<symbol id="i-speaker-group" viewBox="0 0 24 24"><rect x="2" y="4" width="8" height="16" rx="2"/><rect x="14" y="4" width="8" height="16" rx="2"/><path d="M6 8h.01M18 8h.01"/><circle cx="6" cy="15" r="1.5"/><circle cx="18" cy="15" r="1.5"/></symbol>
+<symbol id="i-multiroom" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4m-7 4v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/></symbol>
+<symbol id="i-loader-circle" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-9 9"/></symbol>
 </svg>
 <a class="mp-skip" href="#main">Skip to the specimens</a>
 <header class="mp-bar pp-app">
@@ -2005,13 +2021,22 @@ function gallery() {
       <ul role="list" style="inline-size:200px"><li><button class="pp-nav-item">${icon('disc-3')}<span class="pp-nav-item__label">Albums</span></button></li><li><button class="pp-nav-item is-hover">${icon('mic-vocal')}<span class="pp-nav-item__label">Hover</span></button></li><li><button class="pp-nav-item is-current">${icon('music')}<span class="pp-nav-item__label">Current</span></button></li><li><button class="pp-nav-item is-drop">${icon('list-music')}<span class="pp-nav-item__label">Drop tracks here</span></button></li></ul>`, 'Rest, hover, current, dragging, focus. Long titles end in an ellipsis and show in full in a tooltip.'),
     spec('Waveform progress', `<div class="pp-stack" style="inline-size:100%"><div class="pp-transport__seek"><span class="pp-time pp-time--end" data-np="pos"></span>${wave()}<span class="pp-time" data-np="dur"></span></div>
       <div class="pp-transport__seek"><span class="pp-time pp-time--end">0:00</span><div class="pp-wave is-loading" role="img" aria-label="Waveform loading"><div class="pp-wave__bars"></div></div><span class="pp-time">9:34</span></div></div>`, 'A real slider: arrows seek 5 s, Page keys 30 s, and it announces "1:43 of 6:39". Until the waveform is analysed it is a plain bar, never a spinner.'),
-    spec('Play on', `<div class="pp-menu" style="position:static;inline-size:320px" aria-label="Play on">
-        <div class="pp-cluster"><strong>Play on</strong><button class="pp-icon-btn" aria-label="Refresh devices">${icon('refresh-cw')}</button></div>
-        <button class="pp-menu__item is-hover" aria-pressed="true">${icon('check')}<span class="pp-menu__label">This computer</span></button>
-        <button class="pp-menu__item" aria-pressed="false">${icon('speaker')}<span class="pp-menu__label">Living room · Google Cast</span></button>
-        <button class="pp-menu__item" aria-pressed="false">${icon('speaker')}<span class="pp-menu__label">Office · Sendspin (experimental)</span></button>
-        <button class="pp-menu__item" aria-pressed="false">${icon('speaker')}<span class="pp-menu__label">Kitchen · Snapcast</span></button>
-        </div>`, 'Native picker in the transport and Now Playing. The current output uses the selected tone. Tab reaches the receivers and Esc returns to the trigger.'),
+    spec('Play on', `<div class="pp-stack">
+      <div class="pp-cluster"><button class="pp-icon-btn pp-play-on-active" aria-label="Playing on Living Room TV">${icon('cast')}</button>
+        <button class="pp-btn pp-play-on-active">${icon('cast')}Playing on Living Room TV</button></div>
+      <div class="pp-menu pp-play-on-picker" aria-label="Play on">
+        <div class="pp-play-on-heading"><strong>Play on</strong><button class="pp-icon-btn" aria-label="Refresh devices">${icon('refresh-cw')}</button><button class="pp-icon-btn" aria-label="Close Play on">${icon('x')}</button></div>
+        ${[
+          ['laptop', 'This computer', 'Local output'],
+          ['tv', 'Living Room TV', 'Google Cast · TV · Playing', 'check'],
+          ['speaker', 'Office Speaker', 'Google Cast · Speaker'],
+          ['speaker-group', 'Downstairs', 'Google Cast · Speaker group'],
+          ['speaker', 'Music Assistant', 'Sendspin · Music Assistant · Experimental'],
+          ['multiroom', 'Whole home', 'Snapcast · Multiroom'],
+        ].map(([glyph, name, detail, state]) => `<button class="pp-menu__item pp-play-on-row" aria-pressed="${state === 'check'}">
+          <span class="pp-play-on-glyph">${icon(glyph)}</span><span class="pp-qrow__text"><span class="pp-qrow__title">${name}</span><span class="pp-qrow__sub">${detail}</span></span>${state ? icon(state) : ''}
+        </button>`).join('')}
+      </div></div>`, 'Tab reaches the receivers. Escape closes the picker and returns focus to the trigger.'),
     spec('Menu', `<div class="pp-menu" role="menu" aria-label="Menu specimen" style="position:static">${menuItems(TRACK_MENU).replace('pp-menu__item"', 'pp-menu__item is-hover"')}</div>`, 'Right-click any album, track or queue row on this page to open the live one. Arrow keys move, a letter jumps, Esc closes and focus goes back.'),
     spec('Messages', `<div class="pp-stack" style="inline-size:100%"><div class="pp-banner" role="alert">${icon('cloud-off')}<span class="pp-banner__text">Can’t reach Home server. Your library is still here; streaming is paused.</span><button class="pp-btn">Try again</button></div>
       <div class="pp-banner pp-banner--info">${icon('refresh-cw')}<span class="pp-banner__text">Syncing library: 18,400 of 48,213 tracks</span><div class="pp-progress" style="inline-size:120px;--pp-fill:38%"><div class="pp-progress__fill"></div></div></div>

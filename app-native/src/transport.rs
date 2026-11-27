@@ -82,7 +82,12 @@ pub async fn queue(app: &App, view: &View) -> Result<(), Failure> {
 }
 pub fn state(app: &App, view: &View, state: &PlayerState, current: &mut Option<String>) {
     crate::pages::quality::state(view, state);
-    crate::pages::play_on::state(view, state.renderer.clone(), state.receiver_waiting);
+    crate::pages::play_on::state(
+        view,
+        state.renderer.clone(),
+        state.receiver_waiting,
+        state.status,
+    );
     let id = state.current.as_ref().map(|q| q.queue_id.clone());
     let changed = *current != id;
     current.clone_from(&id);

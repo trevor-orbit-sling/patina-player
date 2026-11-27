@@ -36,8 +36,8 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 use x25519_dalek::{PublicKey, StaticSecret};
 
 use crate::{
-    Device, Error, Input, Media, PCM_CHANNELS, PCM_RATE, Playback, Protocol, Renderer, Result,
-    Status,
+    Device, DeviceKind, Error, Input, Media, PCM_CHANNELS, PCM_RATE, Playback, Protocol, Renderer,
+    Result, Status,
 };
 
 const SERVICE: &str = "_sendspin-server._tcp.local.";
@@ -55,6 +55,7 @@ struct ServerRecord {
     id: String,
     path: String,
     name: String,
+    kind: DeviceKind,
     address: SocketAddr,
 }
 
@@ -103,9 +104,33 @@ impl Renderer for Sendspin {
                         continue;
                     }
                     let port = info.get_port();
-                    let name = info
-                        .get_property_val_str("name")
-                        .unwrap_or_else(|| info.get_fullname());
+                    let advertised = info.get_property_val_str("name").unwrap_or_default();
+                    let instance = info
+                        .get_fullname()
+                        .trim_end_matches(SERVICE)
+                        .trim_end_matches('.');
+                    let music_assistant = [advertised, instance].iter().any(|name| {
+                        let words = name.to_ascii_lowercase().replace(['-', '_'], " ");
+                        words.contains("music assistant")
+                    });
+                    let kind = if music_assistant {
+                        DeviceKind::MusicAssistant
+                    } else {
+                        DeviceKind::SendspinServer
+                    };
+                    let fallback = if music_assistant {
+                        "Music Assistant"
+                    } else {
+                        "Sendspin server"
+                    };
+                    let name = crate::friendly_name(
+                        if advertised.is_empty() && !music_assistant {
+                            instance
+                        } else {
+                            advertised
+                        },
+                        fallback,
+                    );
                     for scoped_ip in info.get_addresses() {
                         let ip = scoped_ip.to_ip_addr();
                         if ip.is_loopback() || ip.is_unspecified() {
@@ -118,7 +143,8 @@ impl Renderer for Sendspin {
                             ServerRecord {
                                 id,
                                 path: path.to_owned(),
-                                name: name.to_owned(),
+                                name: name.clone(),
+                                kind,
                                 address,
                             },
                         );
@@ -139,6 +165,7 @@ impl Renderer for Sendspin {
                 id: server.id,
                 name: server.name,
                 protocol: Protocol::Sendspin,
+                kind: server.kind,
                 address: server.address,
             })
             .collect())
