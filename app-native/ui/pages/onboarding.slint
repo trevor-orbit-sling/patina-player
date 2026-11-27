@@ -89,6 +89,7 @@ export component Onboarding inherits Rectangle {
                         Caption { text: name; font-weight: i == Shell.step ? 650 : 400; }
                     }
                 }
+                if Shell.step == 0: Image { source: @image-url("../../assets/patina-badge.png"); width: 72px; height: 72px; image-rendering: smooth; accessible-role: image; accessible-label: "Patina Player"; }
                 Label { text: Shell.step == 0 ? "Welcome to Patina Player" : Shell.step == 1 ? "Connect your music server" : Shell.step == 2 ? (LocalMusic.active ? "Scan your music folder" : "Sync your library") : "Make Patina yours"; font-size: Theme.text-xl; font-weight: 650; }
                 if Shell.step == 0: VerticalLayout {
                     spacing: Theme.space-3;
