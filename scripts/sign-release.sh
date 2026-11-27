@@ -18,6 +18,7 @@ if command -v minisign >/dev/null; then
   signer=(minisign -S -s "$key" -p "$pub" -m "$@")
 else
   # Keep the local Podman fallback for Fedora hosts without minisign installed.
+  # shellcheck disable=SC2016 # The container shell expands its own positional parameters.
   signer=(podman run --rm -i -v "$key:/k/key:ro,Z" -v "$pub:/k/pub:ro,Z" -v "$stage:/d:Z" \
     -w /d registry.fedoraproject.org/fedora:latest bash -ec '
       dnf -qy install minisign >/dev/null
