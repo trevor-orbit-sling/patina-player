@@ -5,6 +5,7 @@ import { CoverFlight } from "pages/cover_flight.slint";
 import { LyricsModel } from "pages/lyrics.slint";
 import { PlayOnControl } from "pages/play_on.slint";
 import { QualityControl } from "pages/quality.slint";
+import { LocalMusic } from "pages/library_settings.slint";
 import { Connection } from "pages/onboarding.slint";
 import { Shell, Playback, WindowChrome } from "state.slint";
 
@@ -45,9 +46,9 @@ export component Sidebar inherits Rectangle {
                 }
             }
             server-popup := PopoverAnchor {
-                height: parent.height; popup-width: 392px; popup-height: min(Shell.window-height - 110px, 336px + min(4, Connection.servers.length) * Theme.row);
-                changed is-open => { if self.is-open { Connection.refresh-activity(); } }
-                Timer { interval: 1s; running: server-popup.is-open; triggered => { Connection.refresh-activity(); } }
+                height: parent.height; popup-width: 392px; popup-height: min(Shell.window-height - 110px, (LocalMusic.active ? 116px : 336px) + min(4, Connection.sources.length) * Theme.row);
+                changed is-open => { if self.is-open && !LocalMusic.active { Connection.refresh-activity(); } }
+                Timer { interval: 1s; running: server-popup.is-open && !LocalMusic.active; triggered => { Connection.refresh-activity(); } }
                 VerticalLayout {
                     padding: Theme.space-3; spacing: 4px;
                     HorizontalLayout {
@@ -55,22 +56,22 @@ export component Sidebar inherits Rectangle {
                         Button { kind: icon; icon: Icons.x; label: "Close server switcher"; activated => { server-popup.close(); server.focus(); } }
                     }
                     Caption { text: Shell.account; }
-                    HorizontalLayout { spacing: 4px;
+                    if !LocalMusic.active: HorizontalLayout { spacing: 4px;
                         alias := Field { label: "Server name"; value: Shell.server; horizontal-stretch: 1; accepted(v) => { Connection.rename(Connection.active-id,v); } }
                         Button { label: "Rename"; activated => { Connection.rename(Connection.active-id,alias.value); } }
                     }
                     saved := Flickable {
-                        height: min(4,Connection.servers.length) * Theme.row; viewport-width: self.width; viewport-height: Connection.servers.length * Theme.row;
-                        for item[i] in Connection.servers: LibraryRow { y: i * Theme.row; width: saved.width; title: item.title; current: item.id == Connection.active-id;
+                        height: min(4,Connection.sources.length) * Theme.row; viewport-width: self.width; viewport-height: Connection.sources.length * Theme.row;
+                        for item[i] in Connection.sources: LibraryRow { y: i * Theme.row; width: saved.width; title: item.title; current: item.id == Connection.active-id;
                             activated => { server-popup.close(); Connection.choose(item.id); }
                         }
                     }
-                    Label { text: "Recent activity"; font-weight: 650; }
-                    Caption {
+                    if !LocalMusic.active: Label { text: "Recent activity"; font-weight: 650; }
+                    if !LocalMusic.active: Caption {
                         text: Connection.activity-account == Connection.active-id ? Connection.activity-summary : "";
                         font-size: Theme.text-xs;
                     }
-                    activity-keys := TraceFocus {
+                    if !LocalMusic.active: activity-keys := TraceFocus {
                         debug-name: "Recent server requests";
                         vertical-stretch: 1;
                         accessible-role: AccessibleRole.list; accessible-label: "Recent server requests, last 30 seconds";
@@ -102,7 +103,7 @@ export component Sidebar inherits Rectangle {
                         }
                         if self.has-focus: Rectangle { border-color: Theme.focus; border-width: 1px; border-radius: Theme.radius-xs; }
                     }
-                    Button { kind: text; label: "Server settings"; activated => { server-popup.close(); Shell.navigate("Settings","Server"); } }
+                    Button { kind: text; label: LocalMusic.active ? "Library settings" : "Server settings"; activated => { server-popup.close(); Shell.navigate("Settings", LocalMusic.active ? "Library" : "Server"); } }
                 }
             }
         }

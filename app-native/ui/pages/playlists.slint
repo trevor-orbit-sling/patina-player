@@ -1,8 +1,9 @@
+import { LocalMusic } from "library_settings.slint";
 import { Icons } from "../../../crates/pp-ui/ui/patina.slint";
 import { CatalogPage } from "catalog.slint";
 
 export component PlaylistsPage inherits CatalogPage {
     title: "Playlists"; plural: "playlists"; detail-route: "Playlist"; icon: Icons.list-music;
-    empty-message: "Playlists from your server appear here once it is connected.";
+    empty-message: LocalMusic.active ? "Playlists are available for connected servers." : "Playlists from your server appear here once it is connected.";
     round-art: false;
 }

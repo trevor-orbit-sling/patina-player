@@ -115,9 +115,9 @@ def seed():
 
 
 def onboarding(mode):
-    s.find("Get started", timeout=60)
+    s.find("Connect a server", timeout=60)
     shot("welcome", mode)
-    s.press("Get started")
+    s.press("Connect a server")
     s.find("Server address", "entry", timeout=20)
     s.fill("Server address", browse.SERVER)
     s.fill("Username", "admin")
@@ -258,7 +258,7 @@ try:
     else:
         if not (config / "library.sqlite").is_file():
             p = open_app("dark")
-            s.find("Get started", timeout=60)
+            s.find("Connect a server", timeout=60)
             browse.sign_in(s)
             browse.one(
                 s,

@@ -81,7 +81,7 @@ def start_app(w, h):
 
 
 def onboard():
-    s.press("Get started")
+    s.press("Connect a server")
     s.fill("Server address", "http://127.0.0.1:14533")
     s.fill("Username", "admin")
     s.fill("Password or API key", "patina-dev-only")
@@ -133,7 +133,7 @@ try:
     for w, h in [(1280, 800), (1744, 921)]:
         p = start_app(w, h)
         s.find("Patina Player", "frame")
-        if any(name == "Get started" for name, _, _ in s.nodes()):
+        if any(name == "Connect a server" for name, _, _ in s.nodes()):
             onboard()
         else:
             s.find("Jump", timeout=15)

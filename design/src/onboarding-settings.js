@@ -17,17 +17,13 @@ function onboardingCards() {
     </ol>`;
   const action = (label, quiet = false) => `<button type="button" class="pp-btn pp-btn--${quiet ? 'quiet' : 'primary'}" aria-disabled="true">${label}</button>`;
   const card = (i, heading, help, body, actions) => `<section class="pp-card pp-onboard" aria-labelledby="spec-ob-${i}">
-    ${progress(i)}
+    ${i > 0 ? progress(i) : ''}
     <div><h3 class="pp-card__title" id="spec-ob-${i}">${heading}</h3><p class="pp-card__lede">${help}</p></div>
     ${body}<div class="pp-form__actions">${actions}</div>
   </section>`;
   return [
-    card(0, 'Welcome to Patina Player', 'A desktop player for the music on your Navidrome or other Subsonic server.',
-      `<ul class="pp-onboard__points" role="list">
-        <li>${icon('server')}<span>Your library stays on your server. Patina keeps a local index so browsing and search are instant.</span></li>
-        <li>${icon('check')}<span>Nothing on the server is changed unless you turn that on later, in Settings.</span></li>
-        <li>${icon('palette')}<span>The window takes its colours from the cover that is playing.</span></li>
-      </ul>`, action('Connect a server')),
+    card(0, 'Welcome to Patina Player', 'Browse, search and play music from your Navidrome or Subsonic server, or from a folder on this computer.',
+      '', action('Connect a server') + action('Play music from a folder', true)),
     card(1, 'Connect to your music server', 'Sign in once and Patina reconnects by itself.',
       `<div class="pp-form">
         <div class="pp-form__row"><label class="pp-label" for="spec-url">Server address</label>

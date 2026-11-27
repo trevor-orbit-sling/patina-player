@@ -5,6 +5,10 @@ use slint::ComponentHandle;
 
 pub async fn accounts(app: &App, view: &View) {
     let servers = app.server().list();
+    let selected = app.library().source_id().unwrap_or_default();
+    let local = app.local().is_active();
+    let has_folders = app.local().has_folders();
+    super::library_settings::refresh(app, view);
     let active = servers.iter().find(|s| s.active);
     let permissions = match active {
         Some(s) => app.server().writes(s.id.clone()).await.ok(),
@@ -13,25 +17,22 @@ pub async fn accounts(app: &App, view: &View) {
     view.update(move |ui| {
         let shell = ui.global::<Shell>();
         let connection = ui.global::<Connection>();
-        connection.set_active_id(
-            servers
-                .iter()
-                .find(|s| s.active)
-                .map(|s| s.id.as_str())
-                .unwrap_or("")
-                .into(),
-        );
+        connection.set_active_id(selected.into());
         connection.set_permissions(model(
             permissions
                 .map(|w| vec![w.scrobble, w.favourites, w.playlists, w.play_queue])
                 .unwrap_or_default(),
         ));
-        if let Some(s) = servers.iter().find(|s| s.active) {
+        if local {
+            shell.set_server("This computer".into());
+            shell.set_last_sync("".into());
+            shell.set_account("Music folders".into());
+        } else if let Some(s) = servers.iter().find(|s| s.active) {
             shell.set_server(s.name.as_str().into());
             shell.set_last_sync(s.last_synced_at.as_deref().unwrap_or("").into());
             shell.set_account(format!("{} · {}", s.username, s.url).into());
         }
-        let rows = servers
+        let rows: Vec<_> = servers
             .into_iter()
             .map(|s| Entry {
                 id: s.id.into(),
@@ -45,7 +46,16 @@ pub async fn accounts(app: &App, view: &View) {
                 .into(),
             })
             .collect();
-        ui.global::<Connection>().set_servers(model(rows));
+        let mut sources = rows.clone();
+        if has_folders {
+            sources.push(Entry {
+                id: "local:".into(),
+                title: "This computer".into(),
+                detail: "Music folders".into(),
+            });
+        }
+        connection.set_servers(model(rows));
+        connection.set_sources(model(sources));
     });
 }
 pub fn install(ui: &MainWindow, ctx: &Context) {

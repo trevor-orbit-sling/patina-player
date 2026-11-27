@@ -48,7 +48,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             {
                 app.server().remove(id).await?;
                 accounts(&app, &view).await;
-                let empty = app.server().list().is_empty();
+                let empty = app.library().source_id().is_none();
                 view.update(move |ui| {
                     ui.global::<Connection>().invoke_reset();
                     ui.global::<Connection>().set_editing(false);

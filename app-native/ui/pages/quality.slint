@@ -1,5 +1,6 @@
 import { FocusAfterMount, TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
 import { Theme, Icons, Button, Label, Popover, QualityPickerBody } from "../../../crates/pp-ui/ui/patina.slint";
+import { LocalMusic } from "library_settings.slint";
 import { Shell, Playback } from "../state.slint";
 
 export global QualityModel {
@@ -38,9 +39,14 @@ export component QualityControl inherits Rectangle {
     property <string> current-id: Playback.queue-id;
     changed current-id => { QualityModel.refresh(self.current-id); }
     init => { QualityModel.refresh(Playback.queue-id); }
-    trigger := Button { ink: root.over-art ? Theme.art-ink : Theme.roles.on-surface; kind: chip; compact-face: true; label-size: Theme.text-xs; icon: QualityModel.converted ? Icons.refresh-cw : @image-url(""); label: QualityModel.label; accessible-label: "Stream quality: " + QualityModel.spoken + ". Change";
+    trigger := Button { visible: !LocalMusic.active; ink: root.over-art ? Theme.art-ink : Theme.roles.on-surface; kind: chip; compact-face: true; label-size: Theme.text-xs; icon: QualityModel.converted ? Icons.refresh-cw : @image-url(""); label: QualityModel.label; accessible-label: "Stream quality: " + QualityModel.spoken + ". Change";
         enabled: Playback.queue-id != "";
         activated => { QualityModel.applied = false; QualityModel.refresh(Playback.queue-id); QualityModel.probe(); popup.show(); }
+    }
+    if LocalMusic.active: Label {
+        text: QualityModel.label;
+        color: root.over-art ? Theme.art-ink : Theme.roles.on-surface;
+        font-size: Theme.text-xs;
     }
     popup := PopupWindow {
         x: root.above ? root.width - self.width : 0px;

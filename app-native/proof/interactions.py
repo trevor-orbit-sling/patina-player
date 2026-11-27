@@ -366,7 +366,7 @@ class Walk:
 
 
 def onboard(w):
-    w.click("Get started")
+    w.click("Connect a server")
     w.fill("Server address", SERVER)
     w.fill("Username", "admin")
     w.fill("Password or API key", "patina-dev-only")

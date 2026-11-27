@@ -43,7 +43,7 @@ def start(w, h):
     return s.start([ROOT / "target/debug/patina-player-native"], f"native-{w}")
 
 def onboard():
-    s.press("Get started")
+    s.press("Connect a server")
     s.fill("Server address", "http://127.0.0.1:4533")
     s.fill("Username", "admin")
     s.fill("Password or API key", "patina-dev-only")
@@ -128,7 +128,7 @@ try:
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             names = [name for name, _, _ in s.nodes()]
-            if "Get started" in names:
+            if "Connect a server" in names:
                 onboard()
                 break
             if "Jump" in names:

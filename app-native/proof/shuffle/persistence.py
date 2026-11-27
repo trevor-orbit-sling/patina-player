@@ -30,9 +30,9 @@ def labels():
 
 def bootstrap():
     session.find("Patina Player", "frame", timeout=30)
-    wait_for(lambda: any(n in {"Jump", "Get started"} for n, _ in labels()), "bootstrap", 90)
-    if ("Get started", "button") in labels():
-        session.press("Get started")
+    wait_for(lambda: any(n in {"Jump", "Connect a server"} for n, _ in labels()), "bootstrap", 90)
+    if ("Connect a server", "button") in labels():
+        session.press("Connect a server")
         session.fill("Server address", "http://127.0.0.1:4533")
         session.fill("Username", "admin")
         session.fill("Password or API key", "patina-dev-only")

@@ -42,11 +42,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
 }
 
 fn account(app: &App) -> String {
-    app.server()
-        .list()
-        .into_iter()
-        .find(|s| s.active)
-        .map_or_else(String::new, |s| s.id)
+    app.library().source_id().unwrap_or_default()
 }
 
 pub async fn refresh(app: &App, view: &View) -> Result<(), Failure> {

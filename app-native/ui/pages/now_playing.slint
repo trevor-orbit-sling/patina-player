@@ -1,5 +1,6 @@
-import { Theme, Icons, ButtonKind, Button, Caption, Label, Slider, Glyph, EmptyState, WrappedTooltip, ActionSurface, Cover } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, ButtonKind, Button, Caption, Label, Slider, Glyph, EmptyState, WrappedTooltip, ActionSurface, Cover, PopoverAnchor } from "../../../crates/pp-ui/ui/patina.slint";
 import { CoverFlight } from "cover_flight.slint";
+import { LocalMusic } from "library_settings.slint";
 import { Connection } from "onboarding.slint";
 import { QueueDrawer } from "queue.slint";
 import { InfoControl, SimilarArtist } from "info.slint";
@@ -23,6 +24,8 @@ export global NowPlayingModel {
     in-out property <string> artist-id;
     in-out property <[SimilarArtist]> artists;
     in-out property <bool> favourite;
+    in-out property <int> rating;
+    callback rate(string, int);
     in-out property <bool> waveform: true;
     callback load(string);
     callback toggle-favourite(string, bool);
@@ -65,6 +68,40 @@ component PlayerArt inherits Rectangle {
     }
 }
 
+component DeckButton inherits Button {
+    in property <bool> over-art;
+    ink: !self.enabled ? Theme.ink-disabled : self.kind == ButtonKind.play ? Theme.roles.on-primary
+        : self.over-art ? (self.selected ? Theme.art-accent : Theme.art-ink)
+        : self.selected ? Theme.roles.primary : Theme.roles.on-surface-variant;
+}
+
+component RatingControl inherits Rectangle {
+    in property <bool> over-art;
+    width: Theme.control; height: Theme.control;
+    trigger := DeckButton {
+        over-art: root.over-art; kind: icon; icon: Icons.star;
+        label: NowPlayingModel.rating == 0 ? "Rate track" : "Rate track · " + NowPlayingModel.rating + " out of 5";
+        selected: NowPlayingModel.rating > 0;
+        activated => { rating.open(); }
+    }
+    rating := PopoverAnchor {
+        height: parent.height; popup-width: 270px; popup-height: 82px;
+        VerticalLayout {
+            padding: Theme.space-2; spacing: Theme.space-1;
+            Label { text: "Track rating"; font-weight: 650; }
+            HorizontalLayout {
+                spacing: Theme.space-1;
+                for value[i] in ["Clear", "1", "2", "3", "4", "5"]: Button {
+                    label: value;
+                    accessible-label: i == 0 ? "Clear rating" : "Rate " + value + " out of 5";
+                    kind: i == NowPlayingModel.rating ? tonal : text;
+                    activated => { NowPlayingModel.rate(Playback.queue-id, i); rating.close(); trigger.focus(); }
+                }
+            }
+        }
+    }
+}
+
 component TrackDetails inherits VerticalLayout {
     in property <bool> panel;
     alignment: start;
@@ -89,16 +126,11 @@ component TrackDetails inherits VerticalLayout {
         alignment: start; spacing: Theme.space-2;
         QualityControl { over-art: !root.panel; above: root.panel; }
         PlayOnControl { over-art: !root.panel; above: root.panel; }
+        if LocalMusic.active: RatingControl { over-art: !root.panel; }
     }
 
 }
 
-component DeckButton inherits Button {
-    in property <bool> over-art;
-    ink: !self.enabled ? Theme.ink-disabled : self.kind == ButtonKind.play ? Theme.roles.on-primary
-        : self.over-art ? (self.selected ? Theme.art-accent : Theme.art-ink)
-        : self.selected ? Theme.roles.primary : Theme.roles.on-surface-variant;
-}
 
 component PlayerControls inherits VerticalLayout {
     in property <bool> panel;

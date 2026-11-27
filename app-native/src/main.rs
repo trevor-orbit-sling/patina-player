@@ -102,8 +102,9 @@ async fn bootstrap(view: View) -> Result<(), Box<dyn std::error::Error + Send + 
     let theme = app.theme().get(None).await?;
     let geometry = app.desktop().window_state();
     let layout = app.desktop().button_layout();
-    let first = app.server().list().is_empty();
-    let syncing = app.settings().get("native.onboarding".into()) == Some(true.into());
+    let first = app.library().source_id().is_none();
+    let syncing = !app.local().is_active()
+        && app.settings().get("native.onboarding".into()) == Some(true.into());
     let (tx, mut rx) = mpsc::unbounded_channel();
     let ctx = Context(tx);
     let worker = app.clone();

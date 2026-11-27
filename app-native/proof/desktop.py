@@ -20,7 +20,7 @@ try:
         ]
 
     p = s.start([ROOT / "target/debug/patina-player-native"], "gnome")
-    s.find("Get started")
+    s.find("Connect a server")
     s.find("minimize")
     assert controls() == ["close", "minimize", "maximize"], controls()
     print("Private portal layout returned", controls(), flush=True)
@@ -28,7 +28,7 @@ try:
     p.wait(8)
     s.env["XDG_CURRENT_DESKTOP"] = "sway"
     s.start([ROOT / "target/debug/patina-player-native"], "tiling")
-    s.find("Get started")
+    s.find("Connect a server")
     time.sleep(0.4)
     assert controls() == [], controls()
     print("Tiling environment has no window buttons", flush=True)

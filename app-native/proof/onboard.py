@@ -8,7 +8,7 @@ s = Session(os.environ.get("PP_PROOF_PROFILE", "first-run"))
 try:
     s.prepare()
     s.start([ROOT / "target/debug/patina-player-native"], "app")
-    s.press("Get started")
+    s.press("Connect a server")
     s.fill("Server address", "http://127.0.0.1:4533")
     s.fill("Username", "admin")
     s.fill("Password or API key", "patina-dev-only")

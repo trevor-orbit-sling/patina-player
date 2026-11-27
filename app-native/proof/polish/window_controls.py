@@ -25,7 +25,7 @@ for layout, key in [
         s.prepare()
         s.env["PATINA_BUTTON_LAYOUT"] = layout
         app = s.start([binary], "controls")
-        s.find("Get started", timeout=30)
+        s.find("Connect a server", timeout=30)
         time.sleep(0.25)
         frame = s.find("Patina Player", "frame").get_component_iface().get_extents(1)
         positions = sorted(

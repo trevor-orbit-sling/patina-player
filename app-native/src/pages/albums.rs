@@ -227,11 +227,7 @@ struct Request {
 }
 
 pub fn active(app: &App, account: &str) -> bool {
-    app.server()
-        .list()
-        .into_iter()
-        .find(|server| server.active)
-        .map_or(account.is_empty(), |server| server.id == account)
+    app.library().source_id().as_deref().unwrap_or("") == account
 }
 
 fn show_preferences(ui: &MainWindow, state: &State) {

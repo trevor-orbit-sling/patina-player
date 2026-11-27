@@ -7,16 +7,18 @@ import { PlayingPreferencesPanel } from "playing_preferences.slint";
 import { ShortcutsPanel } from "shortcuts.slint";
 import { PlaybackSettingsPanel } from "playback_settings.slint";
 import { AboutPanel } from "about.slint";
+import { LibrarySettingsPanel, LocalMusic } from "library_settings.slint";
 export component SettingsPage inherits Rectangle {
     private property <string> tab: Shell.page-id;
     changed tab => { view.viewport-y = 0px; }
     private property <string> removal-id;
     private property <string> removal-name;
+    private property <string> removal-folder;
     VerticalLayout { padding: Theme.space-5; spacing: Theme.space-3;
         Label { text: "Settings"; font-size: Theme.text-xl; font-weight: 650; }
-        SettingsTabs { options: ["General","Server","Playback","Appearance","Now Playing","Shortcuts","About"];
+        SettingsTabs { options: ["General","Server","Playback","Appearance","Now Playing","Shortcuts","About","Library"];
             current: Shell.page-id == "" ? "Appearance" : Shell.page-id;
-            index: self.current == "General" ? 0 : self.current == "Server" ? 1 : self.current == "Playback" ? 2 : self.current == "Now Playing" ? 4 : self.current == "Shortcuts" ? 5 : self.current == "About" ? 6 : 3;
+            index: self.current == "General" ? 0 : self.current == "Server" ? 1 : self.current == "Playback" ? 2 : self.current == "Now Playing" ? 4 : self.current == "Shortcuts" ? 5 : self.current == "About" ? 6 : self.current == "Library" ? 7 : 3;
             change(name) => { Shell.navigate("Settings",name); }
         }
         view := Flickable { accessible-role: tab-panel; accessible-label: Shell.page-id + " settings";
@@ -31,32 +33,35 @@ export component SettingsPage inherits Rectangle {
                 if Shell.page-id == "Playback": PlaybackSettingsPanel {}
                 if Shell.page-id == "About": AboutPanel {}
                 if Shell.page-id == "General": GeneralPanel {}
+                if Shell.page-id == "Library": LibrarySettingsPanel { request-remove(id) => { root.removal-folder = id; remove-folder.open(); } }
                 if Shell.page-id == "Server": VerticalLayout {
                     spacing: 10px;
                     for item in Connection.servers: LibraryRow {
                         kind: two-line; title: item.title; artist: item.detail; icon: Icons.server; current: item.id == Connection.active-id;
                         activated => { Connection.choose(item.id); }
                     }
-                    Caption { text: Shell.account + "  ·  " + Shell.status; }
-                    HorizontalLayout { spacing: 8px;
+                    if !LocalMusic.active && Connection.active-id != "": Caption { text: Shell.account + "  ·  " + Shell.status; }
+                    if !LocalMusic.active && Connection.active-id != "": HorizontalLayout { spacing: 8px;
                         server-name := Field { label: "Server name"; value: Shell.server; horizontal-stretch: 1; }
                         Button { label: "Rename"; activated => { Connection.rename(Connection.active-id,server-name.value); } }
                     }
                     HorizontalLayout { alignment: start; spacing: 8px;
-                        Button { icon: Icons.refresh-cw; label: "Sync library"; enabled: Shell.sync-state != "running"; activated => { Shell.sync(); } }
+                        if !LocalMusic.active && Connection.active-id != "": Button { icon: Icons.refresh-cw; label: "Sync library"; enabled: Shell.sync-state != "running"; activated => { Shell.sync(); } }
                         Button { icon: Icons.plus; label: Connection.editing ? "Cancel" : "Add server"; enabled: !Connection.busy; activated => { Connection.reset(); Connection.editing = !Connection.editing; } }
                     }
-                    if !Connection.editing: HorizontalLayout { alignment: start; spacing: 8px;
+                    if !Connection.editing && !LocalMusic.active && Connection.active-id != "": HorizontalLayout { alignment: start; spacing: 8px;
                         Button { label: "Edit connection"; activated => { Connection.edit(); } }
                         Button { kind: text; label: "Remove server…"; activated => { root.removal-id = Connection.active-id; root.removal-name = Shell.server; remove.open(); } }
                     }
                     if Connection.editing: ConnectForm {}
-                    Label { height: Theme.row; text: "Server write permissions"; font-weight: 650; }
-                    for name[i] in ["Report plays","Sync favourites","Edit playlists","Save play queue"]: HorizontalLayout {
-                        Label { horizontal-stretch: 1; text: name; }
-                        Switch { label: name; selected: Connection.permissions[i]; activated => { Connection.permission(Connection.active-id,i,!Connection.permissions[i]); } }
+                    if !LocalMusic.active && Connection.active-id != "": VerticalLayout {
+                        Label { height: Theme.row; text: "Server write permissions"; font-weight: 650; }
+                        for name[i] in ["Report plays","Sync favourites","Edit playlists","Save play queue"]: HorizontalLayout {
+                            Label { horizontal-stretch: 1; text: name; }
+                            Switch { label: name; selected: Connection.permissions[i]; activated => { Connection.permission(Connection.active-id,i,!Connection.permissions[i]); } }
+                        }
+                        Caption { text: "Playlist and queue permissions are saved for future features."; wrap: word-wrap; }
                     }
-                    Caption { text: "Playlist and queue permissions are saved for future features."; wrap: word-wrap; }
                 }
             }
         }
@@ -66,6 +71,12 @@ export component SettingsPage inherits Rectangle {
             visible-fraction: view.height / max(1px,view.viewport-height);
             position: -view.viewport-y / max(1px,view.viewport-height - view.height);
             scrolled(p) => { view.viewport-y = -p * (view.viewport-height - view.height); }
+    }
+    remove-folder := ConfirmDialog {
+        title: "Remove music folder?";
+        message: "Patina will remove this folder from your library. Your files stay on this computer.";
+        confirm: "Remove folder"; destructive: true;
+        confirmed => { LocalMusic.remove(root.removal-folder); }
     }
     remove := ConfirmDialog { title: "Remove " + root.removal-name + "?"; message: "Remove the saved connection and its credential from this profile."; confirm: "Remove server"; destructive: true; confirmed => { Connection.remove(root.removal-id); } }
 }

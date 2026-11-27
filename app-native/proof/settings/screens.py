@@ -113,7 +113,7 @@ def tab(name):
 
 
 def onboarding():
-    s.press("Get started")
+    s.press("Connect a server")
     s.fill("Server address", "http://127.0.0.1:4533")
     s.fill("Username", "admin")
     s.fill("Password or API key", "patina-dev-only")
@@ -558,11 +558,11 @@ try:
         p = s.start([binary], f"settings-{w}")
         s.find("Patina Player", "frame", timeout=25)
         wait_for(
-            lambda: any(n in {"Jump", "Get started"} for n, _, _ in s.nodes()),
+            lambda: any(n in {"Jump", "Connect a server"} for n, _, _ in s.nodes()),
             "shell bootstrap",
             timeout=75,
         )
-        if any(n == "Get started" for n, _, _ in s.nodes()):
+        if any(n == "Connect a server" for n, _, _ in s.nodes()):
             onboarding()
         s.find("Jump")
         rect = s.find("Patina Player", "frame").get_component_iface().get_extents(0)

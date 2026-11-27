@@ -193,7 +193,11 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
         if let Err(error) = transport::queue(&app, &view).await {
             view.error(error);
         }
-        sync_status(&view, app.library().sync_status());
+        if app.local().is_active() {
+            pages::library_settings::refresh(&app, &view);
+        } else {
+            sync_status(&view, app.library().sync_status());
+        }
         if let Err(error) = library(&app, &view).await {
             view.error(error);
         }
@@ -227,7 +231,19 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                         transport::state(&app, &view, &app.player().state(), &mut force);
                     }
                 }
-                Ok(Event::LibrarySync(s)) => {
+                Ok(Event::LocalLibrary { catalog_changed }) => {
+                    if catalog_changed {
+                        pages::onboarding::accounts(&app, &view).await;
+                        if app.local().is_active()
+                            && let Err(error) = library(&app, &view).await
+                        {
+                            view.error(error);
+                        }
+                    } else {
+                        pages::library_settings::refresh(&app, &view);
+                    }
+                }
+                Ok(Event::LibrarySync(s)) if !app.local().is_active() => {
                     let complete = matches!(s, SyncStatus::Complete { .. });
                     sync_status(&view, s);
                     if complete {

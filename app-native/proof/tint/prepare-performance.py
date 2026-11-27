@@ -12,7 +12,7 @@ try:
     s.prepare()
     p = s.start([ROOT / 'target/debug/patina-player-native'], 'prepare')
     s.find('Patina Player', 'frame', timeout=45)
-    if any(label == 'Get started' for label, _, _ in s.nodes()):
+    if any(label == 'Connect a server' for label, _, _ in s.nodes()):
         sign_in(s)
     else:
         s.find('Jump', timeout=30)

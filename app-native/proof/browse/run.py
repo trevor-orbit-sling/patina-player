@@ -87,7 +87,7 @@ def go(session, name):
 
 
 def sign_in(session):
-    session.press("Get started")
+    session.press("Connect a server")
     session.fill("Server address", SERVER)
     session.fill("Username", "admin")
     session.fill("Password or API key", "patina-dev-only")
@@ -393,7 +393,7 @@ def main():
                 )
         p = window(session, *SIZE[0])
         controls = [n for n, _, _ in session.nodes()]
-        if "Get started" in controls:
+        if "Connect a server" in controls:
             sign_in(session)
         else:
             session.find("Jump", timeout=30)

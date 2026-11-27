@@ -1,3 +1,4 @@
+import { LocalMusic } from "library_settings.slint";
 import { Theme, Icons, Label, AlbumTile, SectionHeader, EmptyState, ContextMenu, Banner, Button } from "../../../crates/pp-ui/ui/patina.slint";
 import { WindowChrome, Shell } from "../state.slint";
 import { Connection } from "onboarding.slint";
@@ -112,9 +113,9 @@ export component HomePage inherits Rectangle {
             }
             if !HomeModel.loading && HomeModel.shelves.length == 0 && HomeModel.error == "" && Shell.sync-state != "running": EmptyState {
                 title: "Your library is empty";
-                message: "Albums you add, play and favourite show up here once a server is connected.";
-                icon: Icons.disc-album; action: "Open server settings";
-                action-invoked => { Shell.navigate("Settings", "Server"); }
+                message: LocalMusic.active ? "Add a music folder or check its scan status in Library settings." : "Albums you add, play and favourite show up here once a server is connected.";
+                icon: Icons.disc-album; action: LocalMusic.active ? "Open Library settings" : "Open server settings";
+                action-invoked => { Shell.navigate("Settings", LocalMusic.active ? "Library" : "Server"); }
             }
             if HomeModel.loading || HomeModel.shelves.length > 0 || Shell.sync-state == "running": VerticalLayout {
                 spacing: Theme.space-4;

@@ -11,13 +11,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             if id.is_empty() {
                 return Ok(());
             }
-            let source = app
-                .server()
-                .list()
-                .into_iter()
-                .find(|s| s.active)
-                .map(|s| s.id)
-                .unwrap_or_default();
+            let source = app.library().source_id().unwrap_or_default();
             let requested = id.clone();
             view.update(move |ui| {
                 if ui.global::<Playback>().get_queue_id() != requested {

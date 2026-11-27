@@ -179,13 +179,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             let Some(item) = state.current.filter(|row| row.queue_id == id) else {
                 return Ok(());
             };
-            let account = app
-                .server()
-                .list()
-                .into_iter()
-                .find(|s| s.active)
-                .map(|s| s.id)
-                .unwrap_or_default();
+            let account = app.library().source_id().unwrap_or_default();
             let source = app.player().quality_source(item.track.id).await?;
             let choice = app
                 .prefs()

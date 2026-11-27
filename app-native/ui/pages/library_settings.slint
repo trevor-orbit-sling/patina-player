@@ -1,0 +1,96 @@
+import { Theme, Icons, Button, Caption, Label, Field } from "../../../crates/pp-ui/ui/patina.slint";
+
+export struct MusicFolderRow { id: string, path: string, status: string, scanning: bool, failed: bool }
+
+export global LocalMusic {
+    in-out property <[MusicFolderRow]> folders;
+    in-out property <bool> active;
+    in-out property <bool> scanning;
+    in-out property <bool> busy;
+    in-out property <bool> enter-path;
+    in-out property <string> path;
+    in-out property <string> feedback;
+    callback choose-folder(bool);
+    callback add-path(string, bool);
+    callback rescan(string);
+    callback cancel(string);
+    callback remove(string);
+}
+
+export component FolderPathForm inherits VerticalLayout {
+    in property <bool> onboarding;
+    spacing: Theme.space-2;
+    if LocalMusic.feedback != "": Caption {
+        text: LocalMusic.feedback;
+        color: Theme.roles.error;
+        wrap: word-wrap;
+    }
+    if LocalMusic.enter-path: HorizontalLayout {
+        spacing: Theme.space-2;
+        Field {
+            label: "Music folder path";
+            placeholder: "/path/to/music";
+            horizontal-stretch: 1;
+            enabled: !LocalMusic.busy;
+            value <=> LocalMusic.path;
+            edited(_) => { LocalMusic.feedback = ""; }
+            accepted(value) => { if !LocalMusic.busy && value != "" { LocalMusic.add-path(value, root.onboarding); } }
+        }
+        Button {
+            kind: primary;
+            label: "Add folder";
+            enabled: LocalMusic.path != "" && !LocalMusic.busy;
+            activated => { LocalMusic.add-path(LocalMusic.path, root.onboarding); }
+        }
+    }
+}
+
+export component LibrarySettingsPanel inherits VerticalLayout {
+    spacing: Theme.space-3;
+    callback request-remove(string);
+    Label { text: "Music folders"; font-weight: 650; }
+    if LocalMusic.folders.length == 0: Caption {
+        text: "Add a folder to browse and play music stored on this computer.";
+        wrap: word-wrap;
+    }
+    for folder in LocalMusic.folders: Rectangle {
+        min-height: Theme.row-2 + Theme.space-3;
+        border-radius: Theme.radius-s;
+        background: Theme.roles.surface-container-low;
+        HorizontalLayout {
+            padding: Theme.space-2;
+            spacing: Theme.space-2;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Label { text: folder.path; min-width: 0px; overflow: elide; accessible-label: folder.path; }
+                Caption { text: folder.status; color: folder.failed ? Theme.roles.error : Theme.roles.on-surface-variant; wrap: word-wrap; }
+            }
+            Button {
+                label: folder.scanning ? "Cancel scan" : "Rescan";
+                activated => {
+                    if folder.scanning { LocalMusic.cancel(folder.id); }
+                    else { LocalMusic.rescan(folder.id); }
+                }
+            }
+            Button { kind: text; label: "Remove…"; activated => { root.request-remove(folder.id); } }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space-2;
+        Button {
+            icon: Icons.folder-plus;
+            label: "Add folder…";
+            busy: LocalMusic.busy;
+            enabled: !LocalMusic.busy;
+            activated => { LocalMusic.choose-folder(false); }
+        }
+        Button {
+            kind: text;
+            label: LocalMusic.enter-path ? "Hide path field" : "Enter folder path";
+            enabled: !LocalMusic.busy;
+            activated => { LocalMusic.enter-path = !LocalMusic.enter-path; LocalMusic.feedback = ""; }
+        }
+    }
+    FolderPathForm {}
+}

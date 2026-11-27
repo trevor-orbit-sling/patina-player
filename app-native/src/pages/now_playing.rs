@@ -85,6 +85,21 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 Ok(())
             });
         });
+    let worker = ctx.clone();
+    ui.global::<NowPlayingModel>().on_rate(move |id, rating| {
+        let id = id.to_string();
+        worker.submit(move |app, view| async move {
+            if let Some(row) = app.player().state().current.filter(|item| item.queue_id == id) {
+                app.local().rate(row.track.id, rating as u8).await?;
+                view.update(move |ui| {
+                    if ui.global::<Playback>().get_queue_id() == id {
+                        ui.global::<NowPlayingModel>().set_rating(rating);
+                    }
+                });
+            }
+            Ok(())
+        });
+    });
     let ctx = ctx.clone();
     let requested_art = RefCell::new(None);
     let weak = ui.as_weak();
@@ -138,20 +153,19 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 .map_or_else(String::new, |item| item.track.artist_id.clone());
             let track_id = item.as_ref().map(|item| item.track.id.clone());
             let favourite = item.as_ref().is_some_and(|item| item.track.favourite);
+            let rating = match track_id.as_ref().filter(|_| app.local().is_active()) {
+                Some(track) => i32::from(app.local().rating(track.clone()).await?),
+                None => 0,
+            };
             let cover = item.and_then(|item| item.track.cover_id);
-            let account = app
-                .server()
-                .list()
-                .into_iter()
-                .find(|s| s.active)
-                .map(|s| s.id)
-                .unwrap_or_default();
+            let account = app.library().source_id().unwrap_or_default();
             let identity = id.clone();
             view.update(move |ui| {
                 if ui.global::<Playback>().get_queue_id() == identity {
                     let page = ui.global::<NowPlayingModel>();
                     page.set_album(album.into());
                     page.set_favourite(favourite);
+                    page.set_rating(rating);
                     page.set_album_id(album_id.into());
                     page.set_artist_id(artist_id.into());
                     page.set_artists(Default::default());

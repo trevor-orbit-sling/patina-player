@@ -1,3 +1,4 @@
+import { LocalMusic } from "library_settings.slint";
 import { Theme, Icons, Label, Caption, Field, Button } from "../../../crates/pp-ui/ui/patina.slint";
 import { TrackTable, TracksModel } from "track_table.slint";
 import { Shell } from "../state.slint";
@@ -49,7 +50,7 @@ export component TracksPage inherits Rectangle {
         TrackTable {
             label: "Tracks"; vertical-stretch: 1;
             empty-title: root.has-filters ? "No tracks match" : "No tracks yet";
-            empty-message: root.has-filters ? "Change or clear the filters to see more tracks." : "Tracks appear here after your library syncs.";
+            empty-message: root.has-filters ? "Change or clear the filters to see more tracks." : LocalMusic.active ? "Tracks from your music folders will appear here." : "Tracks appear here after your library syncs.";
         }
     }
 }

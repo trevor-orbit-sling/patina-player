@@ -11,13 +11,7 @@ async fn fetch(app: &App, view: &View, kind: String, id: String) -> Result<(), F
     };
     let image = info.image.clone();
     let cover = info.cover_id.clone();
-    let source = app
-        .server()
-        .list()
-        .into_iter()
-        .find(|s| s.active)
-        .map(|s| s.id)
-        .unwrap_or_default();
+    let source = app.library().source_id().unwrap_or_default();
     let art_kind = kind.clone();
     let art_id = id.clone();
     let art_app = app.clone();
@@ -93,13 +87,7 @@ async fn fetch(app: &App, view: &View, kind: String, id: String) -> Result<(), F
     Ok(())
 }
 pub async fn updated(app: &App, view: &View, event: InfoEvent) {
-    if app
-        .server()
-        .list()
-        .into_iter()
-        .find(|s| s.active)
-        .map(|s| s.id)
-        .as_deref()
+    if app.library().source_id().as_deref()
         != Some(event.server_id.as_str())
     {
         return;

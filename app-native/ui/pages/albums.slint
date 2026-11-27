@@ -1,9 +1,10 @@
+import { LocalMusic } from "library_settings.slint";
 import { Icons } from "../../../crates/pp-ui/ui/patina.slint";
 import { Shell } from "../state.slint";
 import { CatalogPage } from "catalog.slint";
 
 export component AlbumsPage inherits CatalogPage {
     title: "Albums"; plural: "albums"; detail-route: "Album"; icon: Icons.disc-album;
-    empty-message: "Albums appear here once a server is connected and its library has synced.";
+    empty-message: LocalMusic.active ? "Albums from your music folders will appear here." : "Albums appear here once a server is connected and its library has synced.";
     quality-filters: true; play-badge: true; fixed-genre: Shell.page-id;
 }
