@@ -59,6 +59,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
     });
     let commands = ctx.clone();
     ui.global::<PlayOnModel>().on_select(move |id| {
+        let id = id.to_string();
         let devices = devices.clone();
         commands.submit(move |app, view| async move {
             let device = devices
