@@ -95,6 +95,10 @@ def capture(url):
                     assert js("document.body.dataset.state") == ("PAUSED" if scene == "paused" else "PLAYING")
                     assert js("document.querySelector('.lyrics').hidden") == (scene != "lyrics")
                     assert js("document.querySelector('.next').hidden") is False
+                    assert js("document.querySelector('.waveform').hidden") is False
+                    assert js("document.querySelectorAll('.waveform-bars.rest span').length") > 0
+                    assert js("document.querySelectorAll('.waveform-bars.rest span').length === document.querySelectorAll('.waveform-bars.played span').length")
+                    assert js("getComputedStyle(document.querySelector('.waveform-bars.played')).clipPath !== 'none'")
                     placement = js("""(() => {
                       const rect = s => document.querySelector(s).getBoundingClientRect();
                       const cover = rect('.sleeve'), info = rect('.info');
@@ -102,7 +106,7 @@ def capture(url):
                         gap: (info.left - cover.right) / innerWidth,
                         center: Math.abs((info.top + info.bottom) - (cover.top + cover.bottom)),
                         inset: Math.min(info.top, innerHeight - info.bottom) / innerHeight,
-                        ordered: rect('.quality').bottom <= rect('.rail').top &&
+                        ordered: rect('.quality').bottom <= rect('.waveform').top &&
                           rect('.times').bottom <= rect('.next').top
                       };
                     })()""")
@@ -120,7 +124,7 @@ def capture(url):
                         })()""")
                     if scene == "long":
                         assert js("document.querySelector('.byline').scrollHeight > document.querySelector('.byline').clientHeight")
-                        assert js("document.querySelector('.quality').getBoundingClientRect().bottom < document.querySelector('.rail').getBoundingClientRect().top")
+                        assert js("document.querySelector('.quality').getBoundingClientRect().bottom < document.querySelector('.waveform').getBoundingClientRect().top")
                     if scene == "paused":
                         time.sleep(1.05)  # Finish the real dim transition.
                     colors = js("""(() => {
@@ -186,6 +190,10 @@ def capture(url):
           return last === 'Your coat still smells of cedar' && active() === 'One last lamp along the quay';
         })""")
         runpy.run_path(str(PROOF / "look" / "check_sender.py"))["check"](url)
+        assert js("""import('./view.js').then(({tick}) => {
+          tick(136, 272);
+          return document.querySelector('.waveform').style.getPropertyValue('--waveform-progress') === '50%';
+        })""")
         inspect_events()
         # Advance Chromium's clock through the mock cycle and ten-minute pause.
         goto_url(url + "/?mock")

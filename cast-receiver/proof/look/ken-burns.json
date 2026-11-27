@@ -6,14 +6,14 @@
     1080
   ],
   "load_average": [
-    2.1962890625,
-    2.486328125,
-    2.99755859375
+    3.32177734375,
+    3.4560546875,
+    3.3388671875
   ],
   "intervals": 40,
-  "intervals_without_layout_or_paint": 38,
-  "page_layouts": 0,
-  "page_paints": 4,
+  "intervals_without_layout_or_paint": 37,
+  "page_layouts": 1,
+  "page_paints": 7,
   "backdrop_backend_node": 17,
   "backdrop_layer": "14",
   "backdrop_draws_content": true,
@@ -23,6 +23,6 @@
   "backdrop_layer_paint_count_before": 0,
   "backdrop_layer_paint_count_after": 0,
   "backdrop_layer_painted_events": 0,
-  "transform_start": "matrix(1.00015, 0, 0, 1.00015, 0, 0)",
-  "transform_end": "matrix(1.00037, 0, 0, 1.00037, 0, 0)"
+  "transform_start": "matrix(1.00005, 0, 0, 1.00005, 0, 0)",
+  "transform_end": "matrix(1.00021, 0, 0, 1.00021, 0, 0)"
 }

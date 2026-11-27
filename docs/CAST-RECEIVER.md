@@ -22,6 +22,7 @@ Keep the existing music metadata (`metadataType: 3`, `title`, `artist`, `albumNa
   "accent": "#e88a64",
   "font": "Noto Sans",
   "radius": 12,
+  "waveform": [0.12, 0.24, 0.58, 0.91],
   "theme": {
     "surface": "#282331",
     "onSurface": "#f0e7f1",
@@ -44,6 +45,7 @@ Patina sends the current item and a paused preview of the next item through a st
 | `font` | `"Noto Sans"`, `"Inter"`, or `"JetBrains Mono"` | Local variable fonts with Latin and Latin Extended coverage. The native default is System, which resolves to Noto Sans on the reference desktop. The TV uses bundled Noto Sans by default and JetBrains Mono for time and line counts. |
 | `radius` | A finite number of desktop pixels, clamped to 0–24 | Defaults to 12. Send the native art radius (`12 × shape-scale`). At 1080p this becomes 24 TV pixels by default. The badge and queue row use half the art radius and the thumbnail uses one third. |
 | `theme` | An object with optional `surface`, `onSurface`, `onSurfaceVariant`, `primary` strings in `#RRGGBB` | Surface colours the field behind the sleeve, onSurface colours the title and active lyric, onSurfaceVariant colours the quieter text, and primary colours the playback status and progress. Send a coordinated high-contrast palette for Omarchy. |
+| `waveform` | Optional array of about 200 normalised RMS values from `0` to `1` | Draws rounded bars using the desktop waveform proportions, with the played section in the accent colour. CAF clock updates move a clipped overlay; they do not redraw the bars. When absent or invalid, the receiver uses its plain progress bar. The sender omits it when the cached analysis is not ready, and LOAD is not held while analysis runs. |
 
 Appearance applies only to the current media item. Omitted or malformed fields fall back independently. The default dark verdigris roles are surface `#0e1513`, onSurface `#dde4e1`, onSurfaceVariant `#bec9c5` and primary `#83d5c6`. With artwork, the receiver blurs the sleeve once at 256 × 256 and applies the native 70% black scrim. An explicit surface tints the scrim. A valid theme primary takes precedence over the existing accent, then the cover-derived accent, then the fallback primary.
 
