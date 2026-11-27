@@ -22,3 +22,9 @@ advisories ok, bans ok, licenses ok, sources ok
 svelte-check found 0 errors and 0 warnings
 Wrote site to "build"
 Exit 0. Private headless session closed.
+
+After the delayed Sendspin source-activation follow-up:
+
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 just quick pp-cast
+Clippy (-D warnings) passed.
+test result: ok. 14 passed; 0 failed; 0 ignored
