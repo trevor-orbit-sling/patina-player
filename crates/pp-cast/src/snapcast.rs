@@ -197,15 +197,15 @@ impl Snapcast {
 impl Renderer for Snapcast {
     fn discover(timeout: Duration) -> Result<Vec<Device>> {
         let mut devices = browse(timeout)?;
-        if let Some(address) = configured_socket("PATINA_SNAPCAST_SERVER")? {
-            if !devices.iter().any(|d| d.address == address) {
-                devices.push(Device {
-                    id: format!("snapcast:{address}"),
-                    name: "Snapcast".into(),
-                    protocol: Protocol::Snapcast,
-                    address,
-                });
-            }
+        if let Some(address) = configured_socket("PATINA_SNAPCAST_SERVER")?
+            && !devices.iter().any(|device| device.address == address)
+        {
+            devices.push(Device {
+                id: format!("snapcast:{address}"),
+                name: "Snapcast server".into(),
+                protocol: Protocol::Snapcast,
+                address,
+            });
         }
         Ok(devices)
     }
@@ -341,7 +341,7 @@ impl Renderer for Snapcast {
         if samples.len() > 96_000 {
             return Err(Error("Snapcast PCM block exceeds one second".into()));
         }
-        if samples.len() % PCM_CHANNELS != 0 {
+        if !samples.len().is_multiple_of(PCM_CHANNELS) {
             return Err(Error(
                 "Snapcast PCM must contain complete stereo frames".into(),
             ));
