@@ -28,6 +28,7 @@ mod network;
 const BUFFER_FRAMES: usize = 8192;
 const MAX_SESSION_TRACKS: usize = 5_000;
 const SESSION_CHECKPOINT: Duration = Duration::from_secs(10);
+const WAVEFORM_TRACK_CACHE: usize = 128;
 
 #[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -237,6 +238,22 @@ pub(crate) struct Media {
 }
 
 impl Media {
+    fn waveform_key(&self) -> String {
+        if let Some(format) = self.quality.format.as_deref() {
+            format!(
+                "{}:{format}:{}",
+                self.original.cache_key.trim_end_matches(":raw"),
+                self.quality.max_bit_rate.unwrap_or_default()
+            )
+        } else {
+            self.original.cache_key.clone()
+        }
+    }
+
+    fn cached_waveform(&self) -> Option<pp_audio::Waveform> {
+        self.cache.waveform(&self.waveform_key()).ok().flatten()
+    }
+
     fn source(&self) -> pp_audio::StreamSource {
         let mut request = self.original.clone();
         if let Some(format) = self.quality.format.as_deref() {
@@ -667,6 +684,8 @@ struct Playback {
     waveform_source: Option<Arc<dyn pp_audio::Source>>,
     waveform_ready: bool,
     waveform_checked: Option<Instant>,
+    waveform_by_track: HashMap<String, Waveform>,
+    waveform_order: VecDeque<String>,
 }
 
 const PROFILES: &str = "audio.deviceProfiles";
@@ -1288,17 +1307,53 @@ impl Playback {
         }
     }
 
-    fn waveform(&self, queue_id: &str) -> Option<Waveform> {
+    fn waveform(&mut self, queue_id: &str) -> Option<Waveform> {
         if self.no_waveform {
             return None;
         }
-        let engine = self.engine.as_ref()?;
-        let id = engine.audio.current_track()?;
-        let entry = engine.entries.0.get(&id)?;
-        if entry.public.queue_id != queue_id {
-            return None;
+        let (cache_key, waveform) = {
+            let engine = self.engine.as_ref()?;
+            let id = engine.audio.current_track().or_else(|| {
+                self.view
+                    .current
+                    .as_ref()
+                    .and_then(|row| engine.id_for(&row.queue_id))
+            })?;
+            let entry = engine.entries.0.get(&id)?;
+            if entry.public.queue_id != queue_id {
+                return None;
+            }
+            let cache_key = match entry {
+                PlaybackEntry::Server(entry) => {
+                    format!("{}\0{}", entry.media.server, entry.public.track.id)
+                }
+                PlaybackEntry::Local(entry) => format!("local\0{}", entry.public.track.id),
+            };
+            if let Some(waveform) = self.waveform_by_track.get(&cache_key).cloned() {
+                self.waveform_order.retain(|key| key != &cache_key);
+                self.waveform_order.push_back(cache_key);
+                return Some(waveform);
+            }
+            let waveform = match entry {
+                PlaybackEntry::Server(entry) if self.remote.is_some() => {
+                    entry.media.cached_waveform().map(Waveform::from)
+                }
+                _ => engine.audio.waveform(id).ok().flatten().map(Waveform::from),
+            };
+            (cache_key, waveform)
+        };
+        if let Some(waveform) = &waveform {
+            self.waveform_by_track
+                .insert(cache_key.clone(), waveform.clone());
+            self.waveform_order.retain(|key| key != &cache_key);
+            self.waveform_order.push_back(cache_key);
+            while self.waveform_order.len() > WAVEFORM_TRACK_CACHE {
+                if let Some(expired) = self.waveform_order.pop_front() {
+                    self.waveform_by_track.remove(&expired);
+                }
+            }
         }
-        engine.audio.waveform(id).ok().flatten().map(Waveform::from)
+        waveform
     }
 
     fn poll_waveform(&mut self, events: &tokio::sync::broadcast::Sender<Event>) {
@@ -1310,7 +1365,10 @@ impl Playback {
         }
         self.waveform_checked = Some(Instant::now());
         let Some(engine) = &self.engine else { return };
-        let id = engine.audio.current_track();
+        let id = engine
+            .audio
+            .current_track()
+            .or_else(|| self.view.current.as_ref().and_then(|row| engine.id_for(&row.queue_id)));
         let source = engine.audio.current_source();
         let changed = self.waveform_track != id
             || matches!((&self.waveform_source, source), (Some(old), Some(new)) if !Arc::ptr_eq(old, new));
