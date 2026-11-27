@@ -9,6 +9,7 @@ import hashlib
 import os
 import re
 import sqlite3
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -1520,6 +1521,33 @@ def settings(w):
     )
 
 
+
+def library_settings(w):
+    # The headless app gets its own HOME. Use the audio crate's read-only MP3 fixture.
+    music = Path(w.session.env["HOME"]) / "Music"
+    music.mkdir(exist_ok=True)
+    fixture = ROOT / "crates/pp-audio/tests/fixtures/short-silence.mp3"
+    for index in range(10_000):
+        shutil.copyfile(fixture, music / f"Track {index + 1:05}.mp3")
+
+    w.click("Library", ("page tab", "tab"))
+    w.node("Patina plays these folders alongside your server. New files appear by themselves.")
+    add = w.node("Add folder…", ("button",))
+    path = w.node("Enter folder path", ("button",))
+    assert w.rect(path).y >= w.rect(add).y + w.rect(add).height
+    w.click("Enter folder path")
+    w.fill("Music folder path", "~/Music")
+    w.click("Add folder", ("button",))
+    w.node(lambda name: name.startswith("Cancel scan of "), ("button",))
+    w.node("~/Music")
+    w.node(
+        lambda name: name.startswith("Scanned ") and name.endswith(" · 10,000 tracks"),
+        timeout=60,
+    )
+    w.point(1010, 215)
+    w.screenshot("library-settings-polished")
+    print("PASS Library card, home-relative path entry and display, relative scan status, 10,000 tracks", flush=True)
+
 def narrow(w, config, baseline):
     prepare_queue(w, config, size=(900, 600), replay=True)
     w.loop_mode("Track")
@@ -1921,6 +1949,7 @@ def main():
             walk.loop_mode("Track")
             walk.playback(True)
             settings(walk)
+            library_settings(walk)
         elif args.phase == "jump":
             prepare_queue(walk, config, replay=replay)
             walk.loop_mode("Track")

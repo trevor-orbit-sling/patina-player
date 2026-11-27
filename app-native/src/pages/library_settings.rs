@@ -1,31 +1,91 @@
 use crate::{Context, View, model};
 use pp_app::{App, Failure, local::ScanState};
 use pp_ui::{LocalMusic, MainWindow, MusicFolderRow, Shell};
-use slint::ComponentHandle;
-use std::path::PathBuf;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use slint::{ComponentHandle, Model, VecModel};
+use std::{
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use super::albums::actions::{count, counted};
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+}
+
+fn display_path(path: &Path, home: Option<&Path>) -> (String, String) {
+    let short;
+    let shown = if let Some(relative) = home.and_then(|home| path.strip_prefix(home).ok()) {
+        short = Path::new("~").join(relative);
+        short.as_path()
+    } else {
+        path
+    };
+    let Some(name) = shown.file_name() else {
+        return (String::new(), shown.to_string_lossy().into_owned());
+    };
+    let mut parent = shown.parent().unwrap_or(Path::new("")).to_string_lossy().into_owned();
+    if !parent.is_empty() && !parent.ends_with('/') {
+        parent.push('/');
+    }
+    (parent, name.to_string_lossy().into_owned())
+}
+
+fn input_path(path: &Path, home: Option<&Path>) -> PathBuf {
+    if let Some(home) = home
+        && let Ok(relative) = path.strip_prefix("~")
+    {
+        return home.join(relative);
+    }
+    path.to_owned()
+}
+
+fn scanned_ago(stamp: i64, now: i64) -> String {
+    let elapsed = now.saturating_sub(stamp);
+    for (seconds, single, plural) in [
+        (604_800, "week", "weeks"),
+        (86_400, "day", "days"),
+        (3_600, "hour", "hours"),
+        (60, "minute", "minutes"),
+    ] {
+        if elapsed >= seconds {
+            return format!("Scanned {} ago", counted(elapsed / seconds, single, plural));
+        }
+    }
+    "Scanned just now".into()
+}
 
 pub fn refresh(app: &App, view: &View) {
     let active = app.local().is_active();
-    let mut scanning = false;
+    let home = home_dir();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs() as i64);
     let mut total_tracks = 0;
     let mut activity = None;
-    let count = super::albums::actions::count;
-    let rows = app.local().folders().into_iter().map(|item| {
+    let rows: Vec<_> = app.local().folders().into_iter().map(|item| {
         let folder = item.folder;
         total_tracks += folder.tracks;
-        let status = match item.state {
-            ScanState::Idle => folder.last_scan.map_or_else(|| "Waiting to scan".into(), |stamp| {
-                let when = OffsetDateTime::from_unix_timestamp(stamp).ok()
-                    .and_then(|date| date.format(&Rfc3339).ok()).unwrap_or_default();
-                let when = when.get(..16).unwrap_or(&when).replace('T', " ");
-                let skipped = if folder.status.is_empty() { String::new() } else { format!(" · {}", folder.status) };
-                format!("{} tracks{skipped} · Last scanned {when} UTC", count(folder.tracks as i64))
-            }),
+        let mut fraction = -1.0;
+        let status = match &item.state {
+            ScanState::Idle => match folder.last_scan {
+                Some(stamp) => {
+                    let tracks = counted(folder.tracks as i64, "track", "tracks");
+                    let age = scanned_ago(stamp, now);
+                    if folder.status.is_empty() {
+                        format!("{age} · {tracks}")
+                    } else {
+                        format!("{age} · {tracks} · {}", folder.status)
+                    }
+                }
+                None => "Waiting to scan".into(),
+            },
             ScanState::Cancelled => "Scan cancelled · Rescan to continue".into(),
-            ScanState::Error(ref message) => message.clone(),
+            ScanState::Error(message) => message.clone(),
             ScanState::Scanning(progress) => {
-                scanning = true;
+                if progress.total > 0 {
+                    fraction = progress.checked as f32 / progress.total as f32;
+                }
                 let status = if progress.total == 0 {
                     "Looking for music files…".into()
                 } else if progress.checked == progress.total {
@@ -37,22 +97,40 @@ pub fn refresh(app: &App, view: &View) {
                 status
             }
         };
+        let (parent, name) = display_path(&folder.path, home.as_deref());
         MusicFolderRow {
             id: folder.id.to_string().into(),
             path: folder.path.to_string_lossy().as_ref().into(),
+            parent: parent.into(),
+            name: name.into(),
             status: status.into(),
             scanning: matches!(item.state, ScanState::Scanning(_)),
+            progress: fraction,
             failed: matches!(item.state, ScanState::Error(_)),
         }
     }).collect();
     view.update(move |ui| {
         let local = ui.global::<LocalMusic>();
         local.set_active(active);
+        let scanning = activity.is_some();
         local.set_scanning(scanning);
-        local.set_folders(model(rows));
+        // Keep the delegates and their keyboard focus across scan ticks and clock refreshes.
+        let previous = local.get_folders();
+        if let Some(previous) = previous.as_any().downcast_ref::<VecModel<MusicFolderRow>>()
+            && previous.row_count() == rows.len()
+            && previous.iter().zip(&rows).all(|(old, new)| old.id == new.id)
+        {
+            for (index, (old, new)) in previous.iter().zip(rows).enumerate() {
+                if old != new {
+                    previous.set_row_data(index, new);
+                }
+            }
+        } else {
+            local.set_folders(model(rows));
+        }
         if active {
             let shell = ui.global::<Shell>();
-            shell.set_status(activity.unwrap_or_else(|| format!("{} tracks on this computer", count(total_tracks as i64))).into());
+            shell.set_status(activity.unwrap_or_else(|| format!("{} on this computer", counted(total_tracks as i64, "track", "tracks"))).into());
             shell.set_sync_state(if scanning { "running" } else { "idle" }.into());
         }
     });
@@ -86,6 +164,13 @@ async fn add(app: &App, view: &View, path: PathBuf, onboarding: bool) {
 
 pub fn install(ui: &MainWindow, ctx: &Context) {
     let worker = ctx.clone();
+    ui.global::<LocalMusic>().on_refresh_times(move || {
+        worker.submit(|app, view| async move {
+            refresh(&app, &view);
+            Ok(())
+        });
+    });
+    let worker = ctx.clone();
     let weak = ui.as_weak();
     ui.global::<LocalMusic>().on_choose_folder(move |onboarding| {
         let Some(ui) = weak.upgrade() else { return };
@@ -116,7 +201,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         if local.get_busy() { return }
         local.set_busy(true);
         local.set_feedback("".into());
-        let path = PathBuf::from(path.as_str());
+        let path = input_path(Path::new(path.as_str()), home_dir().as_deref());
         worker.submit(move |app, view| async move {
             add(&app, &view, path, onboarding).await;
             Ok(())
@@ -144,4 +229,30 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
             crate::events::library(&app, &view).await
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_relative_scan_times_and_singular_units() {
+        assert_eq!(scanned_ago(120, 100), "Scanned just now");
+        assert_eq!(scanned_ago(0, 59), "Scanned just now");
+        assert_eq!(scanned_ago(0, 60), "Scanned 1 minute ago");
+        assert_eq!(scanned_ago(0, 120), "Scanned 2 minutes ago");
+        assert_eq!(scanned_ago(0, 3_600), "Scanned 1 hour ago");
+        assert_eq!(scanned_ago(0, 172_800), "Scanned 2 days ago");
+    }
+
+    #[test]
+    fn abbreviates_only_paths_inside_home_and_accepts_them_in_the_path_form() {
+        let home = Some(Path::new("/home/listener"));
+        assert_eq!(display_path(Path::new("/home/listener/Music"), home), ("~/".into(), "Music".into()));
+        assert_eq!(display_path(Path::new("/home/listener"), home), ("".into(), "~".into()));
+        assert_eq!(display_path(Path::new("/home/listener-archive/Music"), home), ("/home/listener-archive/".into(), "Music".into()));
+        assert_eq!(display_path(Path::new("/"), home), ("".into(), "/".into()));
+        assert_eq!(input_path(Path::new("~/Music"), home), Path::new("/home/listener/Music"));
+        assert_eq!(input_path(Path::new("~other/Music"), home), Path::new("~other/Music"));
+    }
 }

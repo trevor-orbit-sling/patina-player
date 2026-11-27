@@ -1248,6 +1248,17 @@ function settingsRows() {
       ${row('volume-2', '<label for="spec-output-device">Play through</label>', '“System default” follows whatever the desktop is set to.',
         '<div class="pp-set-row__opts"><select class="pp-select" id="spec-output-device"><option>System default</option><option>Desktop speakers — Analog Stereo</option><option>Monitor — HDMI</option></select></div>')}
     </section>
+    <section class="pp-set-group" aria-labelledby="spec-music-folders">
+      <div class="pp-set-group__head"><h3 class="pp-set-group__title" id="spec-music-folders">Music folders</h3></div>
+      <div class="pp-set-group__body">
+        <p class="pp-help">Patina plays these folders alongside your server. New files appear by themselves.</p>
+        <div class="pp-server-row">${icon('music')}<div><p class="pp-server-row__name">~/<strong>Music</strong></p>
+          <p class="pp-set-row__help" role="status">Scanned 2 minutes ago · 10,000 tracks</p></div>
+          <div class="pp-server-row__tools"><button class="pp-btn" aria-disabled="true">Rescan</button><button class="pp-btn pp-btn--quiet" aria-disabled="true">Remove…</button></div></div>
+        <div><button class="pp-btn" aria-disabled="true">Add folder…</button></div>
+        <div><button class="pp-btn pp-btn--quiet" aria-disabled="true">Enter folder path</button></div>
+      </div>
+    </section>
   </div></div>`;
 }
 
