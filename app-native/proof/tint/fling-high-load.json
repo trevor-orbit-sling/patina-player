@@ -1,0 +1,25 @@
+{
+  "build": "release",
+  "library_albums": 8003,
+  "description": "12 fast drags with release; per-frame AfterRendering intervals; cached fixture covers",
+  "runs": {
+    "off": {
+      "frames": 285,
+      "p50_ms": 16.713,
+      "p95_ms": 18.684,
+      "max_ms": 25.827,
+      "over_25ms": 1,
+      "duration_s": 4.76,
+      "max_load": 5.2578125
+    },
+    "on": {
+      "frames": 292,
+      "p50_ms": 16.8765,
+      "p95_ms": 22.085,
+      "max_ms": 26.735,
+      "over_25ms": 3,
+      "duration_s": 4.88,
+      "max_load": 7.52490234375
+    }
+  }
+}
