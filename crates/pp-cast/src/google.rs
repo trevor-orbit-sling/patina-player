@@ -163,7 +163,15 @@ impl GoogleCast {
         let position = s["currentTime"]
             .as_f64()
             .and_then(|v| Duration::try_from_secs_f64(v).ok())
+            .or_else(|| self.status.as_ref().map(|status| status.position))
             .unwrap_or_default();
+        if !self.media_failed
+            && matches!(playback, Playback::Playing | Playback::Paused)
+            && let Some(fallback) = &mut self.fallback_load
+        {
+            fallback["currentTime"] = json!(position.as_secs_f64());
+            fallback["autoplay"] = json!(playback == Playback::Playing);
+        }
         self.status = Some(Status {
             queue_id: self.queue_id.clone(),
             playback,
@@ -632,6 +640,7 @@ fn query(socket: &UdpSocket, name: &str, kind: u16) -> Result<()> {
 }
 fn discover(timeout: Duration) -> Result<Vec<Device>> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(err)?;
+    socket.set_multicast_ttl_v4(255).map_err(err)?;
     query(&socket, "_googlecast._tcp.local", 12)?;
     let deadline = Instant::now()
         .checked_add(timeout)
