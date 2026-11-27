@@ -840,9 +840,7 @@ async fn connected(
         )
         .await?;
     }
-    let roles = activation["payload"]["active_roles"].as_array();
-    let active =
-        roles.is_some_and(|roles| roles.iter().any(|role| role.as_str() == Some("source@v1")));
+    let active = activation_has_source(&activation);
     if !active {
         return Err(Error(format!(
             "Sendspin server did not activate source@v1; pair this client using the protected token at {} and enable its Live Input",
@@ -1185,12 +1183,8 @@ where
             .map_err(|_| {
                 Error("Sendspin server did not activate source@v1 after approval".into())
             })??;
-        match msg_type(&next) {
-            Some("server/activate") => {
-                activation = merge_activation(&activation, next);
-            }
-            Some("server/state") | Some("group/update") | Some("server/time") => {}
-            _ => {}
+        if msg_type(&next) == Some("server/activate") {
+            activation = merge_activation(&activation, next);
         }
     }
     Ok(activation)
