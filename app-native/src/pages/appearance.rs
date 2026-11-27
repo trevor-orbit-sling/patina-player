@@ -36,7 +36,7 @@ fn group(
     label: &str,
     current: &str,
     choices: &[(&str, &str)],
-    omarchy: bool,
+    _omarchy: bool,
 ) -> Setting {
     Setting {
         key: key.into(),
@@ -48,7 +48,7 @@ fn group(
                 .map(|&(value, label)| Choice {
                     value: value.into(),
                     label: label.into(),
-                    enabled: value != "omarchy" || omarchy,
+                    enabled: true,
                 })
                 .collect(),
         ),
@@ -90,7 +90,8 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
             && !theme.get_reduced_motion(),
     );
     appearance.set_seed(s.seed.as_str().into());
-    appearance.set_omarchy(payload.omarchy_available);
+    appearance.set_omarchy(payload.omarchy_detected);
+    appearance.set_match_omarchy(s.match_omarchy);
     appearance.set_ignore(s.ignore_surfaces);
     appearance.set_instant(s.instant);
     theme.set_shape_scale(s.radius);
@@ -121,7 +122,6 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
         &[
             ("custom", "Custom seed"),
             ("system", "System accent"),
-            ("omarchy", "Omarchy"),
             ("theme", "Custom theme"),
         ],
     );
@@ -299,7 +299,7 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 ));
             }
             let mut settings = serde_json::to_value(payload.settings).expect("serialize settings");
-            settings[&key] = if key == "instant" || key == "ignoreSurfaces" {
+            settings[&key] = if key == "instant" || key == "ignoreSurfaces" || key == "matchOmarchy" {
                 (value == "true").into()
             } else {
                 value.into()

@@ -12,6 +12,7 @@ export global Appearance {
     in-out property <bool> ignore;
     in-out property <bool> instant;
     in-out property <bool> omarchy;
+    in-out property <bool> match-omarchy;
     in-out property <string> instant-key;
     in-out property <string> instant-value;
     callback change(string,string);
@@ -33,16 +34,14 @@ component AppearanceOption inherits VerticalLayout {
                 x: mod(i,grid.columns) * (grid.width/grid.columns);
                 y: floor(i/grid.columns) * (Theme.control + 4px);
                 width: grid.width/grid.columns - Theme.space-1; label: choice.label;
-                selected: choice.value == root.setting.value; enabled: choice.enabled;
+                selected: choice.value == root.setting.value; enabled: choice.enabled && !(Appearance.match-omarchy && (root.setting.key == "source" || root.setting.key == "palette" || root.setting.key == "contrast" || root.setting.key == "nowPlaying"));
                 activated => { if choice.value != root.setting.value { Appearance.choose(root.setting.key, choice.value, self.pointer-focus); } }
             }
         }
-        if root.setting.key == "source" && !Appearance.omarchy: Caption { text: "No active Omarchy palette found."; }
-        if root.setting.key == "source" && root.setting.value == "omarchy" && Appearance.omarchy: Caption { text: "Follows your Omarchy theme. Album covers don't recolour the app while this is on."; }
         if root.setting.key == "source": HorizontalLayout {
             spacing: Theme.space-2;
-            seed := Field { width: 130px; label: "Seed colour"; value: Appearance.seed; accepted(v) => { if v != Appearance.seed { Appearance.choose("seed",v,false); } } }
-            Button { label: "Apply seed"; enabled: root.setting.value == "custom"; activated => { if seed.value != Appearance.seed { Appearance.choose("seed",seed.value,self.pointer-focus); } } }
+            seed := Field { width: 130px; label: "Seed colour"; enabled: !Appearance.match-omarchy && root.setting.value == "custom"; value: Appearance.seed; accepted(v) => { if v != Appearance.seed { Appearance.choose("seed",v,false); } } }
+            Button { label: "Apply seed"; enabled: !Appearance.match-omarchy && root.setting.value == "custom"; activated => { if seed.value != Appearance.seed { Appearance.choose("seed",seed.value,self.pointer-focus); } } }
             Rectangle { horizontal-stretch: 1; }
         }
 }
@@ -83,6 +82,12 @@ export component AppearancePanel inherits HorizontalLayout {
         }
         SettingsGroup {
             title: "Theme and colours";
+            if Appearance.omarchy: SettingsToggle {
+                title: "Match Omarchy theme";
+                help: "Use your Omarchy theme's colours and follow theme changes. Album covers won't recolour the app while this is on.";
+                checked: Appearance.match-omarchy;
+                change(v) => { Appearance.choose("matchOmarchy", v ? "true" : "false", self.pointer-focus); }
+            }
             for option in Appearance.colour-options: AppearanceOption { setting: option; }
         }
         SettingsGroup {

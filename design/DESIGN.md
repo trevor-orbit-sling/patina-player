@@ -207,9 +207,9 @@ Each is on the master page with its states pinned (`#components`) and in use in 
 | Spectrum | A band of 56 bars in the Now Playing control column, above "Next up" in the balanced view. Bars are 2.5 px apart with radius xs on top, `primary` when loud and leaning to `primary-container` when quiet. It is a visual aid and hidden from assistive technology. Frames are requested while it is visible. Settings > Now Playing controls it in native, and reduced motion turns it off. Web Immersive hides the spectrum | `Spectrum.svelte`, `app-native/ui/pages/spectrum.slint` | Per-bar DOM nodes, or drawing while paused or hidden |
 | Toast, banner, empty | Toast on `inverse-surface` with Undo. Banner on `error-container` with a retry | `#components` | "Something went wrong" |
 
-Appearance always shows the Omarchy theme chip. When the active palette is unavailable, dim the chip
-and show the reason below the group. With Omarchy selected, changes to the active theme update the
-base palette live. The theme mode and now playing colour settings still apply.
+On Omarchy installations, Appearance shows a “Match Omarchy theme” switch above the colour choices.
+It follows changes to the active theme, and disables the colour source, seed, palette, contrast and
+now playing colour controls while on. The theme mode still applies. The switch is hidden elsewhere.
 
 ## 5. Words in the UI
 

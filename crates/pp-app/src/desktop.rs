@@ -94,7 +94,7 @@ fn watch_portal(app: &App) {
 }
 
 fn watch_omarchy(app: &App) {
-    let Some(current) = pp_desktop::omarchy_current_dir() else {
+    let Some(current) = pp_desktop::omarchy_watch_dir() else {
         return;
     };
     let app = Arc::downgrade(&app.core);
