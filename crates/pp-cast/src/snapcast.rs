@@ -5,6 +5,8 @@
 //! `PATINA_SNAPCAST_SERVER` (RPC socket), `PATINA_SNAPCAST_STREAM` (source ID),
 //! and `PATINA_SNAPCAST_SOURCE` (TCP source socket). The source defaults to the
 //! server host on port 4953, and the stream ID defaults to `Patina`.
+//! `PATINA_SNAPCAST_BUFFER_MS` can supply a custom global server buffer when
+//! the selected stream's URI does not publish it.
 use std::{
     io::{BufRead, BufReader, Write},
     net::{SocketAddr, SocketAddrV6, TcpStream},
@@ -20,6 +22,7 @@ use crate::{
 };
 
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
+const DEFAULT_BUFFER_MS: u64 = 1_000;
 const MAX_RPC_LINE: u64 = 1024 * 1024;
 
 pub struct Snapcast {
@@ -27,6 +30,8 @@ pub struct Snapcast {
     source: SocketAddr,
     stream_id: String,
     audio: Option<TcpStream>,
+    playout_delay: Duration,
+    audible_until: Option<Instant>,
     queue_id: Option<String>,
     position: Duration,
     playing: bool,
@@ -253,6 +258,8 @@ impl Renderer for Snapcast {
             source,
             stream_id,
             audio: None,
+            playout_delay: Duration::from_millis(DEFAULT_BUFFER_MS),
+            audible_until: None,
             queue_id: None,
             position: Duration::ZERO,
             playing: false,
@@ -264,15 +271,29 @@ impl Renderer for Snapcast {
             .pointer("/server/streams")
             .and_then(Value::as_array)
             .ok_or_else(|| Error("Snapcast status has no streams".into()))?;
-        if !streams
+        let stream = streams
             .iter()
-            .any(|s| s.get("id").and_then(Value::as_str) == Some(&result.stream_id))
-        {
-            return Err(Error(format!(
-                "Snapcast stream '{}' not found",
-                result.stream_id
-            )));
-        }
+            .find(|stream| stream["id"].as_str() == Some(&result.stream_id))
+            .ok_or_else(|| Error(format!("Snapcast stream '{}' not found", result.stream_id)))?;
+        let buffer_ms = stream
+            .pointer("/uri/query/buffer")
+            .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()))
+            .or_else(|| {
+                std::env::var("PATINA_SNAPCAST_BUFFER_MS")
+                    .ok()?
+                    .parse()
+                    .ok()
+            })
+            .unwrap_or(DEFAULT_BUFFER_MS);
+        let client_latency_ms = result
+            .clients(&status)?
+            .iter()
+            .filter_map(|client| client.pointer("/config/latency")?.as_i64())
+            .filter_map(|latency| u64::try_from(latency).ok())
+            .max()
+            .unwrap_or_default();
+        result.playout_delay = Duration::from_millis(buffer_ms.saturating_add(client_latency_ms));
+
         result.open_audio()?;
         Ok(result)
     }
@@ -390,16 +411,25 @@ impl Renderer for Snapcast {
                 .iter()
                 .flat_map(|sample| sample.to_le_bytes())
                 .collect();
+            let duration =
+                Duration::from_secs_f64((chunk.len() / PCM_CHANNELS) as f64 / f64::from(PCM_RATE));
+            // A partial TCP write can still reach the client. Account for that tail as well.
+            if let Some(deadline) = (Instant::now() + duration).checked_add(self.playout_delay) {
+                self.audible_until = self.audible_until.max(Some(deadline));
+            }
             audio
                 .write_all(&bytes)
                 .map_err(|e| failure("source write", e))?;
-            self.position +=
-                Duration::from_secs_f64((chunk.len() / PCM_CHANNELS) as f64 / f64::from(PCM_RATE));
+            self.position += duration;
         }
         Ok(())
     }
     fn disconnect(&mut self) -> Result<()> {
-        self.stop()
+        self.stop()?;
+        if let Some(deadline) = self.audible_until.take() {
+            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        }
+        Ok(())
     }
 }
 
@@ -443,6 +473,8 @@ mod tests {
             source: address,
             stream_id: "Patina".into(),
             audio: None,
+            playout_delay: Duration::from_millis(DEFAULT_BUFFER_MS),
+            audible_until: None,
             queue_id: None,
             position: Duration::ZERO,
             playing: false,
@@ -464,8 +496,11 @@ mod tests {
         renderer.seek(Duration::from_secs(3)).unwrap();
         renderer.push_pcm(&[9, 9]).unwrap();
         assert_eq!(renderer.position, Duration::from_secs(3));
-        renderer.stop().unwrap();
+        let deadline = Instant::now() + Duration::from_millis(20);
+        renderer.audible_until = Some(deadline);
+        renderer.disconnect().unwrap();
         assert!(renderer.audio.is_none());
+        assert!(Instant::now() >= deadline);
     }
 
     #[test]
@@ -494,6 +529,8 @@ mod tests {
             source: address,
             stream_id: "Patina".into(),
             audio: None,
+            playout_delay: Duration::from_millis(DEFAULT_BUFFER_MS),
+            audible_until: None,
             queue_id: None,
             position: Duration::ZERO,
             playing: false,

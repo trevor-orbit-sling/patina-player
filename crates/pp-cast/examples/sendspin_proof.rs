@@ -1,6 +1,10 @@
 //! Local integration proof runner for a paired Sendspin server on an isolated network.
 
-use std::{f32::consts::TAU, thread, time::Duration};
+use std::{
+    f32::consts::TAU,
+    thread,
+    time::{Duration, Instant},
+};
 
 use pp_cast::{Device, Media, PCM_CHANNELS, PCM_RATE, Renderer, Sendspin};
 
@@ -33,6 +37,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         true,
     )?;
     renderer.play()?;
+
+    let waiting_since = Instant::now();
+    let approval_delay: u64 = std::env::var("PP_SENDSPIN_APPROVAL_DELAY")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(180);
+    println!("waiting for Music Assistant source approval");
+    while renderer.waiting_for_approval() {
+        assert!(waiting_since.elapsed() < Duration::from_secs(approval_delay + 30));
+        renderer.poll()?;
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert!(waiting_since.elapsed() >= Duration::from_secs(approval_delay));
+    println!("source opened after the configured approval wait");
 
     let frames_per_chunk = PCM_RATE as usize / 10;
     let mut sample_index = 0usize;

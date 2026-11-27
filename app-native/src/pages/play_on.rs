@@ -11,10 +11,11 @@ fn key(device: &Device) -> String {
     format!("{:?}:{}", device.protocol, device.id)
 }
 
-pub fn state(view: &View, device: Option<Device>) {
+pub fn state(view: &View, device: Option<Device>, waiting: bool) {
     view.update(move |ui| {
         let model = ui.global::<PlayOnModel>();
         model.set_selected_id(device.as_ref().map(key).unwrap_or_default().into());
+        model.set_waiting(waiting);
         model.set_selected_name(device.map(|d| d.name).unwrap_or_default().into());
     });
 }
@@ -79,13 +80,16 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                         "The receiver is gone. Refresh devices to try again.",
                     ))
                 };
+                let waiting = app.player().state().receiver_waiting;
                 view.update(move |ui| {
                     let picker = ui.global::<PlayOnModel>();
                     picker.set_switching(false);
                     match result {
                         Ok(()) => {
                             picker.set_error("".into());
-                            picker.set_completed(picker.get_completed().wrapping_add(1));
+                            if !waiting {
+                                picker.set_completed(picker.get_completed().wrapping_add(1));
+                            }
                         }
                         Err(error) => picker.set_error(error.message.into()),
                     }

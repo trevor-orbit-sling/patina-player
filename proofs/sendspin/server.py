@@ -3,13 +3,14 @@
 import asyncio
 import importlib.metadata
 import logging
+import os
 import socket
 from pathlib import Path
 
 from aiosendspin.noise.keys import Identity
 from aiosendspin.noise.trust_store import InMemoryServerPairingStore
 from aiosendspin.server.roles.source.events import SourceStreamStartedEvent
-from aiosendspin.server.server import ClientAddedEvent, SendspinServer
+from aiosendspin.server.server import ClientAddedEvent, ClientConnectedEvent, SendspinServer
 
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -28,8 +29,7 @@ async def main() -> None:
         pairing_store=InMemoryServerPairingStore(),
         allow_noncompliant_clients=False,
     )
-    await server.trust_unpaired(identity.peer_id, approved_roles={"source"})
-    logging.info("preapproved the isolated proof identity for source@v1")
+    approval_delay = int(os.environ.get("PP_SENDSPIN_APPROVAL_DELAY", "180"))
     address = socket.gethostbyname(socket.gethostname())
     await server.start_server(
         port=8927,
@@ -43,9 +43,9 @@ async def main() -> None:
         retry_initial_connection=True,
     )
     logging.info("REFERENCE aiosendspin=%s", importlib.metadata.version("aiosendspin"))
-    logging.info("REFERENCE server started with strict compliance and isolated unpaired approval")
+    logging.info("REFERENCE server started with strict compliance and delayed isolated approval")
     source_tasks: set[asyncio.Task[None]] = set()
-    seen_sources: set[str] = set()
+    source_connections = 0
 
     async def relay(source_client, event: SourceStreamStartedEvent) -> None:
         player = next(
@@ -105,9 +105,12 @@ async def main() -> None:
             )
 
     async def watch_source(client) -> None:
-        if client.client_id in seen_sources:
-            return
-        seen_sources.add(client.client_id)
+        if client.client_id != identity.peer_id:
+            raise RuntimeError("unexpected Sendspin source identity")
+        logging.info("waiting %s seconds before enabling source", approval_delay)
+        await asyncio.sleep(approval_delay)
+        await server.trust_unpaired(client.client_id, approved_roles={"source"})
+        logging.info("approved source after %s seconds on its original connection", approval_delay)
         client.add_event_listener(
             lambda _client, event: source_tasks.add(
                 asyncio.create_task(relay(client, event))
@@ -124,10 +127,16 @@ async def main() -> None:
         raise TimeoutError("reference server never activated source@v1")
 
     def on_client(_server, event) -> None:
-        if isinstance(event, ClientAddedEvent):
-            client = server.get_client(event.client_id)
-            if client and client.name == "Patina Player":
-                asyncio.create_task(watch_source(client))
+        nonlocal source_connections
+        if not isinstance(event, (ClientConnectedEvent, ClientAddedEvent)):
+            return
+        if event.client_id != identity.peer_id:
+            return
+        if isinstance(event, ClientConnectedEvent):
+            source_connections += 1
+            logging.info("Patina connection #%s", source_connections)
+        elif (client := server.get_client(event.client_id)) is not None:
+            source_tasks.add(asyncio.create_task(watch_source(client)))
 
     server.add_event_listener(on_client)
     try:

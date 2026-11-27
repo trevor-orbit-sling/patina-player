@@ -6,19 +6,17 @@ Implementation choice: [rust_cast 0.21.0](https://docs.rs/crate/rust_cast/0.21.0
 
 Integration requirements and limits:
 
-- Register `pp_cast::GoogleCast` as `Renderer` for `Protocol::GoogleCast`. The app owns queue advancement on `Playback::Ended`, polling, and local hand-back on errors. Each call performs bounded blocking I/O and belongs on a worker thread.
+- The app owns queue advancement on `Playback::Ended`. Status probes and stop commands run on the receiver worker. The route stays selected while Patina reconnects if its media session may still be playing.
 - Supply receiver-reachable stream and cover URLs, including authentication and a server-generated MP3 URL in `Media::mp3_url` for formats outside the supported MIME list. The sender does not generate or proxy audio; it cannot infer the codec inside an ambiguous container MIME type. Never log the URLs, which may contain credentials. A receiver can fetch them directly.
 - Cast receivers commonly use self-signed certificates. TLS verifies the handshake signature but accepts the receiver certificate without authenticating its identity. Connect only to a trusted LAN; this cannot prevent an impersonating receiver from receiving the media URL and its credentials.
 - Discovery uses IPv4 mDNS, with follow-up SRV/TXT/A queries; IPv6-only receivers are not supported. An mDNS response must include an id, address and port. LAN multicast/firewall configuration can prevent discovery.
-- A failed session reports an error for the app to perform hand-back. No automatic reconnection or receiver codec negotiation is performed; a rejected non-MP3 LOAD is retried once with the supplied MP3 URL. This mock cannot establish compatibility with a physical device.
+- After a socket failure, Patina re-queries receiver and media status on a fresh connection and resumes control of the original session. A rejected non-MP3 LOAD is retried once with the supplied MP3 URL. The dropout mock and its command ordering are recorded in [google-cast-dropout.log](google-cast-dropout.log).
 
 ## Two-minute manual Chromecast / Google speaker check
 
-On a trusted LAN with a test server and a Chromecast or Google speaker, after app integration:
+1. Start a track in Patina. Open **Play on**, select the Chromecast or Google speaker, and confirm that only the receiver is audible. Check the device name and accent Cast glyph in Now Playing.
+2. Pause, resume, seek, and move the volume slider. Confirm the receiver responds and the track keeps playing there.
+3. Briefly disconnect the Patina computer from the network while leaving the receiver online. Confirm Patina stays silent. Reconnect and confirm Patina can pause the same track without starting it again.
+4. Select **This computer**. Confirm the receiver goes quiet before computer audio resumes. If Patina cannot reach the receiver, it should keep the remote route and show an error. Reconnect and retry.
 
-1. Open Play on; confirm the named device appears, select it, and start a track. Confirm sound, title, artist, album and cover on a screen-capable receiver.
-2. Pause and resume; seek to the middle; change volume and mute/unmute. Confirm receiver and app agree.
-3. Play a source requiring MP3 transcoding; confirm it plays. Let a short track finish and confirm the next queue item starts once.
-4. Disconnect or power off the receiver during playback; confirm a useful error and local hand-back. Reconnect, select it again, then switch back to local and confirm the receiver stops.
-
-Record device model, firmware, source formats and outcome; the mock proof does not replace this check.
+Record the device model, firmware and outcome.

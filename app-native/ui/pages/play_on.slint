@@ -12,6 +12,7 @@ export global PlayOnModel {
     in-out property <[ReceiverRow]> devices;
     in-out property <string> selected-id;
     in-out property <string> selected-name;
+    in-out property <bool> waiting;
     in-out property <bool> searching;
     in-out property <bool> switching;
     in-out property <string> error;
@@ -28,6 +29,7 @@ export component PlayOnControl inherits Rectangle {
     property <length> picker-height: min(min(360px, max(168px, Shell.window-height - 160px)),
         2 * Theme.space-3 + (2 + PlayOnModel.devices.length) * (Theme.control + Theme.space-1) - Theme.space-1
         + (PlayOnModel.searching || PlayOnModel.switching || PlayOnModel.devices.length == 0 ? 2 * Theme.control : 0px)
+        + (PlayOnModel.waiting ? 2 * Theme.control : 0px)
         + (PlayOnModel.error != "" ? 2 * Theme.control : 0px));
     property <bool> opens-up: root.above || self.absolute-position.y + self.height + self.picker-height + Theme.space-1 > Shell.window-height;
     height: Theme.control;
@@ -104,6 +106,19 @@ export component PlayOnControl inherits Rectangle {
                         text: PlayOnModel.error;
                         color: Theme.roles.error;
                         wrap: word-wrap;
+                    }
+                    if PlayOnModel.waiting: HorizontalLayout {
+                        Caption {
+                            text: "Waiting for Music Assistant — choose Patina as a source there";
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                        Button {
+                            kind: text;
+                            label: "Cancel";
+                            enabled: !PlayOnModel.switching;
+                            activated => { PlayOnModel.switching = true; PlayOnModel.select(""); }
+                        }
                     }
                     if PlayOnModel.switching: Caption { text: "Switching output…"; }
                     if !PlayOnModel.switching && PlayOnModel.searching: Caption { text: "Searching the network…"; }

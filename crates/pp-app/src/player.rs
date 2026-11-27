@@ -68,6 +68,8 @@ impl From<Repeat> for pp_audio::Repeat {
 pub struct PlayerState {
     #[serde(skip)]
     pub renderer: Option<crate::cast::Device>,
+    #[serde(skip)]
+    pub receiver_waiting: bool,
     pub status: Status,
     pub current: Option<QueueItem>,
     pub index: i64,
@@ -87,6 +89,7 @@ impl Default for PlayerState {
     fn default() -> Self {
         Self {
             renderer: None,
+            receiver_waiting: false,
             status: Status::Stopped,
             current: None,
             index: -1,
@@ -1225,7 +1228,7 @@ impl Playback {
             if self
                 .remote
                 .as_ref()
-                .is_some_and(|remote| remote.input == pp_cast::Input::MediaUrl)
+                .is_some_and(|remote| remote.input == pp_cast::Input::MediaUrl || remote.waiting)
             {
                 return None;
             }
@@ -1297,6 +1300,7 @@ impl Playback {
             self.view.stream = (!cast_url).then(|| engine.audio.stream_info()).flatten();
             self.view.seek_pending = !cast_url && engine.audio.seek_pending();
             self.view.status = match engine.state {
+                _ if self.view.receiver_waiting => Status::Paused,
                 _ if cast_url => self.remote_status,
                 _ if self.stopped => Status::Stopped,
                 pp_audio::PlayerState::Playing | pp_audio::PlayerState::Buffering => {

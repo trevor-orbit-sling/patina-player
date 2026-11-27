@@ -102,6 +102,16 @@ pub trait Renderer: Send {
         Ok(())
     }
 
+    /// A URL receiver may continue playing even when its control socket is unavailable.
+    fn may_play_independently(&self) -> bool {
+        false
+    }
+
+    fn waiting_for_approval(&self) -> bool {
+        false
+    }
+
+    /// Stop the current output before returning success, including any known playout tail.
     fn disconnect(&mut self) -> Result<()>;
 }
 

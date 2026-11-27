@@ -10,8 +10,9 @@ The pinned reference versions are `aiosendspin 11.0.0` and `sendspin 9.1.0`.
 The server is strict about spec compliance. The runner generates a private
 fixture identity in its temporary `target/` directory, mounts it into the
 server and client containers, derives the client ID with aiosendspin, and
-explicitly approves that identity for unpaired `source@v1` before the handshake.
-The server requests the source stream, decodes the PCM, then forwards it through
+leaves it connected for 180 seconds before approving it for unpaired `source@v1`.
+The proof counts transport connections to confirm approval reuses the original
+socket. The server requests the source stream, decodes the PCM, then forwards it through
 the reference server to the official player. The fixture explicitly trusts the
 player for `player@v1` and starts playback on `player.group`; it does not change
 source group membership.

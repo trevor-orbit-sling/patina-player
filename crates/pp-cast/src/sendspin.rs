@@ -83,6 +83,7 @@ pub struct Sendspin {
     worker: Option<JoinHandle<()>>,
     desired_playing: Arc<AtomicBool>,
     shutdown: Arc<AtomicBool>,
+    waiting: Arc<AtomicBool>,
     queue_id: Option<String>,
 }
 
@@ -161,6 +162,8 @@ impl Renderer for Sendspin {
         let worker_playing = Arc::clone(&desired_playing);
         let shutdown = Arc::new(AtomicBool::new(false));
         let worker_shutdown = Arc::clone(&shutdown);
+        let waiting = Arc::new(AtomicBool::new(true));
+        let worker_waiting = Arc::clone(&waiting);
         let clock_origin = Instant::now();
         let worker = thread::Builder::new()
             .name("patina-sendspin".into())
@@ -175,14 +178,17 @@ impl Renderer for Sendspin {
                         return;
                     }
                 };
-                runtime.block_on(run_session(
+                runtime.block_on(session_loop(
                     record,
                     identity,
                     rx,
-                    worker_playing,
-                    worker_shutdown,
-                    clock_origin,
-                    event_tx,
+                    &Session {
+                        desired_playing: &worker_playing,
+                        shutdown: &worker_shutdown,
+                        waiting: &worker_waiting,
+                        clock_origin,
+                        events: &event_tx,
+                    },
                 ));
             })
             .map_err(err)?;
@@ -192,6 +198,7 @@ impl Renderer for Sendspin {
             worker: Some(worker),
             desired_playing,
             shutdown,
+            waiting,
             queue_id: None,
         })
     }
@@ -256,19 +263,26 @@ impl Renderer for Sendspin {
                 "Sendspin PCM must contain complete stereo frames".into(),
             ));
         }
-        if !self.desired_playing.load(Ordering::SeqCst) {
+        if self.waiting_for_approval() || !self.desired_playing.load(Ordering::SeqCst) {
             return Ok(());
         }
         let chunk_samples = MAX_PCM_CHUNK_FRAMES * PCM_CHANNELS;
         for chunk in samples.chunks(chunk_samples) {
             self.tx
                 .try_send(Command::Pcm(chunk.to_vec(), Instant::now()))
-                .map_err(|error| match error {
-                    TrySendError::Full(_) => Error("Sendspin PCM queue is full".into()),
-                    TrySendError::Disconnected(_) => Error("Sendspin connection closed".into()),
+                .or_else(|error| match error {
+                    // A slow socket may drop samples, but the selected route must survive.
+                    TrySendError::Full(_) => Ok(()),
+                    TrySendError::Disconnected(_) => {
+                        Err(Error("Sendspin connection closed".into()))
+                    }
                 })?;
         }
         Ok(())
+    }
+
+    fn waiting_for_approval(&self) -> bool {
+        self.waiting.load(Ordering::SeqCst)
     }
 
     fn disconnect(&mut self) -> Result<()> {
@@ -583,71 +597,38 @@ fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     fs::write(path, bytes).map_err(err)
 }
 
-async fn run_session(
-    server: ServerRecord,
-    identity: Identity,
-    commands: Receiver<Command>,
-    desired_playing: Arc<AtomicBool>,
-    shutdown: Arc<AtomicBool>,
+struct Session<'a> {
+    desired_playing: &'a AtomicBool,
+    shutdown: &'a AtomicBool,
+    waiting: &'a AtomicBool,
     clock_origin: Instant,
-    events: mpsc::Sender<Result<Option<Status>>>,
-) {
-    let result = session_loop(
-        server,
-        identity,
-        commands,
-        desired_playing,
-        shutdown,
-        clock_origin,
-        &events,
-    )
-    .await;
-    if let Err(error) = result {
-        let _ = events.send(Err(error));
-    }
+    events: &'a mpsc::Sender<Result<Option<Status>>>,
 }
 
 async fn session_loop(
     server: ServerRecord,
     identity: Identity,
     commands: Receiver<Command>,
-    desired_playing: Arc<AtomicBool>,
-    shutdown: Arc<AtomicBool>,
-    clock_origin: Instant,
-    events: &mpsc::Sender<Result<Option<Status>>>,
-) -> Result<()> {
+    session: &Session<'_>,
+) {
     let mut retry = Duration::from_millis(500);
-    loop {
-        if shutdown.load(Ordering::SeqCst) {
-            return Ok(());
+    let url = format!("ws://{}{}", server.address, server.path);
+    while !session.shutdown.load(Ordering::SeqCst) {
+        session.waiting.store(true, Ordering::SeqCst);
+        let started = Instant::now();
+        if let Ok(Ok((socket, _))) =
+            tokio::time::timeout(Duration::from_secs(5), connect_async(&url)).await
+        {
+            // Keep the same identity across reconnects. An offline Music Assistant
+            // must not release the output while the operator is configuring it.
+            let _ = connected(socket, &identity, &commands, session).await;
         }
-        let url = format!("ws://{}{}", server.address, server.path);
-        match connect_async(&url).await {
-            Ok((socket, _)) => {
-                retry = Duration::from_millis(500);
-                if let Err(error) = connected(
-                    socket,
-                    &identity,
-                    &commands,
-                    &desired_playing,
-                    &shutdown,
-                    clock_origin,
-                    events,
-                )
-                .await
-                {
-                    let _ = events.send(Err(error));
-                }
-            }
-            Err(error) => {
-                let _ = events.send(Err(Error(format!(
-                    "Sendspin connect to {} failed: {error}",
-                    server.name
-                ))));
-            }
+        if started.elapsed() >= Duration::from_secs(10) {
+            retry = Duration::from_millis(500);
         }
+        session.waiting.store(true, Ordering::SeqCst);
         let wake_at = Instant::now() + retry;
-        while Instant::now() < wake_at && !shutdown.load(Ordering::SeqCst) {
+        while Instant::now() < wake_at && !session.shutdown.load(Ordering::SeqCst) {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         retry = (retry * 2).min(Duration::from_secs(10));
@@ -660,11 +641,16 @@ async fn connected(
     >,
     identity: &Identity,
     commands: &Receiver<Command>,
-    desired_playing: &AtomicBool,
-    shutdown: &AtomicBool,
-    clock_origin: Instant,
-    events: &mpsc::Sender<Result<Option<Status>>>,
+    session: &Session<'_>,
 ) -> Result<()> {
+    let Session {
+        desired_playing,
+        shutdown,
+        waiting,
+        clock_origin,
+        events,
+    } = session;
+    let clock_origin = *clock_origin;
     let (mut sink, mut stream) = socket.split();
     let client_init = json!({
         "type": "client/init",
@@ -831,41 +817,14 @@ async fn connected(
         transport = next_transport;
         activation = next_activation;
     }
-    if !activation_has_source(&activation) {
-        activation = wait_for_source_activation(
-            &mut stream,
-            &mut transport,
-            activation,
-            Duration::from_secs(5),
-        )
-        .await?;
-    }
+    // An admitted connection can stay idle without any source role. Handle
+    // subsequent activations in the normal loop, with time sync and pings live.
     let active = activation_has_source(&activation);
-    if !active {
-        return Err(Error(format!(
-            "Sendspin server did not activate source@v1; pair this client using the protected token at {} and enable its Live Input",
-            identity_path()?.with_extension("pairing-token").display()
-        )));
-    }
     let mut time_filter = TimeFilter::default();
-    let first_burst_started = Instant::now();
-    sync_clock_burst(
-        &mut sink,
-        &mut stream,
-        &mut transport,
-        clock_origin,
-        &mut time_filter,
-    )
-    .await?;
+    let mut deferred = VecDeque::new();
+    let mut next_time_burst = Instant::now();
+    let mut announced = false;
     let mut playing = desired_playing.load(Ordering::SeqCst);
-    send_encrypted_json(
-        &mut sink,
-        &mut transport,
-        &json!({"type":"client/state","payload":{"available":true,"source":{"signal":"present"}}}),
-    )
-    .await?;
-
-    let mut next_time_burst = first_burst_started + Duration::from_secs(10);
     let mut queue_id: Option<String> = None;
     let mut opened = false;
     let mut source_active = active;
@@ -881,8 +840,17 @@ async fn connected(
     let mut muted = false;
     let mut pending = VecDeque::<(Vec<i16>, Instant)>::new();
     let mut next_pcm_send = Instant::now();
+    let mut next_ping = Instant::now() + Duration::from_secs(10);
     loop {
         if shutdown.load(Ordering::SeqCst) {
+            if opened {
+                send_encrypted_json(
+                    &mut sink,
+                    &mut transport,
+                    &json!({"type":"client-stream/end","payload":{"roles":["source"]}}),
+                )
+                .await?;
+            }
             return Ok(());
         }
         while let Ok(command) = commands.try_recv() {
@@ -901,6 +869,10 @@ async fn connected(
                 Command::Load(id) => queue_id = Some(id),
                 Command::Play => {
                     playing = true;
+                    if announced && source_active && !opened {
+                        send_encrypted_json(&mut sink, &mut transport,
+                            &json!({"type":"client/state","payload":{"available":true,"source":{"signal":"present"}}})).await?;
+                    }
                 }
                 action @ (Command::Pause | Command::Seek | Command::Stop) => {
                     let was_playing = playing;
@@ -938,78 +910,121 @@ async fn connected(
                 Command::Pcm(_, _) => {}
             }
         }
+        if Instant::now() >= next_ping {
+            tokio::time::timeout(
+                Duration::from_secs(3),
+                sink.send(Message::Ping(Vec::new().into())),
+            )
+            .await
+            .map_err(err)?
+            .map_err(err)?;
+            next_ping = Instant::now() + Duration::from_secs(10);
+        }
         if Instant::now() >= next_time_burst {
             let burst_started = Instant::now();
-            sync_clock_burst(
+            let synced = sync_clock_burst(
                 &mut sink,
                 &mut stream,
                 &mut transport,
                 clock_origin,
                 &mut time_filter,
+                &mut deferred,
             )
-            .await?;
-            next_time_burst = burst_started + Duration::from_secs(10);
+            .await
+            .is_ok();
+            if synced && !announced {
+                let state = if source_active {
+                    json!({"available":true,"source":{"signal":"present"}})
+                } else {
+                    json!({"available":true})
+                };
+                send_encrypted_json(
+                    &mut sink,
+                    &mut transport,
+                    &json!({"type":"client/state","payload":state}),
+                )
+                .await?;
+                announced = true;
+            }
+            next_time_burst = (burst_started + Duration::from_secs(10))
+                .max(Instant::now() + Duration::from_secs(1));
         }
         tokio::select! {
-            incoming = stream.next() => {
-                let Some(incoming) = incoming else { return Err(Error("Sendspin websocket closed".into())); };
+            incoming = async {
+                if let Some(message) = deferred.pop_front() {
+                    return Ok::<_, Error>(Some(message));
+                }
+                let incoming = stream.next().await.ok_or_else(|| Error("Sendspin websocket closed".into()))?;
                 match incoming.map_err(err)? {
                     Message::Binary(bytes) => {
-                        let plaintext = decrypt(&mut transport, bytes.as_ref())?;
-                        if plaintext.first() == Some(&0) {
-                            let message: Value = serde_json::from_slice(&plaintext[1..]).map_err(err)?;
-                            match msg_type(&message) {
-                                Some("server/time") => {}
-                                Some("server/command") => {
-                                    if source_active && playback_active && message["payload"]["source"]["command"].as_str() == Some("start") && !opened {
-                                        send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/start","payload":{"source":{"codec":"pcm","sample_rate":PCM_RATE,"channels":PCM_CHANNELS,"bit_depth":16}}})).await?;
-                                        opened = true;
-                                    } else if message["payload"]["source"]["command"].as_str() == Some("stop") && opened {
-                                        send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/end","payload":{"roles":["source"]}})).await?;
-                                        opened = false;
-                                        pending.clear();
-                                    }
-                                }
-                                Some("server/activate") => {
-                                    let roles = message["payload"]["active_roles"].as_array();
-                                    if let Some(roles) = roles {
-                                        source_active = roles.iter().any(|role| role.as_str() == Some("source@v1"));
-                                    }
-                                    if let Some(activities) = message["payload"]["activities"].as_array() {
-                                        playback_active = activities.iter().any(|activity| activity.as_str() == Some("playback"));
-                                    }
-                                    if (!source_active || !playback_active) && opened {
-                                        send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/end","payload":{"roles":["source"]}})).await?;
-                                        opened = false;
-                                        pending.clear();
-                                    }
-                                }
-                                Some("server/unpair") => {
-                                    remove_long_term_psk(&server_id)?;
-                                    send_encrypted_json(
-                                        &mut sink,
-                                        &mut transport,
-                                        &json!({"type":"client/goodbye","payload":{"reason":"unpaired"}}),
-                                    )
-                                    .await?;
-                                    return Err(Error("Sendspin server removed this pairing".into()));
-                                }
-                                Some("server/state") | Some("group/update") => {
-                                    let playback = message["payload"]["playback_state"].as_str();
-                                    let state = match playback {
-                                        Some("playing") => Playback::Playing,
-                                        Some("stopped") if queue_id.is_some() => Playback::Paused,
-                                        Some("stopped") => Playback::Ended,
-                                        _ => Playback::Buffering,
-                                    };
-                                    let _ = events.send(Ok(Some(Status { queue_id: queue_id.clone(), playback: state, position: Duration::ZERO, volume: Some(volume), muted: Some(muted) })));
-                                }
-                                _ => {}
-                            }
+                        let plain = decrypt(&mut transport, bytes.as_ref())?;
+                        if plain.first() == Some(&0) {
+                            return Ok(Some(serde_json::from_slice(&plain[1..]).map_err(err)?));
                         }
                     }
                     Message::Close(_) => return Err(Error("Sendspin websocket closed by server".into())),
                     Message::Ping(bytes) => sink.send(Message::Pong(bytes)).await.map_err(err)?,
+                    _ => {}
+                }
+                Ok(None)
+            } => {
+                let Some(message) = incoming? else { continue; };
+                match msg_type(&message) {
+                    Some("server/time") => {}
+                    Some("server/command") => {
+                        if source_active && playback_active && message["payload"]["source"]["command"].as_str() == Some("start") && !opened {
+                            send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/start","payload":{"source":{"codec":"pcm","sample_rate":PCM_RATE,"channels":PCM_CHANNELS,"bit_depth":16}}})).await?;
+                            opened = true;
+                            waiting.store(false, Ordering::SeqCst);
+                        } else if message["payload"]["source"]["command"].as_str() == Some("stop") && opened {
+                            send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/end","payload":{"roles":["source"]}})).await?;
+                            opened = false;
+                            pending.clear();
+                            waiting.store(true, Ordering::SeqCst);
+                        }
+                    }
+                    Some("server/activate") => {
+                        let had_source = source_active;
+                        let roles = message["payload"]["active_roles"].as_array();
+                        if let Some(roles) = roles {
+                            source_active = roles.iter().any(|role| role.as_str() == Some("source@v1"));
+                        }
+                        if let Some(activities) = message["payload"]["activities"].as_array() {
+                            playback_active = activities.iter().any(|activity| activity.as_str() == Some("playback"));
+                        }
+                        if announced && !had_source && source_active {
+                            send_encrypted_json(&mut sink, &mut transport,
+                                &json!({"type":"client/state","payload":{"available":true,"source":{"signal":"present"}}})).await?;
+                        }
+                        if !source_active || !playback_active {
+                            waiting.store(true, Ordering::SeqCst);
+                        }
+                        if (!source_active || !playback_active) && opened {
+                            send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/end","payload":{"roles":["source"]}})).await?;
+                            opened = false;
+                            pending.clear();
+                        }
+                    }
+                    Some("server/unpair") => {
+                        remove_long_term_psk(&server_id)?;
+                        send_encrypted_json(
+                            &mut sink,
+                            &mut transport,
+                            &json!({"type":"client/goodbye","payload":{"reason":"unpaired"}}),
+                        )
+                        .await?;
+                        return Err(Error("Sendspin server removed this pairing".into()));
+                    }
+                    Some("server/state") | Some("group/update") => {
+                        let playback = message["payload"]["playback_state"].as_str();
+                        let state = match playback {
+                            Some("playing") => Playback::Playing,
+                            Some("stopped") if queue_id.is_some() => Playback::Paused,
+                            Some("stopped") => Playback::Ended,
+                            _ => Playback::Buffering,
+                        };
+                        let _ = events.send(Ok(Some(Status { queue_id: queue_id.clone(), playback: state, position: Duration::ZERO, volume: Some(volume), muted: Some(muted) })));
+                    }
                     _ => {}
                 }
             }
@@ -1025,7 +1040,10 @@ async fn connected(
                     let mut encrypted = vec![0; payload.len() + 64];
                     let length = transport.write_message(&payload, &mut encrypted).map_err(err)?;
                     encrypted.truncate(length);
-                    sink.send(Message::Binary(encrypted.into())).await.map_err(err)?;
+                    tokio::time::timeout(
+                        Duration::from_secs(3),
+                        sink.send(Message::Binary(encrypted.into())),
+                    ).await.map_err(err)?.map_err(err)?;
                     let frames = chunk.len() / PCM_CHANNELS;
                     next_pcm_send += Duration::from_micros((frames as u64 * 1_000_000) / PCM_RATE as u64);
                     next_pcm_send = next_pcm_send.max(Instant::now());
@@ -1129,9 +1147,13 @@ where
         .write_message(&plain, &mut encrypted)
         .map_err(err)?;
     encrypted.truncate(length);
-    sink.send(Message::Binary(encrypted.into()))
-        .await
-        .map_err(|error| Error(error.to_string()))
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        sink.send(Message::Binary(encrypted.into())),
+    )
+    .await
+    .map_err(err)?
+    .map_err(|error| Error(error.to_string()))
 }
 
 async fn recv_encrypted_json<S>(stream: &mut S, transport: &mut TransportState) -> Result<Value>
@@ -1140,9 +1162,9 @@ where
         + Unpin,
 {
     loop {
-        match stream
-            .next()
+        match tokio::time::timeout(Duration::from_secs(5), stream.next())
             .await
+            .map_err(err)?
             .ok_or_else(|| Error("Sendspin websocket closed".into()))?
             .map_err(err)?
         {
@@ -1163,48 +1185,10 @@ where
     }
 }
 
-async fn wait_for_source_activation<S>(
-    stream: &mut S,
-    transport: &mut TransportState,
-    mut activation: Value,
-    timeout: Duration,
-) -> Result<Value>
-where
-    S: Stream<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
-{
-    let deadline = Instant::now() + timeout;
-    while !activation_has_source(&activation) {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Ok(activation);
-        }
-        let next = tokio::time::timeout(remaining, recv_encrypted_json(stream, transport))
-            .await
-            .map_err(|_| {
-                Error("Sendspin server did not activate source@v1 after approval".into())
-            })??;
-        if msg_type(&next) == Some("server/activate") {
-            activation = merge_activation(&activation, next);
-        }
-    }
-    Ok(activation)
-}
-
 fn activation_has_source(activation: &Value) -> bool {
     activation["payload"]["active_roles"]
         .as_array()
         .is_some_and(|roles| roles.iter().any(|role| role.as_str() == Some("source@v1")))
-}
-
-fn merge_activation(previous: &Value, mut next: Value) -> Value {
-    for field in ["activities", "active_roles"] {
-        if next["payload"].get(field).is_none()
-            && let Some(previous_value) = previous["payload"].get(field)
-        {
-            next["payload"][field] = previous_value.clone();
-        }
-    }
-    next
 }
 
 async fn sync_clock_burst<S, R>(
@@ -1213,6 +1197,7 @@ async fn sync_clock_burst<S, R>(
     transport: &mut TransportState,
     clock_origin: Instant,
     filter: &mut TimeFilter,
+    deferred: &mut VecDeque<Value>,
 ) -> Result<()>
 where
     S: Sink<Message> + Unpin,
@@ -1245,6 +1230,17 @@ where
                             && message["payload"]["client_transmitted"].as_i64() == Some(sent_at)
                         {
                             break Ok(message);
+                        }
+                        if matches!(
+                            msg_type(&message),
+                            Some("server/activate" | "server/command" | "server/unpair")
+                        ) {
+                            if deferred.len() >= 64 {
+                                return Err(Error(
+                                    "Too many Sendspin control messages during time sync".into(),
+                                ));
+                            }
+                            deferred.push_back(message);
                         }
                     }
                     Message::Ping(bytes) => sink.send(Message::Pong(bytes)).await.map_err(err)?,
@@ -1294,9 +1290,9 @@ where
         + Unpin,
 {
     loop {
-        match stream
-            .next()
+        match tokio::time::timeout(Duration::from_secs(5), stream.next())
             .await
+            .map_err(err)?
             .ok_or_else(|| Error("Sendspin websocket closed".into()))?
             .map_err(err)?
         {
@@ -1390,32 +1386,5 @@ mod tests {
         assert_eq!(filter.server_time(2_000_000), 2_025_000);
         filter.update(2_000_000, 25_000.0, 100.0);
         assert_eq!(filter.server_time(2_000_000), 2_025_000);
-    }
-
-    #[test]
-    fn later_activation_preserves_omitted_role_and_activity_fields() {
-        let first = json!({
-            "type":"server/activate",
-            "payload":{"activities":["playback"],"active_roles":[]}
-        });
-        let next = json!({"type":"server/activate","payload":{}});
-        let merged = merge_activation(&first, next);
-        assert!(!activation_has_source(&first));
-        assert_eq!(merged["payload"]["activities"], json!(["playback"]));
-        assert_eq!(merged["payload"]["active_roles"], json!([]));
-        assert!(!activation_has_source(&merged));
-    }
-
-    #[test]
-    fn later_activation_can_enable_the_source_role() {
-        let first = json!({
-            "type":"server/activate",
-            "payload":{"activities":[],"active_roles":[]}
-        });
-        let next = json!({
-            "type":"server/activate",
-            "payload":{"activities":["playback"],"active_roles":["source@v1"]}
-        });
-        assert!(activation_has_source(&merge_activation(&first, next)));
     }
 }

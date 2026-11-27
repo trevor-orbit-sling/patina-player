@@ -21,11 +21,12 @@ const HEARTBEAT: &str = "urn:x-cast:com.google.cast.tp.heartbeat";
 const MEDIA: &str = "urn:x-cast:com.google.cast.media";
 const LIMIT: usize = 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(3);
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
+const MISSED_PROBES: u8 = 3;
+type CastWire = rustls::StreamOwned<rustls::ClientConnection, TcpStream>;
 fn err(e: impl std::fmt::Display) -> Error {
     Error(e.to_string())
 }
-trait Wire: Read + Write + Send {}
-impl<T: Read + Write + Send> Wire for T {}
 
 #[derive(Debug)]
 struct CastVerifier;
@@ -75,7 +76,13 @@ impl ServerCertVerifier for CastVerifier {
 
 /// A single CastV2 Default Media Receiver session.
 pub struct GoogleCast {
-    wire: Box<dyn Wire>,
+    wire: Option<CastWire>,
+    address: SocketAddr,
+    timeout: Duration,
+    next_heartbeat: Instant,
+    missed_probes: u8,
+    missing_app: u8,
+    session_ended: bool,
     transport: String,
     session: String,
     media_session: Option<i64>,
@@ -98,11 +105,18 @@ impl GoogleCast {
         field(&mut data, 5, 0, &[0]);
         field(&mut data, 6, 2, payload.to_string().as_bytes());
         let len = u32::try_from(data.len()).map_err(err)?;
-        self.wire
+        let wire = self
+            .wire
+            .as_mut()
+            .ok_or_else(|| err("Cast socket unavailable"))?;
+        let result = wire
             .write_all(&len.to_be_bytes())
-            .and_then(|()| self.wire.write_all(&data))
-            .and_then(|()| self.wire.flush())
-            .map_err(err)
+            .and_then(|()| wire.write_all(&data))
+            .and_then(|()| wire.flush());
+        if result.is_err() {
+            self.wire = None;
+        }
+        result.map_err(err)
     }
     fn command(&mut self, dest: &str, namespace: &str, mut payload: Value) -> Result<()> {
         self.request += 1;
@@ -110,29 +124,41 @@ impl GoogleCast {
         self.send(dest, namespace, payload)
     }
     fn receive(&mut self) -> Result<Value> {
-        let mut len = [0; 4];
-        self.wire.read_exact(&mut len).map_err(err)?;
-        let len = u32::from_be_bytes(len) as usize;
-        if len > LIMIT {
-            return Err(err("Cast frame exceeds limit"));
+        let wire = self
+            .wire
+            .as_mut()
+            .ok_or_else(|| err("Cast socket unavailable"))?;
+        let read = (|| {
+            let mut len = [0; 4];
+            wire.read_exact(&mut len).map_err(err)?;
+            let len = u32::from_be_bytes(len) as usize;
+            if len > LIMIT {
+                return Err(err("Cast frame exceeds limit"));
+            }
+            let mut bytes = vec![0; len];
+            wire.read_exact(&mut bytes).map_err(err)?;
+            decode_frame(&bytes)
+        })();
+        if read.is_err() {
+            // A timeout can occur midway through a frame. Restart at a new TLS boundary.
+            self.wire = None;
         }
-        let mut bytes = vec![0; len];
-        self.wire.read_exact(&mut bytes).map_err(err)?;
-        let (namespace, payload) = decode_frame(&bytes)?;
+        let (namespace, payload, source) = read?;
         let value: Value = serde_json::from_slice(&payload).map_err(err)?;
         if namespace == HEARTBEAT && value["type"] == "PING" {
-            self.send("receiver-0", HEARTBEAT, json!({"type":"PONG"}))?;
+            self.send(
+                source.as_deref().unwrap_or("receiver-0"),
+                HEARTBEAT,
+                json!({"type":"PONG"}),
+            )?;
         }
-        if value["type"] == "CLOSE" {
-            return Err(err("Cast receiver closed the session"));
+        if namespace == CONNECTION && value["type"] == "CLOSE" {
+            self.wire = None;
+            return Err(err("Cast receiver closed the channel"));
         }
-        if matches!(
-            value["type"].as_str(),
-            Some("LOAD_CANCELLED" | "INVALID_REQUEST" | "LAUNCH_ERROR")
-        ) {
-            return Err(err(format!("Cast receiver error: {}", value["type"])));
+        if namespace == MEDIA || namespace == RECEIVER {
+            self.update(&value);
         }
-        self.update(&value);
         Ok(value)
     }
     fn update(&mut self, value: &Value) {
@@ -182,16 +208,32 @@ impl GoogleCast {
     }
     fn wait_for(&mut self, request: u64) -> Result<Value> {
         // The socket timeout bounds each read; a cap also bounds unsolicited messages.
-        let deadline = Instant::now() + IO_TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         for _ in 0..64 {
             if Instant::now() >= deadline {
                 break;
             }
+            if let Some(wire) = &self.wire {
+                wire.sock
+                    .set_read_timeout(Some(
+                        deadline
+                            .saturating_duration_since(Instant::now())
+                            .max(Duration::from_millis(1)),
+                    ))
+                    .map_err(err)?;
+            }
             let value = self.receive()?;
             if value["requestId"].as_u64() == Some(request) {
+                if matches!(
+                    value["type"].as_str(),
+                    Some("LOAD_CANCELLED" | "INVALID_REQUEST" | "LAUNCH_ERROR")
+                ) {
+                    return Err(err(format!("Cast receiver error: {}", value["type"])));
+                }
                 return Ok(value);
             }
         }
+        self.wire = None;
         Err(err("Cast receiver did not respond in time"))
     }
     fn load_item(&mut self, payload: Value) -> Result<bool> {
@@ -214,33 +256,10 @@ impl GoogleCast {
         Ok(())
     }
 
-    fn media_command(&mut self, kind: &str, extra: Value) -> Result<()> {
-        let id = self
-            .media_session
-            .ok_or_else(|| err("No Cast media session"))?;
-        let mut value = json!({"type":kind,"mediaSessionId":id});
-        if let Some(map) = extra.as_object() {
-            for (k, v) in map {
-                value[k] = v.clone();
-            }
-        }
-        let dest = self.transport.clone();
-        self.command(&dest, MEDIA, value)?;
-        self.wait_for(self.request)?;
-        Ok(())
-    }
-}
-impl Renderer for GoogleCast {
-    fn discover(timeout: Duration) -> Result<Vec<Device>> {
-        discover(timeout)
-    }
-    fn connect(device: &Device) -> Result<Self> {
-        if device.protocol != Protocol::GoogleCast {
-            return Err(err("Not a Google Cast device"));
-        }
-        let tcp = TcpStream::connect_timeout(&device.address, IO_TIMEOUT).map_err(err)?;
-        tcp.set_read_timeout(Some(IO_TIMEOUT)).map_err(err)?;
-        tcp.set_write_timeout(Some(IO_TIMEOUT)).map_err(err)?;
+    fn open_wire(&mut self) -> Result<()> {
+        let tcp = TcpStream::connect_timeout(&self.address, self.timeout).map_err(err)?;
+        tcp.set_read_timeout(Some(self.timeout)).map_err(err)?;
+        tcp.set_write_timeout(Some(self.timeout)).map_err(err)?;
         let config = rustls::ClientConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))
@@ -254,8 +273,21 @@ impl Renderer for GoogleCast {
             ServerName::try_from("cast.local").map_err(err)?.to_owned(),
         )
         .map_err(err)?;
-        let mut this = Self {
-            wire: Box::new(rustls::StreamOwned::new(conn, tcp)),
+        self.wire = Some(rustls::StreamOwned::new(conn, tcp));
+        self.send("receiver-0", CONNECTION, json!({"type":"CONNECT"}))?;
+        self.next_heartbeat = Instant::now();
+        Ok(())
+    }
+
+    fn connect_at(address: SocketAddr, timeout: Duration) -> Result<Self> {
+        let mut cast = Self {
+            wire: None,
+            address,
+            timeout,
+            next_heartbeat: Instant::now(),
+            missed_probes: 0,
+            missing_app: 0,
+            session_ended: false,
             transport: String::new(),
             session: String::new(),
             media_session: None,
@@ -268,31 +300,120 @@ impl Renderer for GoogleCast {
             muted: None,
             closed: false,
         };
-        this.send("receiver-0", CONNECTION, json!({"type":"CONNECT"}))?;
-        this.command(
+        cast.open_wire()?;
+        cast.command(
             "receiver-0",
             RECEIVER,
             json!({"type":"LAUNCH","appId":"CC1AD845"}),
         )?;
-        let reply = this.wait_for(this.request)?;
-        let app = reply["status"]["applications"]
-            .as_array()
-            .and_then(|a| a.iter().find(|v| v["appId"] == "CC1AD845"))
+        let reply = cast.wait_for(cast.request)?;
+        let app = receiver_apps(&reply)?
+            .iter()
+            .find(|app| app["appId"] == "CC1AD845")
             .ok_or_else(|| err("Default Media Receiver did not launch"))?;
-        this.transport = app["transportId"]
+        cast.transport = app["transportId"]
             .as_str()
             .ok_or_else(|| err("Missing Cast transport"))?
             .into();
-        this.session = app["sessionId"]
+        cast.session = app["sessionId"]
             .as_str()
             .ok_or_else(|| err("Missing Cast session"))?
             .into();
-        this.send(
-            &this.transport.clone(),
+        cast.send(
+            &cast.transport.clone(),
             CONNECTION,
             json!({"type":"CONNECT"}),
         )?;
-        Ok(this)
+        Ok(cast)
+    }
+
+    /// Query the receiver before linking a new TLS socket to the original app.
+    fn probe_app(&mut self) -> Result<bool> {
+        let new_socket = self.wire.is_none();
+        if new_socket {
+            self.open_wire()?;
+        }
+        if Instant::now() >= self.next_heartbeat {
+            self.send("receiver-0", HEARTBEAT, json!({"type":"PING"}))?;
+            self.next_heartbeat = Instant::now() + HEARTBEAT_INTERVAL;
+        }
+        self.command("receiver-0", RECEIVER, json!({"type":"GET_STATUS"}))?;
+        let reply = self.wait_for(self.request)?;
+        let Some(app) = receiver_apps(&reply)?
+            .iter()
+            .find(|app| app["appId"] == "CC1AD845" && app["sessionId"] == self.session)
+        else {
+            return Ok(false);
+        };
+        let transport = app["transportId"]
+            .as_str()
+            .ok_or_else(|| err("Missing Cast transport"))?;
+        if new_socket || transport != self.transport {
+            self.transport = transport.into();
+            self.send(
+                &self.transport.clone(),
+                CONNECTION,
+                json!({"type":"CONNECT"}),
+            )?;
+        }
+        Ok(true)
+    }
+
+    fn query_media(&mut self) -> Result<Value> {
+        self.command(&self.transport.clone(), MEDIA, json!({"type":"GET_STATUS"}))?;
+        let reply = self.wait_for(self.request)?;
+        if reply["type"] != "MEDIA_STATUS" || !reply["status"].is_array() {
+            return Err(err("Expected Cast media status"));
+        }
+        Ok(reply)
+    }
+
+    fn media_command(&mut self, kind: &str, extra: Value) -> Result<Value> {
+        let id = self
+            .media_session
+            .ok_or_else(|| err("No Cast media session"))?;
+        let mut value = json!({"type":kind,"mediaSessionId":id});
+        if let Some(map) = extra.as_object() {
+            for (k, v) in map {
+                value[k] = v.clone();
+            }
+        }
+        let dest = self.transport.clone();
+        self.command(&dest, MEDIA, value)?;
+        self.wait_for(self.request)
+    }
+}
+
+fn receiver_apps(reply: &Value) -> Result<&[Value]> {
+    const NO_APPS: &[Value] = &[];
+    if reply["type"] != "RECEIVER_STATUS" || !reply["status"].is_object() {
+        return Err(err("Expected Cast receiver status"));
+    }
+    match reply["status"].get("applications") {
+        None => Ok(NO_APPS),
+        Some(apps) => apps
+            .as_array()
+            .map(Vec::as_slice)
+            .ok_or_else(|| err("Invalid Cast application status")),
+    }
+}
+
+fn media_stopped(reply: &Value) -> bool {
+    reply["type"] == "MEDIA_STATUS"
+        && reply["status"]
+            .as_array()
+            .is_some_and(|media| media.iter().all(|item| item["playerState"] == "IDLE"))
+}
+
+impl Renderer for GoogleCast {
+    fn discover(timeout: Duration) -> Result<Vec<Device>> {
+        discover(timeout)
+    }
+    fn connect(device: &Device) -> Result<Self> {
+        if device.protocol != Protocol::GoogleCast {
+            return Err(err("Not a Google Cast device"));
+        }
+        Self::connect_at(device.address, IO_TIMEOUT)
     }
     fn input(&self) -> Input {
         Input::MediaUrl
@@ -347,13 +468,14 @@ impl Renderer for GoogleCast {
         Ok(())
     }
     fn play(&mut self) -> Result<()> {
-        self.media_command("PLAY", json!({}))
+        self.media_command("PLAY", json!({})).map(|_| ())
     }
     fn pause(&mut self) -> Result<()> {
-        self.media_command("PAUSE", json!({}))
+        self.media_command("PAUSE", json!({})).map(|_| ())
     }
     fn seek(&mut self, position: Duration) -> Result<()> {
         self.media_command("SEEK", json!({"currentTime":position.as_secs_f64()}))
+            .map(|_| ())
     }
     fn stop(&mut self) -> Result<()> {
         if self.media_session.is_none() {
@@ -389,24 +511,35 @@ impl Renderer for GoogleCast {
         Ok(())
     }
     fn poll(&mut self) -> Result<Option<Status>> {
-        self.command("receiver-0", RECEIVER, json!({"type":"GET_STATUS"}))?;
-        let reply = self.wait_for(self.request)?;
-        if !reply["status"]["applications"]
-            .as_array()
-            .is_some_and(|apps| {
-                apps.iter().any(|app| {
-                    app["appId"] == "CC1AD845"
-                        && app["sessionId"] == self.session
-                        && app["transportId"] == self.transport
-                })
-            })
-        {
+        if self.session_ended {
             return Err(err("Default Media Receiver session ended"));
         }
-        if self.media_session.is_some() {
-            self.command(&self.transport.clone(), MEDIA, json!({"type":"GET_STATUS"}))?;
-            self.wait_for(self.request)?;
+        let probe = self.probe_app();
+        let result = match probe {
+            Ok(true) => {
+                self.missing_app = 0;
+                self.query_media().map(|_| ())
+            }
+            Ok(false) => {
+                self.missing_app += 1;
+                self.session_ended = self.missing_app >= MISSED_PROBES;
+                Err(err("Default Media Receiver session ended"))
+            }
+            Err(error) => {
+                self.missing_app = 0;
+                Err(error)
+            }
+        };
+        if let Err(error) = result {
+            self.wire = None;
+            self.missed_probes = self.missed_probes.saturating_add(1);
+            return if self.missed_probes >= MISSED_PROBES {
+                Err(error)
+            } else {
+                Ok(None)
+            };
         }
+        self.missed_probes = 0;
         if self.media_failed {
             self.load_mp3()?;
         }
@@ -421,21 +554,58 @@ impl Renderer for GoogleCast {
         status.muted = self.muted;
         Ok(Some(status))
     }
+
+    fn may_play_independently(&self) -> bool {
+        !self.closed && !self.session_ended && !self.session.is_empty()
+    }
+
     fn disconnect(&mut self) -> Result<()> {
-        if self.closed {
+        if !self.may_play_independently() {
+            self.closed = true;
+            self.wire = None;
             return Ok(());
         }
-        self.closed = true;
-        let result = self.send(
-            "receiver-0",
-            RECEIVER,
-            json!({"type":"STOP","sessionId":self.session}),
-        );
+        // Reattach without LAUNCH if a read or write already broke the original socket.
+        if !self.probe_app()? {
+            self.closed = true;
+            self.wire = None;
+            return Ok(());
+        }
+        let mut stopped = self.query_media().is_ok_and(|reply| media_stopped(&reply));
+        if self.media_session.is_some()
+            && (self.wire.is_some() || self.probe_app().unwrap_or(false))
+        {
+            stopped |= self
+                .media_command("STOP", json!({}))
+                .is_ok_and(|reply| media_stopped(&reply));
+        }
+        let app_stopped = (|| {
+            if self.wire.is_none() && !self.probe_app()? {
+                return Ok::<_, Error>(true);
+            }
+            self.command(
+                "receiver-0",
+                RECEIVER,
+                json!({"type":"STOP","sessionId":self.session}),
+            )?;
+            let reply = self.wait_for(self.request)?;
+            Ok(!receiver_apps(&reply)?
+                .iter()
+                .any(|app| app["sessionId"] == self.session))
+        })()
+        .unwrap_or(false);
+        if !stopped && !app_stopped {
+            self.wire = None;
+            return Err(err("Could not confirm that Cast playback stopped"));
+        }
         let _ = self.send(&self.transport.clone(), CONNECTION, json!({"type":"CLOSE"}));
         let _ = self.send("receiver-0", CONNECTION, json!({"type":"CLOSE"}));
-        result
+        self.closed = true;
+        self.wire = None;
+        Ok(())
     }
 }
+
 impl Drop for GoogleCast {
     fn drop(&mut self) {
         if !self.closed {
@@ -472,9 +642,10 @@ fn read_varint(data: &[u8], pos: &mut usize) -> Result<usize> {
     }
     Err(err("Invalid protobuf varint"))
 }
-fn decode_frame(data: &[u8]) -> Result<(String, Vec<u8>)> {
+fn decode_frame(data: &[u8]) -> Result<(String, Vec<u8>, Option<String>)> {
     let mut p = 0;
     let mut namespace = None;
+    let mut source = None;
     let mut payload = None;
     while p < data.len() {
         let tag = read_varint(data, &mut p)?;
@@ -488,6 +659,9 @@ fn decode_frame(data: &[u8]) -> Result<(String, Vec<u8>)> {
                     .checked_add(len)
                     .filter(|n| *n <= data.len())
                     .ok_or_else(|| err("Invalid protobuf length"))?;
+                if tag >> 3 == 2 {
+                    source = Some(String::from_utf8(data[p..end].to_vec()).map_err(err)?);
+                }
                 if tag >> 3 == 4 {
                     namespace = Some(String::from_utf8(data[p..end].to_vec()).map_err(err)?);
                 }
@@ -502,6 +676,7 @@ fn decode_frame(data: &[u8]) -> Result<(String, Vec<u8>)> {
     Ok((
         namespace.ok_or_else(|| err("Missing namespace"))?,
         payload.ok_or_else(|| err("Missing JSON payload"))?,
+        source,
     ))
 }
 
@@ -712,11 +887,8 @@ mod tests {
         wire.write_all(&frame).unwrap();
         wire.flush().unwrap();
     }
-    #[test]
-    fn mock_tls_receiver_commands_and_end() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let mock = thread::spawn(move || {
+    fn mock_config() -> Arc<rustls::ServerConfig> {
+        Arc::new({
             let cert = CertificateDer::from(
                 include_bytes!("../tests/fixtures/google-mock-cert.der").to_vec(),
             );
@@ -724,18 +896,177 @@ mod tests {
                 include_bytes!("../tests/fixtures/google-mock-key.der").to_vec(),
             )
             .unwrap();
-            let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::ServerConfig::builder_with_provider(Arc::new(
                 rustls::crypto::ring::default_provider(),
             ))
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![cert], key)
-            .unwrap();
+            .unwrap()
+        })
+    }
+
+    fn request(wire: &mut impl Read) -> Option<(String, Value)> {
+        let mut len = [0; 4];
+        wire.read_exact(&mut len).ok()?;
+        let mut bytes = vec![0; u32::from_be_bytes(len) as usize];
+        wire.read_exact(&mut bytes).unwrap();
+        let (namespace, payload, _) = decode_frame(&bytes).unwrap();
+        Some((namespace, serde_json::from_slice(&payload).unwrap()))
+    }
+
+    #[test]
+    fn delayed_pong_and_transient_loss_reattach_before_handoff() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let mock = thread::spawn(move || {
+            let config = mock_config();
+            let mut commands = Vec::new();
+            let app =
+                json!({"appId":"CC1AD845","transportId":"transport-1","sessionId":"session-1"});
+            let mut playing = false;
+            for connection in 0..5 {
+                let (tcp, _) = listener.accept().unwrap();
+                if (1..=3).contains(&connection) {
+                    continue; // The original app keeps playing during these socket failures.
+                }
+                tcp.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
+                let mut wire = rustls::StreamOwned::new(
+                    rustls::ServerConnection::new(config.clone()).unwrap(),
+                    tcp,
+                );
+                let mut polls = 0;
+                while let Some((ns, message)) = request(&mut wire) {
+                    let kind = message["type"].as_str().unwrap();
+                    commands.push(format!("{connection} {ns} {kind}"));
+                    if kind == "PING" {
+                        response(&mut wire, HEARTBEAT, json!({"type":"PING"}));
+                    }
+                    let Some(id) = message["requestId"].as_u64() else {
+                        continue;
+                    };
+                    if ns == RECEIVER {
+                        if connection == 0 && polls == 1 {
+                            break; // Lose the TLS read midway through normal playback.
+                        }
+                        let apps = if kind == "STOP" {
+                            assert!(!playing, "media STOP must precede app STOP");
+                            vec![]
+                        } else {
+                            vec![app.clone()]
+                        };
+                        response(
+                            &mut wire,
+                            RECEIVER,
+                            json!({
+                                "type":"RECEIVER_STATUS","requestId":id,"status":{"applications":apps}
+                            }),
+                        );
+                    } else {
+                        if kind == "LOAD" {
+                            playing = true;
+                        }
+                        if kind == "STOP" {
+                            assert_eq!(message["mediaSessionId"], 42);
+                            playing = false;
+                        }
+                        if kind == "GET_STATUS" {
+                            polls += 1;
+                        }
+                        let status = if playing { "PLAYING" } else { "IDLE" };
+                        response(
+                            &mut wire,
+                            MEDIA,
+                            json!({
+                                "type":"MEDIA_STATUS","requestId":id,
+                                "status":[{"mediaSessionId":42,"playerState":status,"currentTime":12.5}]
+                            }),
+                        );
+                        if connection == 0 && kind == "GET_STATUS" {
+                            response(&mut wire, HEARTBEAT, json!({"type":"PONG"}));
+                        }
+                    }
+                }
+            }
+            commands
+        });
+        let mut cast = GoogleCast::connect_at(address, Duration::from_millis(500)).unwrap();
+        cast.load(
+            &Media {
+                queue_id: "continuing-track".into(),
+                url: "http://fixture/track.mp3".into(),
+                mime_type: "audio/mpeg".into(),
+                mp3_url: None,
+                cover_url: None,
+                title: "Track".into(),
+                artist: String::new(),
+                album: String::new(),
+                duration: None,
+            },
+            Duration::ZERO,
+            true,
+        )
+        .unwrap();
+        assert_eq!(cast.poll().unwrap().unwrap().playback, Playback::Playing);
+        println!("Delayed PONG and incoming PING preserved active playback.");
+        for _ in 0..2 {
+            assert!(cast.poll().unwrap().is_none());
+        }
+        assert!(cast.poll().is_err());
+        assert!(cast.may_play_independently());
+        println!("Three failed probes left remote playback ownership in place.");
+        // The remaining offline connection also needs to be tolerated.
+        assert!(cast.poll().is_err());
+        let recovered = cast.poll().unwrap().unwrap();
+        assert_eq!(recovered.playback, Playback::Playing);
+        assert_eq!(recovered.queue_id.as_deref(), Some("continuing-track"));
+        assert_eq!(recovered.position, Duration::from_millis(12_500));
+        cast.disconnect().unwrap();
+        let commands = mock.join().unwrap();
+        assert_eq!(
+            commands
+                .iter()
+                .filter(|line| line.ends_with(" LAUNCH"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            commands
+                .iter()
+                .filter(|line| line.ends_with(" LOAD"))
+                .count(),
+            1
+        );
+        assert!(
+            commands
+                .iter()
+                .any(|line| line == &format!("0 {HEARTBEAT} PONG"))
+        );
+        assert!(
+            commands
+                .iter()
+                .any(|line| line == &format!("4 {MEDIA} STOP"))
+        );
+        assert!(
+            commands
+                .iter()
+                .any(|line| line == &format!("4 {RECEIVER} STOP"))
+        );
+        println!(
+            "Reattached original media session without loading, then confirmed media and app STOP."
+        );
+    }
+
+    #[test]
+    fn mock_tls_receiver_commands_and_end() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let mock = thread::spawn(move || {
             let (tcp, _) = listener.accept().unwrap();
             tcp.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
             let mut wire = rustls::StreamOwned::new(
-                rustls::ServerConnection::new(Arc::new(config)).unwrap(),
+                rustls::ServerConnection::new(mock_config()).unwrap(),
                 tcp,
             );
             let mut commands = Vec::new();
@@ -748,7 +1079,7 @@ mod tests {
                 }
                 let mut bytes = vec![0; u32::from_be_bytes(len) as usize];
                 wire.read_exact(&mut bytes).unwrap();
-                let (ns, payload) = decode_frame(&bytes).unwrap();
+                let (ns, payload, _) = decode_frame(&bytes).unwrap();
                 let v: Value = serde_json::from_slice(&payload).unwrap();
                 let kind = v["type"].as_str().unwrap().to_owned();
                 commands.push((ns.clone(), v.clone()));
@@ -853,9 +1184,9 @@ mod tests {
         assert_eq!(status.volume, Some(0.4));
         assert_eq!(status.muted, Some(true));
         assert_eq!(cast.poll().unwrap().unwrap().playback, Playback::Ended);
-        assert!(cast.poll().is_err()); // Receiver app vanished while TLS remains open.
-        cast.stop().unwrap();
-        cast.disconnect().unwrap();
+        assert!(cast.poll().unwrap().is_none()); // One missing status cannot trigger hand-back.
+        cast.closed = true;
+        cast.wire = None;
         drop(cast);
         let commands = mock.join().unwrap();
         let loads: Vec<_> = commands
@@ -877,24 +1208,6 @@ mod tests {
                 .iter()
                 .any(|(_, v)| v["type"] == "SEEK" && v["currentTime"].as_f64() == Some(12.0))
         );
-    }
-    #[test]
-    fn transport_loss_is_reported() {
-        let mut cast = GoogleCast {
-            wire: Box::new(std::io::Cursor::new(Vec::<u8>::new())),
-            transport: String::new(),
-            session: String::new(),
-            media_session: None,
-            request: 0,
-            queue_id: None,
-            status: None,
-            fallback_load: None,
-            media_failed: false,
-            volume: None,
-            muted: None,
-            closed: true,
-        };
-        assert!(cast.receive().is_err());
     }
     #[test]
     fn dns_parser_rejects_pointer_loop_and_malformed_frame() {
