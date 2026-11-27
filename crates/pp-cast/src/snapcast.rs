@@ -7,11 +7,11 @@
 //! server host on port 4953, and the stream ID defaults to `Patina`.
 use std::{
     io::{BufRead, BufReader, Write},
-    net::{SocketAddr, TcpStream},
+    net::{SocketAddr, SocketAddrV6, TcpStream},
     time::{Duration, Instant},
 };
 
-use mdns_sd::{ServiceDaemon, ServiceEvent};
+use mdns_sd::{ScopedIp, ServiceDaemon, ServiceEvent};
 use serde_json::{json, Value};
 
 use crate::{
@@ -54,7 +54,16 @@ fn rpc(address: SocketAddr, method: &str, params: Value) -> Result<Value> {
     )
     .map_err(|e| failure("control write", e))?;
     let mut reader = BufReader::new(socket);
+    let deadline = Instant::now() + IO_TIMEOUT;
     loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(Error("Snapcast control response timed out".into()));
+        }
+        reader
+            .get_ref()
+            .set_read_timeout(Some(remaining))
+            .map_err(|e| failure("control timeout", e))?;
         let mut line = String::new();
         let count = (&mut reader)
             .take(MAX_RPC_LINE)
@@ -101,11 +110,19 @@ fn browse(timeout: Duration) -> Result<Vec<Device>> {
         match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
             Ok(ServiceEvent::ServiceResolved(info)) => {
                 for ip in info.get_addresses() {
-                    if ip.is_unspecified() {
+                    if ip.to_ip_addr().is_unspecified() {
                         continue;
                     }
                     // Snapcast advertises its audio-client port; JSON-RPC defaults to 1705.
-                    let address = SocketAddr::new(*ip, 1705);
+                    let address = match ip {
+                        ScopedIp::V6(v6) => SocketAddr::V6(SocketAddrV6::new(
+                            *v6.addr(),
+                            1705,
+                            0,
+                            v6.scope_id().index,
+                        )),
+                        _ => SocketAddr::new(ip.to_ip_addr(), 1705),
+                    };
                     if devices.iter().any(|d: &Device| d.address == address) {
                         continue;
                     }
@@ -117,9 +134,12 @@ fn browse(timeout: Duration) -> Result<Vec<Device>> {
                     });
                 }
             }
-            Ok(ServiceEvent::SearchStopped(_)) | Err(mdns_sd::Error::Again) => break,
+            Ok(ServiceEvent::SearchStopped(_)) => break,
             Ok(_) => {}
             Err(error) => {
+                if !receiver.is_disconnected() {
+                    break;
+                }
                 let _ = daemon.stop_browse(SERVICE);
                 let _ = daemon.shutdown();
                 return Err(failure("discovery", error));
@@ -200,8 +220,13 @@ impl Snapcast {
 
 impl Renderer for Snapcast {
     fn discover(timeout: Duration) -> Result<Vec<Device>> {
-        let mut devices = browse(timeout)?;
-        if let Some(address) = configured_socket("PATINA_SNAPCAST_SERVER")? {
+        let configured = configured_socket("PATINA_SNAPCAST_SERVER")?;
+        let mut devices = match browse(timeout) {
+            Ok(devices) => devices,
+            Err(_) if configured.is_some() => Vec::new(),
+            Err(error) => return Err(error),
+        };
+        if let Some(address) = configured {
             if !devices.iter().any(|d| d.address == address) {
                 devices.push(Device {
                     id: format!("snapcast:{address}"),
@@ -218,8 +243,9 @@ impl Renderer for Snapcast {
         if device.protocol != Protocol::Snapcast {
             return Err(Error("Not a Snapcast device".into()));
         }
-        let source = configured_socket("PATINA_SNAPCAST_SOURCE")?
-            .unwrap_or(SocketAddr::new(device.address.ip(), 4953));
+        let mut default_source = device.address;
+        default_source.set_port(4953);
+        let source = configured_socket("PATINA_SNAPCAST_SOURCE")?.unwrap_or(default_source);
         let stream_id = std::env::var("PATINA_SNAPCAST_STREAM").unwrap_or_else(|_| "Patina".into());
         let mut result = Self {
             device: device.clone(),
@@ -439,6 +465,49 @@ mod tests {
         assert_eq!(renderer.position, Duration::from_secs(3));
         renderer.stop().unwrap();
         assert!(renderer.audio.is_none());
+    }
+
+    #[test]
+    fn pause_and_seek_replace_the_source_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let worker = thread::spawn(move || {
+            for expected in [1u8, 2, 3] {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut bytes = Vec::new();
+                stream.read_to_end(&mut bytes).unwrap();
+                assert_eq!(bytes, [expected, 0, expected, 0]);
+            }
+        });
+        let device = Device {
+            id: "test".into(),
+            name: "test".into(),
+            protocol: Protocol::Snapcast,
+            address,
+        };
+        let mut renderer = Snapcast {
+            device,
+            source: address,
+            stream_id: "Patina".into(),
+            audio: None,
+            queue_id: None,
+            position: Duration::ZERO,
+            playing: false,
+            volume: 1.0,
+            muted: false,
+        };
+        renderer.load(&media("one"), Duration::ZERO, true).unwrap();
+        renderer.push_pcm(&[1, 1]).unwrap();
+        renderer.pause().unwrap();
+        renderer.play().unwrap();
+        renderer.push_pcm(&[2, 2]).unwrap();
+        renderer.seek(Duration::from_secs(5)).unwrap();
+        renderer.push_pcm(&[3, 3]).unwrap();
+        renderer.stop().unwrap();
+        worker.join().unwrap();
     }
 
     #[test]
