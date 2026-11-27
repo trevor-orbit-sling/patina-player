@@ -98,3 +98,6 @@ pub trait Renderer: Send {
 
     fn disconnect(&mut self) -> Result<()>;
 }
+
+mod google;
+pub use google::GoogleCast;

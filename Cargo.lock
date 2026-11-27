@@ -5812,6 +5812,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pp-cast"
+version = "0.1.0"
+dependencies = [
+ "rustls",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "pp-desktop"
 version = "0.1.0"
 dependencies = [
