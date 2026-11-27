@@ -42,6 +42,7 @@ use crate::{
 
 const SERVICE: &str = "_sendspin-server._tcp.local.";
 const CLIENT_NAME: &str = "Patina Player";
+const SOURCE_ROLE: &str = "source@v1";
 const MAX_PCM_CHUNK_FRAMES: usize = PCM_RATE as usize / 10; // 100 ms; spec allows 5–150 ms.
 const PCM_QUEUE_CHUNKS: usize = 16; // bounded to 1.6 s of queued audio.
 const SENTINEL_PSK: [u8; 32] = [
@@ -693,16 +694,33 @@ async fn session_loop(
     session: &Session<'_>,
 ) {
     let mut retry = Duration::from_millis(500);
+    // Both generations report the same protocol version. 10.2 silently drops
+    // the source role without the support object; strict 11 rejects it up front.
+    let mut legacy_source_hello = true;
     let url = format!("ws://{}{}", server.address, server.path);
     while !session.shutdown.load(Ordering::SeqCst) {
         session.waiting.store(true, Ordering::SeqCst);
         let started = Instant::now();
-        if let Ok(Ok((socket, _))) =
-            tokio::time::timeout(Duration::from_secs(5), connect_async(&url)).await
-        {
-            // Keep the same identity across reconnects. An offline Music Assistant
-            // must not release the output while the operator is configuring it.
-            let _ = connected(socket, &identity, &commands, session).await;
+        tracing::info!(address = %server.address, "Connecting to Sendspin server");
+        match tokio::time::timeout(Duration::from_secs(5), connect_async(&url)).await {
+            Ok(Ok((socket, _))) => {
+                tracing::info!(address = %server.address, "Sendspin WebSocket connected");
+                // Reconnect with the same identity and retain output ownership during setup.
+                match connected(
+                    socket,
+                    &identity,
+                    &commands,
+                    session,
+                    &mut legacy_source_hello,
+                )
+                .await
+                {
+                    Ok(()) => tracing::info!("Sendspin connection closed"),
+                    Err(error) => tracing::info!(%error, "Sendspin session ended with an error"),
+                }
+            }
+            Ok(Err(error)) => tracing::info!(%error, "Sendspin WebSocket connection failed"),
+            Err(_) => tracing::info!("Sendspin WebSocket connection timed out"),
         }
         if started.elapsed() >= Duration::from_secs(10) {
             retry = Duration::from_millis(500);
@@ -724,6 +742,7 @@ async fn connected(
     identity: &Identity,
     commands: &Receiver<Command>,
     session: &Session<'_>,
+    legacy_source_hello: &mut bool,
 ) -> Result<()> {
     let Session {
         desired_playing,
@@ -748,9 +767,14 @@ async fn connected(
     let server_init_bytes = recv_text(&mut stream).await?;
     let server_init: Value = serde_json::from_slice(&server_init_bytes).map_err(err)?;
     if msg_type(&server_init) == Some("server/error") {
+        let reason = match server_init["payload"]["reason"].as_str() {
+            Some("unsupported_version") => "unsupported version",
+            Some("unsupported_suite") => "unsupported cipher suite",
+            Some("malformed") => "malformed request",
+            _ => "unknown reason",
+        };
         return Err(Error(format!(
-            "Sendspin server rejected client init: {}",
-            payload(&server_init)
+            "Sendspin server rejected client/init: {reason}"
         )));
     }
     if msg_type(&server_init) != Some("server/init")
@@ -836,26 +860,40 @@ async fn connected(
     if msg_type(&server_hello) != Some("server/hello") {
         return Err(Error("expected Sendspin server/hello".into()));
     }
-    let codecs = server_hello["payload"]["source@v1_support"]["supported_codecs"]
-        .as_array()
-        .ok_or_else(|| Error("Sendspin server does not advertise source@v1 support".into()))?;
-    if !codecs.iter().any(|codec| codec.as_str() == Some("pcm")) {
-        return Err(Error(
-            "Sendspin server does not advertise the required PCM source codec".into(),
-        ));
+    let codecs = server_hello["payload"]["source@v1_support"]["supported_codecs"].as_array();
+    let pcm = codecs.is_some_and(|codecs| codecs.iter().any(|codec| codec == "pcm"));
+    tracing::info!(
+        source_role = codecs.is_some(),
+        pcm,
+        "Received Sendspin server/hello"
+    );
+    if !pcm {
+        let reason = if codecs.is_none() {
+            "Sendspin server does not advertise source@v1 support"
+        } else {
+            "Sendspin server does not advertise the required PCM source codec"
+        };
+        return Err(Error(reason.into()));
     }
-    let client_hello = json!({
-        "type":"client/hello",
-        "payload": {
-            "name": CLIENT_NAME,
-            "device_info": {"product_name":"Patina Player", "manufacturer":"Patina", "software_version":env!("CARGO_PKG_VERSION")},
-            "supported_roles":["source@v1"],
-            "supported_pair_methods":{"pairing_psk":{"locations":["operator"]}},
-            "unpaired_access":{"enabled":true}
+    let legacy = *legacy_source_hello;
+    send_encrypted_json(&mut sink, &mut transport, &client_hello(legacy)).await?;
+    tracing::info!(
+        role = SOURCE_ROLE,
+        legacy_source_support = legacy,
+        "Sent Sendspin client/hello"
+    );
+    let Some(mut activation) = recv_encrypted_json_or_close(&mut stream, &mut transport).await?
+    else {
+        if legacy {
+            *legacy_source_hello = false;
+            tracing::info!(
+                "Sendspin server closed after legacy hello; retrying with the current hello"
+            );
         }
-    });
-    send_encrypted_json(&mut sink, &mut transport, &client_hello).await?;
-    let mut activation = recv_encrypted_json(&mut stream, &mut transport).await?;
+        return Err(Error(
+            "Sendspin server closed before activating the source".into(),
+        ));
+    };
     if msg_type(&activation) != Some("server/activate") {
         return Err(Error("expected Sendspin server/activate".into()));
     }
@@ -865,6 +903,11 @@ async fn connected(
         server_id: &server_id,
         session,
     };
+    log_activation(
+        &activation,
+        activation_has_source(&activation),
+        has_activity(&activation, "playback"),
+    );
     if has_activity(&activation, "pairing") {
         if matched_category != "pr" {
             return Err(Error(
@@ -885,6 +928,7 @@ async fn connected(
             .paired
             .store(matched_category == "lt", Ordering::Release);
         if matched_category == "lt" {
+            tracing::info!("Sendspin paired connection authenticated");
             remember_pairing_peer(session.identity_file, session.device_id, &server_id)?;
         }
     }
@@ -899,7 +943,7 @@ async fn connected(
     let mut queue_id: Option<String> = None;
     let mut opened = false;
     let mut source_active = active;
-    session.approved.store(source_active, Ordering::Release);
+    set_source_approved(session, source_active);
     let mut playback_active = has_activity(&activation, "playback");
     let mut volume = 1.0;
     let mut muted = false;
@@ -915,6 +959,7 @@ async fn connected(
                     &json!({"type":"client-stream/end","payload":{"roles":["source"]}}),
                 )
                 .await?;
+                tracing::info!("Sendspin source stream stopped for disconnect");
             }
             if session.paired.load(Ordering::Acquire)
                 && load_long_term_psk(session.identity_file, &server_id)?.is_none()
@@ -938,6 +983,7 @@ async fn connected(
                             &json!({"type":"client-stream/end","payload":{"roles":["source"]}}),
                         )
                         .await?;
+                        tracing::info!("Sendspin source stream stopped for disconnect");
                     }
                     return Ok(());
                 }
@@ -961,6 +1007,7 @@ async fn connected(
                             &json!({"type":"client-stream/end","payload":{"roles":["source"]}}),
                         )
                         .await?;
+                        tracing::info!("Sendspin source stream stopped by Patina");
                         opened = false;
                     }
                     if is_stop {
@@ -1047,12 +1094,16 @@ async fn connected(
                 match msg_type(&message) {
                     Some("server/time") => {}
                     Some("server/command") => {
-                        if source_active && playback_active && message["payload"]["source"]["command"].as_str() == Some("start") && !opened {
+                        // aiosendspin 10.2 (MA 2.10) uses playback activity for
+                        // output groups. It can start a capture-only role without it.
+                        if source_active && (playback_active || legacy) && message["payload"]["source"]["command"].as_str() == Some("start") && !opened {
                             send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/start","payload":{"source":{"codec":"pcm","sample_rate":PCM_RATE,"channels":PCM_CHANNELS,"bit_depth":16}}})).await?;
+                            tracing::info!(sample_rate = PCM_RATE, channels = PCM_CHANNELS, "Sendspin source stream started");
                             opened = true;
                             waiting.store(false, Ordering::SeqCst);
                         } else if message["payload"]["source"]["command"].as_str() == Some("stop") && opened {
                             send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/end","payload":{"roles":["source"]}})).await?;
+                            tracing::info!("Sendspin source stream stopped");
                             opened = false;
                             pending.clear();
                             waiting.store(true, Ordering::SeqCst);
@@ -1068,7 +1119,8 @@ async fn connected(
                         ).await?;
                         source_active = activation_has_source(&activation);
                         playback_active = has_activity(&activation, "playback");
-                        session.approved.store(source_active, Ordering::Release);
+                        log_activation(&activation, source_active, playback_active);
+                        set_source_approved(session, source_active);
                         if source_active && announced {
                             send_encrypted_json(&mut sink, &mut transport,
                                 &json!({"type":"client/state","payload":{"available":true,"source":{"signal":"present"}}})).await?;
@@ -1077,28 +1129,33 @@ async fn connected(
                     }
                     Some("server/activate") => {
                         let had_source = source_active;
+                        let had_playback = playback_active;
                         let roles = message["payload"]["active_roles"].as_array();
                         if let Some(roles) = roles {
-                            source_active = roles.iter().any(|role| role.as_str() == Some("source@v1"));
+                            source_active = roles.iter().any(|role| role.as_str() == Some(SOURCE_ROLE));
                         }
                         if let Some(activities) = message["payload"]["activities"].as_array() {
                             playback_active = activities.iter().any(|activity| activity.as_str() == Some("playback"));
                         }
-                        session.approved.store(source_active, Ordering::Release);
+                        log_activation(&message, source_active, playback_active);
+                        set_source_approved(session, source_active);
                         if announced && !had_source && source_active {
                             send_encrypted_json(&mut sink, &mut transport,
                                 &json!({"type":"client/state","payload":{"available":true,"source":{"signal":"present"}}})).await?;
                         }
-                        if !source_active || !playback_active {
+                        let source_revoked = !source_active || (had_playback && !playback_active);
+                        if source_revoked {
                             waiting.store(true, Ordering::SeqCst);
                         }
-                        if (!source_active || !playback_active) && opened {
+                        if source_revoked && opened {
                             send_encrypted_json(&mut sink, &mut transport, &json!({"type":"client-stream/end","payload":{"roles":["source"]}})).await?;
+                            tracing::info!("Sendspin source stream stopped");
                             opened = false;
                             pending.clear();
                         }
                     }
                     Some("server/unpair") => {
+                        tracing::info!("Sendspin server removed the pairing");
                         remove_long_term_psk(session.identity_file, &server_id)?;
                         session.paired.store(false, Ordering::Release);
                         send_encrypted_json(
@@ -1184,6 +1241,7 @@ impl PairingContext<'_> {
                 "The Sendspin server did not offer token pairing".into(),
             ));
         }
+        tracing::info!("Sendspin token pairing started");
         let long_term_psk = random_secret()?;
         send_encrypted_json(
             sink,
@@ -1215,6 +1273,7 @@ impl PairingContext<'_> {
             )
             .await?;
         self.session.paired.store(true, Ordering::Release);
+        tracing::info!("Sendspin token pairing complete; saved long-term credential");
         Ok(result)
     }
 
@@ -1319,6 +1378,19 @@ where
     S: StreamExt<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>>
         + Unpin,
 {
+    recv_encrypted_json_or_close(stream, transport)
+        .await?
+        .ok_or_else(|| Error("Sendspin websocket closed".into()))
+}
+
+async fn recv_encrypted_json_or_close<S>(
+    stream: &mut S,
+    transport: &mut TransportState,
+) -> Result<Option<Value>>
+where
+    S: StreamExt<Item = std::result::Result<Message, tokio_tungstenite::tungstenite::Error>>
+        + Unpin,
+{
     loop {
         match tokio::time::timeout(Duration::from_secs(5), stream.next())
             .await
@@ -1331,8 +1403,9 @@ where
                 if plain.first() != Some(&0) {
                     return Err(Error("expected encrypted Sendspin JSON message".into()));
                 }
-                return serde_json::from_slice(&plain[1..]).map_err(err);
+                return serde_json::from_slice(&plain[1..]).map(Some).map_err(err);
             }
+            Message::Close(_) => return Ok(None),
             Message::Ping(_) | Message::Pong(_) => {}
             _ => {
                 return Err(Error(
@@ -1349,10 +1422,45 @@ fn has_activity(activation: &Value, activity: &str) -> bool {
         .is_some_and(|activities| activities.iter().any(|value| value == activity))
 }
 
+fn client_hello(legacy: bool) -> Value {
+    let mut hello = json!({
+        "type": "client/hello",
+        "payload": {
+            "name": CLIENT_NAME,
+            "device_info": {"product_name":"Patina Player", "manufacturer":"Patina", "software_version":env!("CARGO_PKG_VERSION")},
+            "supported_roles": [SOURCE_ROLE],
+            "supported_pair_methods": {"pairing_psk":{"locations":["operator"]}},
+            "unpaired_access": {"enabled":true}
+        }
+    });
+    if legacy {
+        hello["payload"]["source@v1_support"] = json!({"features": {"line_sense": true}});
+    }
+    hello
+}
+
+fn log_activation(activation: &Value, source_active: bool, playback_active: bool) {
+    tracing::info!(
+        source_active,
+        playback_active,
+        pairing = has_activity(activation, "pairing"),
+        "Received Sendspin server/activate"
+    );
+}
+
+fn set_source_approved(session: &Session<'_>, approved: bool) {
+    let previously_approved = session.approved.swap(approved, Ordering::AcqRel);
+    if approved && !previously_approved {
+        tracing::info!("Sendspin source approved; waiting for the server to select the input");
+    } else if !approved && previously_approved {
+        tracing::info!("Sendspin source approval revoked");
+    }
+}
+
 fn activation_has_source(activation: &Value) -> bool {
     activation["payload"]["active_roles"]
         .as_array()
-        .is_some_and(|roles| roles.iter().any(|role| role.as_str() == Some("source@v1")))
+        .is_some_and(|roles| roles.iter().any(|role| role.as_str() == Some(SOURCE_ROLE)))
 }
 
 async fn sync_clock_burst<S, R>(
@@ -1488,13 +1596,6 @@ fn msg_type(message: &Value) -> Option<&str> {
     message.get("type")?.as_str()
 }
 
-fn payload(message: &Value) -> String {
-    message
-        .get("payload")
-        .map(Value::to_string)
-        .unwrap_or_default()
-}
-
 fn is_absolute_path(path: &str) -> bool {
     path.starts_with('/') && !path.starts_with("//") && !path.contains(['?', '#', '\\'])
 }
@@ -1507,6 +1608,20 @@ fn err(error: impl std::fmt::Display) -> Error {
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn advertises_a_capture_only_source_with_support_fields() {
+        let hello = client_hello(true);
+        assert_eq!(hello["payload"]["supported_roles"], json!(["source@v1"]));
+        assert_eq!(
+            hello["payload"]["source@v1_support"],
+            json!({"features": {"line_sense": true}})
+        );
+        assert!(hello["payload"].get("player@v1_support").is_none());
+        let current = client_hello(false);
+        assert_eq!(current["payload"]["supported_roles"], json!(["source@v1"]));
+        assert!(current["payload"].get("source@v1_support").is_none());
+    }
 
     #[test]
     fn source_audio_is_big_endian_timestamp_and_little_endian_i16_stereo() {
