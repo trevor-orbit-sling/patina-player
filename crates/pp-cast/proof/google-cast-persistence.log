@@ -1,0 +1,22 @@
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just quick pp-cast
+test google::tests::delayed_pong_and_transient_loss_reattach_before_handoff ... ok
+test google::tests::playing_heartbeat_and_idle_reattach_keep_one_socket_until_stop ... ok
+test google::tests::silent_cast_receiver_is_lost_only_after_three_heartbeat_periods ... ok
+test google::tests::slow_load_and_superseded_status_never_retry_or_advance ... ok
+test result: ok. 19 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 15.67s
+
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just cargo test -p pp-cast three_minutes_of_cast_playback_keeps_one_tls_connection -- --ignored --nocapture
+Machine load during the mock: 2.29, 2.54, 2.97 (uptime)
+180 seconds playing: 1 TLS connection, 1 LOAD, 35 sender PINGs, 31 PONG replies, 12 skipped status replies, 4 binary-only liveness messages.
+test google::tests::three_minutes_of_cast_playback_keeps_one_tls_connection ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 180.46s
+
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just cargo test -p pp-cast delayed_pong_and_transient_loss_reattach_before_handoff -- --nocapture
+Delayed PONG and incoming PING preserved active playback.
+Socket failures inside the heartbeat window did not report loss.
+Reattached original media session without loading, then confirmed media and app STOP.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.79s
+
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just cargo test -p pp-app player::network::tests -- --nocapture
+A volume command timeout left Cast playback and status polling on the receiver.
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 55 filtered out; finished in 2.70s

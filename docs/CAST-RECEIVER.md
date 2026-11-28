@@ -18,6 +18,8 @@ Patina and Patina with lyrics require an HTTPS music server. When the active ser
 
 While connected, use **Stop casting** in Play on, Now Playing, or Settings → Casting. Patina stops the remote session and returns to the same track and position on this computer, paused. If the TV app is reachable but playback drops out, **Retry track** loads the same track at the last known position.
 
+The sender keeps one TLS connection while the receiver is responding. It sends a platform PING every five seconds and treats any incoming Cast message as a sign the receiver is still reachable. After 15 seconds without traffic, it reconnects and looks for the existing app and media session. Rejoining a session preserves its playback position and sends no new LOAD.
+
 Keep the existing music metadata (`metadataType: 3`, `title`, `artist`, `albumName`, `images[].url`). Send optional fields on **`media.customData`** for each item, including a retry in a different format. Report the quality actually playing.
 
 ```json
@@ -60,6 +62,8 @@ The three font families and their SIL Open Font Licences ship in [receiver asset
 From the repo root, run `python3 -m http.server --bind 127.0.0.1 8080` and open `http://127.0.0.1:8080/cast-receiver/index.html?mock`. The mock cycles two local sleeves every 16 seconds. Right Arrow advances and Space toggles pause. Append `&scene=paused`, `idle`, `long`, `pale`, `dark` or `lyrics` to select a fixture. For a specific lyric moment, add `&scene=lyrics&at=94` to `?mock` (seconds). Add `&cover=pale` or `&cover=dark` to check another sleeve.
 
 Run `python3 cast-receiver/proof/verify.py` with Chromium and browser-harness installed to regenerate the [TV screenshots](../cast-receiver/proof/README.md). The test serves the registered sub-path on loopback using a fresh headless profile. Real-device verification requires the hosted page, sender configuration and Trevor’s registered Chromecast.
+
+Run `just cargo test -p pp-cast three_minutes_of_cast_playback_keeps_one_tls_connection -- --ignored --nocapture` for the three-minute CastV2 TLS mock. The test checks that delayed status and non-heartbeat traffic keep the same connection and media session.
 
 ### Mock artwork and licence
 

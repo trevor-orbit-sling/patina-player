@@ -28,6 +28,7 @@ const IO_TIMEOUT: Duration = Duration::from_secs(3);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(35);
 const CUSTOM_LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
+const HEARTBEAT_TIMEOUT: Duration = HEARTBEAT_INTERVAL.saturating_mul(3);
 const MISSED_PROBES: u8 = 3;
 type CastWire = rustls::StreamOwned<rustls::ClientConnection, TcpStream>;
 fn err(e: impl std::fmt::Display) -> Error {
@@ -80,14 +81,21 @@ impl ServerCertVerifier for CastVerifier {
     }
 }
 
-/// A single CastV2 Default Media Receiver session.
+enum Reply {
+    Command,
+    ReceiverStatus,
+    MediaStatus,
+}
+
+/// One CastV2 receiver session, including any transport reconnects.
 pub struct GoogleCast {
     wire: Option<CastWire>,
     incoming: Vec<u8>,
     address: SocketAddr,
     timeout: Duration,
     next_heartbeat: Instant,
-    missed_probes: u8,
+    last_received: Instant,
+    wire_opened: Instant,
     missing_app: u8,
     missing_media: u8,
     app_link_closed: bool,
@@ -177,7 +185,10 @@ impl GoogleCast {
                 }
             }
         };
-        let value: Value = serde_json::from_slice(&payload).map_err(err)?;
+        self.last_received = Instant::now();
+        // Unknown namespaces can carry binary or non-JSON messages. They still
+        // prove that the receiver is alive.
+        let value: Value = serde_json::from_slice(&payload).unwrap_or(Value::Null);
         if namespace == HEARTBEAT && value["type"] == "PING" {
             self.send(
                 source.as_deref().unwrap_or("receiver-0"),
@@ -296,6 +307,11 @@ impl GoogleCast {
     }
 
     fn heartbeat(&mut self, now: Instant) -> Result<()> {
+        if now >= self.heartbeat_deadline() {
+            self.wire = None;
+            tracing::info!("Cast transport received no messages for three heartbeats");
+            return Err(err("Cast heartbeat timed out"));
+        }
         if now >= self.next_heartbeat {
             self.send("receiver-0", HEARTBEAT, json!({"type":"PING"}))?;
             self.next_heartbeat = now + HEARTBEAT_INTERVAL;
@@ -303,9 +319,13 @@ impl GoogleCast {
         Ok(())
     }
 
+    fn heartbeat_deadline(&self) -> Instant {
+        self.last_received.max(self.wire_opened) + HEARTBEAT_TIMEOUT
+    }
+
     fn wait_for_timeout(&mut self, request: u64, timeout: Duration) -> Result<Value> {
         let reply = self
-            .wait_for_reply(request, timeout, false)?
+            .wait_for_reply(request, timeout, Reply::Command)?
             .ok_or_else(|| err("Cast receiver did not respond in time"))?;
         if matches!(
             reply["type"].as_str(),
@@ -320,7 +340,7 @@ impl GoogleCast {
         &mut self,
         request: u64,
         timeout: Duration,
-        media_query: bool,
+        expected: Reply,
     ) -> Result<Option<Value>> {
         let deadline = Instant::now() + timeout;
         for _ in 0..128 {
@@ -329,7 +349,9 @@ impl GoogleCast {
                 break;
             }
             self.heartbeat(now)?;
-            let wake = deadline.min(self.next_heartbeat);
+            let wake = deadline
+                .min(self.next_heartbeat)
+                .min(self.heartbeat_deadline());
             if let Some(wire) = &self.wire {
                 wire.sock
                     .set_read_timeout(Some(
@@ -342,26 +364,34 @@ impl GoogleCast {
                 // Preserve a partial frame across heartbeat wakeups.
                 continue;
             };
-            if self.app_link_closed && (media_query || self.load_request == Some(request)) {
+            if self.app_link_closed
+                && (matches!(expected, Reply::MediaStatus) || self.load_request == Some(request))
+            {
                 return Ok(None);
             }
             let id = value["requestId"].as_u64();
-            let media_broadcast = media_query
-                && id.unwrap_or(0) == 0
-                && value["type"] == "MEDIA_STATUS"
-                && value["status"].as_array().is_some_and(|statuses| {
-                    statuses.is_empty()
-                        || statuses.iter().any(|status| {
-                            self.media_session.is_some_and(|session| {
-                                status["mediaSessionId"].as_i64() == Some(session)
+            let broadcast = id.unwrap_or(0) == 0
+                && match expected {
+                    Reply::ReceiverStatus => {
+                        receiver_apps(&value).is_ok_and(|apps| self.find_app(apps).is_some())
+                    }
+                    Reply::MediaStatus => {
+                        value["type"] == "MEDIA_STATUS"
+                            && value["status"].as_array().is_some_and(|statuses| {
+                                statuses.is_empty()
+                                    || statuses.iter().any(|status| {
+                                        self.media_session.is_some_and(|session| {
+                                            status["mediaSessionId"].as_i64() == Some(session)
+                                        })
+                                    })
                             })
-                        })
-                });
-            if id == Some(request) || media_broadcast {
+                    }
+                    Reply::Command => false,
+                };
+            if id == Some(request) || broadcast {
                 return Ok(Some(value));
             }
         }
-        // The media channel can be silent while the platform remains reachable.
         Ok(None)
     }
 
@@ -388,7 +418,7 @@ impl GoogleCast {
         let request = self.request + 1;
         self.load_request = Some(request);
         self.command(&self.transport.clone(), MEDIA, payload)?;
-        let reply = self.wait_for_reply(request, LOAD_TIMEOUT, false)?;
+        let reply = self.wait_for_reply(request, LOAD_TIMEOUT, Reply::Command)?;
         match reply.as_ref().and_then(|reply| reply["type"].as_str()) {
             Some("MEDIA_STATUS" | "LOAD_FAILED" | "ERROR") => Ok(!self.media_failed),
             Some(_) | None => {
@@ -439,6 +469,8 @@ impl GoogleCast {
         .map_err(err)?;
         self.incoming.clear();
         self.wire = Some(rustls::StreamOwned::new(conn, tcp));
+        self.wire_opened = Instant::now();
+        self.app_link_closed = !self.session.is_empty();
         self.send("receiver-0", CONNECTION, json!({"type":"CONNECT"}))?;
         self.next_heartbeat = Instant::now();
         Ok(())
@@ -450,13 +482,15 @@ impl GoogleCast {
         launch_timeout: Duration,
         screen: TvScreen,
     ) -> Result<Self> {
+        let now = Instant::now();
         let mut cast = Self {
             wire: None,
             incoming: Vec::new(),
             address,
             timeout,
-            next_heartbeat: Instant::now(),
-            missed_probes: 0,
+            next_heartbeat: now,
+            last_received: now,
+            wire_opened: now,
             missing_app: 0,
             missing_media: 0,
             app_link_closed: false,
@@ -512,7 +546,7 @@ impl GoogleCast {
             RECEIVER,
             json!({"type":"LAUNCH","appId":app_id}),
         )?;
-        let Some(reply) = self.wait_for_reply(self.request, timeout, false)? else {
+        let Some(reply) = self.wait_for_reply(self.request, timeout, Reply::Command)? else {
             self.wire = None;
             return Err(err("Cast receiver launch did not respond in time"));
         };
@@ -537,32 +571,38 @@ impl GoogleCast {
         Ok(())
     }
 
-    /// Query the receiver before linking a new TLS socket to the original app.
-    fn probe_app(&mut self) -> Result<bool> {
-        let new_socket = self.wire.is_none();
-        if new_socket {
-            self.open_wire()?;
-        }
-        self.command("receiver-0", RECEIVER, json!({"type":"GET_STATUS"}))?;
-        let reply = self.wait_for(self.request)?;
-        let apps = receiver_apps(&reply)?;
-        let Some(app) = apps
-            .iter()
+    fn find_app<'a>(&self, apps: &'a [Value]) -> Option<&'a Value> {
+        apps.iter()
             .find(|app| app["appId"] == self.app_id && app["sessionId"] == self.session)
             .or_else(|| {
                 (self.app_id == PATINA_APP)
                     .then(|| apps.iter().find(|app| app["appId"] == PATINA_APP))
                     .flatten()
             })
+    }
+
+    /// Query the platform before linking a new TLS socket to the existing app.
+    /// A missing reply says nothing about the running app or transport.
+    fn probe_app(&mut self) -> Result<Option<bool>> {
+        if self.wire.is_none() {
+            self.open_wire()?;
+            tracing::info!("Reopened Cast transport to rejoin the existing session");
+        }
+        self.command("receiver-0", RECEIVER, json!({"type":"GET_STATUS"}))?;
+        let Some(reply) = self.wait_for_reply(self.request, self.timeout, Reply::ReceiverStatus)?
         else {
-            return Ok(false);
+            return Ok(None);
         };
-        let transport = app["transportId"]
-            .as_str()
-            .ok_or_else(|| err("Missing Cast transport"))?;
-        let session = app["sessionId"]
-            .as_str()
-            .ok_or_else(|| err("Missing Cast session"))?;
+        let Ok(apps) = receiver_apps(&reply) else {
+            return Ok(None);
+        };
+        let Some(app) = self.find_app(apps) else {
+            return Ok(Some(false));
+        };
+        let Some((transport, session)) = app["transportId"].as_str().zip(app["sessionId"].as_str())
+        else {
+            return Ok(None);
+        };
         let restarted = session != self.session;
         if restarted {
             self.session = session.into();
@@ -571,7 +611,7 @@ impl GoogleCast {
             self.current_item = None;
             tracing::info!("Reattached to the restarted Patina receiver app");
         }
-        if new_socket || self.app_link_closed || restarted || transport != self.transport {
+        if self.app_link_closed || restarted || transport != self.transport {
             self.transport = transport.into();
             self.send(
                 &self.transport.clone(),
@@ -580,13 +620,13 @@ impl GoogleCast {
             )?;
             self.app_link_closed = false;
         }
-        Ok(true)
+        Ok(Some(true))
     }
 
     fn query_media(&mut self) -> Result<Option<Value>> {
         self.command(&self.transport.clone(), MEDIA, json!({"type":"GET_STATUS"}))?;
         Ok(self
-            .wait_for_reply(self.request, self.timeout, true)?
+            .wait_for_reply(self.request, self.timeout, Reply::MediaStatus)?
             .filter(|reply| reply["type"] == "MEDIA_STATUS" && reply["status"].is_array()))
     }
 
@@ -603,6 +643,63 @@ impl GoogleCast {
         let dest = self.transport.clone();
         self.command(&dest, MEDIA, value)?;
         self.wait_for(self.request)
+    }
+
+    fn poll_session(&mut self) -> Result<Option<Status>> {
+        if self.session_ended {
+            return Err(err("Cast receiver app session ended"));
+        }
+        match self.probe_app()? {
+            Some(true) => self.missing_app = 0,
+            Some(false) => {
+                self.missing_app += 1;
+                self.session_ended = self.missing_app >= MISSED_PROBES;
+                return if self.session_ended {
+                    Err(err("Cast receiver app session ended"))
+                } else {
+                    Ok(None)
+                };
+            }
+            None if self.app_link_closed => return Ok(None),
+            None => {}
+        }
+        let reply = self.query_media()?;
+        let statuses = reply.as_ref().and_then(|reply| reply["status"].as_array());
+        let idle = statuses.is_some_and(|statuses| {
+            statuses.iter().all(|status| {
+                status["playerState"] == "IDLE"
+                    && status["idleReason"] != "INTERRUPTED"
+                    && status["extendedStatus"]["playerState"] != "LOADING"
+            })
+        });
+        // Silence alone cannot retire a media session that is known to be playing.
+        if idle || (statuses.is_none() && self.media_session.is_none()) {
+            self.missing_media = self.missing_media.saturating_add(1);
+            if !self.media_failed
+                && ((idle && self.media_session.is_some()) || self.missing_media >= MISSED_PROBES)
+            {
+                self.offer_reload(if idle {
+                    "receiver is idle"
+                } else {
+                    "media status is unavailable"
+                });
+            }
+        } else {
+            self.missing_media = 0;
+        }
+        if self.media_failed {
+            self.load_mp3()?;
+        }
+        let mut status = self.status.clone().unwrap_or(Status {
+            queue_id: None,
+            playback: Playback::Paused,
+            position: Duration::ZERO,
+            volume: None,
+            muted: None,
+        });
+        status.volume = self.volume;
+        status.muted = self.muted;
+        Ok(Some(status))
     }
 }
 
@@ -829,72 +926,15 @@ impl Renderer for GoogleCast {
         Ok(())
     }
     fn poll(&mut self) -> Result<Option<Status>> {
-        if self.session_ended {
-            return Err(err("Default Media Receiver session ended"));
-        }
-        let probe = self.probe_app();
-        let result = match probe {
-            Ok(true) => {
-                self.missing_app = 0;
-                self.query_media().map(|reply| {
-                    let statuses = reply.as_ref().and_then(|reply| reply["status"].as_array());
-                    let idle = statuses.is_some_and(|statuses| {
-                        statuses.iter().all(|status| {
-                            status["playerState"] == "IDLE"
-                                && status["idleReason"] != "INTERRUPTED"
-                                && status["extendedStatus"]["playerState"] != "LOADING"
-                        })
-                    });
-                    if idle || statuses.is_none() {
-                        self.missing_media = self.missing_media.saturating_add(1);
-                        if !self.media_failed
-                            && ((idle && self.media_session.is_some())
-                                || self.missing_media >= MISSED_PROBES)
-                        {
-                            self.offer_reload(if idle {
-                                "receiver is idle"
-                            } else {
-                                "media status is unavailable"
-                            });
-                        }
-                    } else {
-                        self.missing_media = 0;
-                    }
-                })
-            }
-            Ok(false) => {
-                self.missing_app += 1;
-                self.session_ended = self.missing_app >= MISSED_PROBES;
-                Err(err("Default Media Receiver session ended"))
-            }
-            Err(error) => {
-                self.missing_app = 0;
-                Err(error)
-            }
-        };
-        if let Err(error) = result {
-            self.wire = None;
-            self.missed_probes = self.missed_probes.saturating_add(1);
-            return if self.missed_probes >= MISSED_PROBES {
-                Err(error)
-            } else {
+        match self.poll_session() {
+            Err(error)
+                if !self.session_ended && self.last_received.elapsed() < HEARTBEAT_TIMEOUT =>
+            {
+                tracing::debug!(%error, "Cast poll failed within the heartbeat window");
                 Ok(None)
-            };
+            }
+            outcome => outcome,
         }
-        self.missed_probes = 0;
-        if self.media_failed {
-            self.load_mp3()?;
-        }
-        let mut status = self.status.clone().unwrap_or(Status {
-            queue_id: None,
-            playback: Playback::Paused,
-            position: Duration::ZERO,
-            volume: None,
-            muted: None,
-        });
-        status.volume = self.volume;
-        status.muted = self.muted;
-        Ok(Some(status))
     }
 
     fn may_play_independently(&self) -> bool {
@@ -912,7 +952,7 @@ impl Renderer for GoogleCast {
             return Ok(None);
         }
         // Reattach without LAUNCH if a read or write already broke the original socket.
-        if !self.probe_app()? {
+        if self.probe_app()? == Some(false) {
             self.closed = true;
             self.wire = None;
             return Ok(None);
@@ -927,14 +967,14 @@ impl Renderer for GoogleCast {
         // The status updater only records time for the LOAD we own.
         let position = self.status.as_ref().map(|status| status.position);
         if self.media_session.is_some()
-            && (self.wire.is_some() || self.probe_app().unwrap_or(false))
+            && (self.wire.is_some() || matches!(self.probe_app(), Ok(Some(true))))
         {
             stopped |= self
                 .media_command("STOP", json!({}))
                 .is_ok_and(|reply| media_stopped(&reply));
         }
         let app_stopped = (|| {
-            if self.wire.is_none() && !self.probe_app()? {
+            if self.wire.is_none() && self.probe_app()? == Some(false) {
                 return Ok::<_, Error>(true);
             }
             self.command(
@@ -1001,6 +1041,7 @@ fn decode_frame(data: &[u8]) -> Result<(String, Vec<u8>, Option<String>)> {
     let mut namespace = None;
     let mut source = None;
     let mut payload = None;
+    let mut binary_payload = false;
     while p < data.len() {
         let tag = read_varint(data, &mut p)?;
         match tag & 7 {
@@ -1022,6 +1063,7 @@ fn decode_frame(data: &[u8]) -> Result<(String, Vec<u8>, Option<String>)> {
                 if tag >> 3 == 6 {
                     payload = Some(data[p..end].to_vec());
                 }
+                binary_payload |= tag >> 3 == 7;
                 p = end;
             }
             _ => return Err(err("Unsupported protobuf field")),
@@ -1029,7 +1071,9 @@ fn decode_frame(data: &[u8]) -> Result<(String, Vec<u8>, Option<String>)> {
     }
     Ok((
         namespace.ok_or_else(|| err("Missing namespace"))?,
-        payload.ok_or_else(|| err("Missing JSON payload"))?,
+        payload
+            .or_else(|| binary_payload.then(Vec::new))
+            .ok_or_else(|| err("Missing Cast payload"))?,
         source,
     ))
 }
@@ -1268,9 +1312,13 @@ mod tests {
     use std::{net::TcpListener, thread};
 
     fn response(wire: &mut impl Write, namespace: &str, value: Value) {
+        mock_frame(wire, namespace, 6, value.to_string().as_bytes());
+    }
+
+    fn mock_frame(wire: &mut impl Write, namespace: &str, field_number: usize, payload: &[u8]) {
         let mut frame = Vec::new();
         field(&mut frame, 4, 2, namespace.as_bytes());
-        field(&mut frame, 6, 2, value.to_string().as_bytes());
+        field(&mut frame, field_number, 2, payload);
         wire.write_all(&(frame.len() as u32).to_be_bytes()).unwrap();
         wire.write_all(&frame).unwrap();
         wire.flush().unwrap();
@@ -1543,7 +1591,18 @@ mod tests {
                                     }]),
                                 ),
                             );
-                            thread::sleep(Duration::from_secs(15));
+                            let ready = Instant::now() + Duration::from_secs(15);
+                            wire.sock
+                                .set_read_timeout(Some(HEARTBEAT_INTERVAL + IO_TIMEOUT))
+                                .unwrap();
+                            while Instant::now() + HEARTBEAT_INTERVAL < ready {
+                                let (namespace, message) = request(&mut wire).unwrap();
+                                assert_eq!(namespace, HEARTBEAT);
+                                assert_eq!(message["type"], "PING");
+                                response(&mut wire, HEARTBEAT, json!({"type":"PONG"}));
+                            }
+                            thread::sleep(ready.saturating_duration_since(Instant::now()));
+                            wire.sock.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
                             response(
                                 &mut wire,
                                 MEDIA,
@@ -1740,7 +1799,7 @@ mod tests {
             let config = mock_config();
             let mut commands = Vec::new();
             let app =
-                json!({"appId":"CC1AD845","transportId":"transport-1","sessionId":"session-1"});
+                json!({"appId":PATINA_APP,"transportId":"transport-1","sessionId":"session-1"});
             let mut playing = false;
             for connection in 0..5 {
                 let (tcp, _) = listener.accept().unwrap();
@@ -1771,6 +1830,11 @@ mod tests {
                             vec![]
                         } else {
                             vec![app.clone()]
+                        };
+                        let id = if connection == 4 && kind == "GET_STATUS" {
+                            0 // Receiver broadcasts can identify the app after a TLS reconnect.
+                        } else {
+                            id
                         };
                         response(
                             &mut wire,
@@ -1811,13 +1875,13 @@ mod tests {
             address,
             Duration::from_millis(500),
             Duration::from_millis(500),
-            TvScreen::Google,
+            TvScreen::Patina,
         )
         .unwrap();
         cast.load(
             &Media {
                 queue_id: "continuing-track".into(),
-                url: "http://fixture/track.mp3".into(),
+                url: "https://fixture/track.mp3".into(),
                 mime_type: "audio/mpeg".into(),
                 mp3_url: None,
                 cover_url: None,
@@ -1833,14 +1897,15 @@ mod tests {
         .unwrap();
         assert_eq!(cast.poll().unwrap().unwrap().playback, Playback::Playing);
         println!("Delayed PONG and incoming PING preserved active playback.");
-        for _ in 0..2 {
+        for _ in 0..3 {
             assert!(cast.poll().unwrap().is_none());
         }
+        assert!(cast.last_received.elapsed() < HEARTBEAT_TIMEOUT);
+        // A further socket failure only becomes a loss after the liveness window.
+        cast.last_received = Instant::now() - HEARTBEAT_TIMEOUT;
         assert!(cast.poll().is_err());
         assert!(cast.may_play_independently());
-        println!("Three failed probes left remote playback ownership in place.");
-        // The remaining offline connection also needs to be tolerated.
-        assert!(cast.poll().is_err());
+        println!("Socket failures inside the heartbeat window did not report loss.");
         let recovered = cast.poll().unwrap().unwrap();
         assert_eq!(recovered.playback, Playback::Playing);
         assert_eq!(recovered.queue_id.as_deref(), Some("continuing-track"));
@@ -1878,6 +1943,195 @@ mod tests {
         );
         println!(
             "Reattached original media session without loading, then confirmed media and app STOP."
+        );
+    }
+
+    #[test]
+    fn silent_cast_receiver_is_lost_only_after_three_heartbeat_periods() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let mock = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(HEARTBEAT_TIMEOUT)).unwrap();
+            let mut wire = rustls::StreamOwned::new(
+                rustls::ServerConnection::new(mock_config()).unwrap(),
+                socket,
+            );
+            let mut pings = 0;
+            while let Some((namespace, message)) = request(&mut wire) {
+                match message["type"].as_str() {
+                    Some("LAUNCH") => response(
+                        &mut wire,
+                        RECEIVER,
+                        json!({
+                            "type":"RECEIVER_STATUS","requestId":message["requestId"],
+                            "status":{"applications":[{"appId":DEFAULT_APP,"sessionId":"session",
+                                "transportId":"channel"}]}
+                        }),
+                    ),
+                    Some("PING") if namespace == HEARTBEAT => pings += 1,
+                    _ => {}
+                }
+            }
+            pings
+        });
+        let mut cast = GoogleCast::connect_at(
+            address,
+            Duration::from_millis(350),
+            IO_TIMEOUT,
+            TvScreen::Google,
+        )
+        .unwrap();
+        let last_received = cast.last_received;
+        loop {
+            match cast.poll() {
+                Err(error) => {
+                    assert_eq!(error.to_string(), "Cast heartbeat timed out");
+                    assert!(last_received.elapsed() >= HEARTBEAT_TIMEOUT);
+                    assert!(cast.wire.is_none());
+                    assert!(cast.may_play_independently());
+                    break;
+                }
+                Ok(_) => {
+                    assert!(
+                        cast.wire.is_some(),
+                        "silence closed the transport too early"
+                    );
+                    assert!(last_received.elapsed() < HEARTBEAT_TIMEOUT + IO_TIMEOUT);
+                }
+            }
+        }
+        cast.closed = true;
+        drop(cast);
+        assert!(mock.join().unwrap() >= 3);
+        println!(
+            "A silent receiver stayed connected through three heartbeat periods before loss was reported."
+        );
+    }
+
+    #[test]
+    #[ignore = "three minutes of real playback time; run explicitly"]
+    fn three_minutes_of_cast_playback_keeps_one_tls_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let mock = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(HEARTBEAT_TIMEOUT)).unwrap();
+            let mut wire = rustls::StreamOwned::new(
+                rustls::ServerConnection::new(mock_config()).unwrap(),
+                socket,
+            );
+            let start = Instant::now();
+            let mut loads = 0;
+            let mut pings = Vec::new();
+            let mut pongs = 0;
+            let mut skipped_statuses = 0;
+            let mut binary_messages = 0;
+            while let Some((namespace, message)) = request(&mut wire) {
+                let id = &message["requestId"];
+                let elapsed = start.elapsed().as_secs();
+                let binary_only = (75..96).contains(&elapsed);
+                match message["type"].as_str() {
+                    Some("PING") if namespace == HEARTBEAT => {
+                        pings.push(Instant::now());
+                        if binary_only {
+                            // No PONG, PING or status for more than 15s. Only
+                            // this unrelated Cast message proves liveness.
+                            mock_frame(&mut wire, "urn:x-cast:mock.telemetry", 7, &[0xff, 1, 2]);
+                            binary_messages += 1;
+                        } else {
+                            response(&mut wire, HEARTBEAT, json!({"type":"PING"}));
+                            response(&mut wire, HEARTBEAT, json!({"type":"PONG"}));
+                        }
+                    }
+                    Some("PONG") if namespace == HEARTBEAT => pongs += 1,
+                    Some("GET_STATUS")
+                        if binary_only
+                            || namespace == RECEIVER && (27..30).contains(&(elapsed % 30)) =>
+                    {
+                        skipped_statuses += 1;
+                    }
+                    Some("LAUNCH" | "GET_STATUS") if namespace == RECEIVER => {
+                        response(
+                            &mut wire,
+                            RECEIVER,
+                            json!({
+                                "type":"RECEIVER_STATUS","requestId":id,
+                                "status":{"applications":[{"appId":PATINA_APP,"sessionId":"session",
+                                    "transportId":"channel"}]}
+                            }),
+                        );
+                    }
+                    Some("LOAD" | "GET_STATUS") if namespace == MEDIA => {
+                        if message["type"] == "LOAD" {
+                            loads += 1;
+                        }
+                        response(
+                            &mut wire,
+                            MEDIA,
+                            json!({
+                                "type":"MEDIA_STATUS","requestId":id,
+                                "status":[{"mediaSessionId":42,"playerState":"PLAYING",
+                                    "currentTime":elapsed}]
+                            }),
+                        );
+                    }
+                    Some("CONNECT") if namespace == CONNECTION => {}
+                    _ => panic!("Unexpected mock Cast request: {message}"),
+                }
+            }
+            listener.set_nonblocking(true).unwrap();
+            assert!(
+                matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
+            );
+            (loads, pings, pongs, skipped_statuses, binary_messages)
+        });
+        let mut cast =
+            GoogleCast::connect_at(address, IO_TIMEOUT, IO_TIMEOUT, TvScreen::Patina).unwrap();
+        cast.load(
+            &Media {
+                queue_id: "soak-track".into(),
+                url: "https://fixture/long.mp3".into(),
+                mime_type: "audio/mpeg".into(),
+                mp3_url: None,
+                cover_url: None,
+                title: "Long track".into(),
+                artist: String::new(),
+                album: String::new(),
+                duration: Some(Duration::from_secs(240)),
+                tv: Default::default(),
+            },
+            Duration::ZERO,
+            true,
+        )
+        .unwrap();
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(180) {
+            let status = cast
+                .poll()
+                .unwrap()
+                .expect("playing status after every poll");
+            assert_eq!(status.playback, Playback::Playing);
+            assert_eq!(status.queue_id.as_deref(), Some("soak-track"));
+            assert_eq!(cast.media_session, Some(42));
+            thread::sleep(Duration::from_millis(400));
+        }
+        cast.closed = true;
+        drop(cast);
+        let (loads, pings, pongs, skipped_statuses, binary_messages) = mock.join().unwrap();
+        assert_eq!(loads, 1);
+        assert!(pings.len() >= 35);
+        assert!(
+            pings
+                .windows(2)
+                .all(|pair| pair[1] - pair[0] <= Duration::from_secs(7))
+        );
+        assert!(pongs >= 28);
+        assert!(skipped_statuses >= 5);
+        assert!(binary_messages >= 3);
+        println!(
+            "180 seconds playing: 1 TLS connection, 1 LOAD, {} sender PINGs, {pongs} PONG replies, {skipped_statuses} skipped status replies, {binary_messages} binary-only liveness messages.",
+            pings.len()
         );
     }
 

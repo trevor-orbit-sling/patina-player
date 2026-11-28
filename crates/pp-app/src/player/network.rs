@@ -640,6 +640,7 @@ mod tests {
         updates: mpsc::Receiver<pp_cast::Status>,
         stop_allowed: Arc<AtomicBool>,
         waiting: Arc<AtomicBool>,
+        volume_times_out: bool,
     }
 
     impl Receiver {
@@ -716,7 +717,11 @@ mod tests {
         }
 
         fn set_volume(&mut self, volume: f32) -> pp_cast::Result<()> {
-            self.record(format!("volume {volume}"))
+            self.record(format!("volume {volume}"))?;
+            if self.volume_times_out {
+                return Err(Error("Volume acknowledgement timed out".into()));
+            }
+            Ok(())
         }
 
         fn set_muted(&mut self, muted: bool) -> pp_cast::Result<()> {
@@ -859,6 +864,7 @@ mod tests {
                 updates: statuses,
                 stop_allowed: Arc::new(AtomicBool::new(true)),
                 waiting: Arc::new(AtomicBool::new(false)),
+                volume_times_out: true,
             }),
             &app,
         )
@@ -924,6 +930,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(view.borrow().state.position_secs, 120.0);
+        println!("A volume command timeout left Cast playback and status polling on the receiver.");
         assert_eq!(view.borrow().state.index, 0);
         assert!(view.borrow().state.receiver_buffering);
         assert!(
@@ -1066,6 +1073,7 @@ mod tests {
                     updates,
                     stop_allowed,
                     waiting: Arc::new(AtomicBool::new(waiting)),
+                    volume_times_out: false,
                 }),
             )
             .unwrap();

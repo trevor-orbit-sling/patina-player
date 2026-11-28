@@ -453,7 +453,7 @@ impl Remote {
         screen: Option<CastScreen>,
     ) -> Result<Self, Failure> {
         let patina_screen = screen.is_some();
-        let debounce_loads = device.protocol == Protocol::GoogleCast;
+        let cast_v2 = device.protocol == Protocol::GoogleCast;
         let input = renderer.input();
         let waiting = renderer.waiting_for_approval();
         let pairing = renderer.pairing();
@@ -478,6 +478,17 @@ impl Remote {
                 let mut failed_route = false;
                 let mut reported_loss = false;
                 let mut pending_load: Option<(std::time::Instant, Command)> = None;
+                let execute = |command: Command, renderer: &mut dyn Renderer| {
+                    match command.execute(renderer, screen.as_ref()) {
+                        Err(error) if cast_v2 => {
+                            // The command deadline and the transport heartbeat
+                            // are independent. Let polling decide reachability.
+                            tracing::warn!(%error, "Cast command did not complete");
+                            Ok(())
+                        }
+                        result => result,
+                    }
+                };
                 loop {
                     let action = requests.recv_timeout(Duration::from_millis(5));
                     let result = match action {
@@ -498,7 +509,7 @@ impl Remote {
                             serial = revision;
                             pcm_epoch = epoch;
                             match command {
-                                Command::Load { .. } if debounce_loads => {
+                                Command::Load { .. } if cast_v2 => {
                                     pending_load = Some((
                                         std::time::Instant::now() + CAST_LOAD_DELAY,
                                         command,
@@ -531,7 +542,7 @@ impl Remote {
                                     _ => {}
                                 }
                             }
-                            command.execute(&mut *renderer, screen.as_ref())
+                            execute(command, &mut *renderer)
                         }
                         Ok(_) => continue,
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -542,7 +553,7 @@ impl Remote {
                                 .is_some_and(|(when, _)| std::time::Instant::now() >= *when)
                             {
                                 let (_, load) = pending_load.take().expect("pending Cast load");
-                                load.execute(&mut *renderer, screen.as_ref())
+                                execute(load, &mut *renderer)
                             } else {
                                 // The application's selected track is already ahead of the receiver.
                                 continue;
