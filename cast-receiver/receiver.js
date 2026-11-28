@@ -50,7 +50,8 @@ function startCast() {
   player.addEventListener(events.MEDIA_INFORMATION_CHANGED, guard(() => update()));
   player.addEventListener(events.TIME_UPDATE, guard(updateTime));
   const options = new caf.CastReceiverOptions();
-  options.mediaElement = document.getElementById("audio");
+  // CastReceiverOptions has no mediaElement; hand CAF our <audio> the documented way.
+  player.setMediaElement(document.getElementById("audio"));
   // Audio-only progressive streams need neither Shaka nor MPL. Loading them is
   // blocked by our CSP, and a failed Shaka load leaves CAF without a player on
   // the next LOAD ("Cannot read properties of null (reading 'getDurationSec')").
