@@ -146,6 +146,7 @@ pub struct Media {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Playback {
     Buffering,
+    NeedsReload,
     Playing,
     Paused,
     Ended,
@@ -226,6 +227,10 @@ pub trait Renderer: Send {
 
     /// Stop the current output before returning success, including any known playout tail.
     fn disconnect(&mut self) -> Result<()>;
+    /// Return the final receiver position when it was available before stopping.
+    fn disconnect_with_position(&mut self) -> Result<Option<Duration>> {
+        self.disconnect().map(|()| None)
+    }
 }
 
 mod google;

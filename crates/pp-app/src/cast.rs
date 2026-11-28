@@ -15,10 +15,10 @@ pub use settings::{CastingSettings, SnapcastSettings, device_key};
 
 type Discover = fn(Duration) -> pp_cast::Result<Vec<Device>>;
 
-const DISCOVERY: &[Discover] = &[
-    pp_cast::GoogleCast::discover,
-    pp_cast::Sendspin::discover,
-    pp_cast::Snapcast::discover,
+const DISCOVERY: &[(Protocol, Discover)] = &[
+    (Protocol::GoogleCast, pp_cast::GoogleCast::discover),
+    (Protocol::Sendspin, pp_cast::Sendspin::discover),
+    (Protocol::Snapcast, pp_cast::Snapcast::discover),
 ];
 
 fn failed(message: &'static str) -> Failure {
@@ -137,6 +137,7 @@ impl CastScreen {
 impl CastApi<'_> {
     /// Discovery runs in parallel and is bounded by the individual protocols' deadlines.
     pub async fn discover(&self) -> Vec<Device> {
+        let sendspin = self.settings().sendspin_experimental;
         // Headless proof profiles must stay off the LAN.
         if cfg!(debug_assertions) && std::env::var("PP_HEADLESS").as_deref() == Ok("1") {
             let socket = |name| {
@@ -181,11 +182,13 @@ impl CastApi<'_> {
                     }),
                 );
             }
+            devices.retain(|device| sendspin || device.protocol != Protocol::Sendspin);
             return devices;
         }
         let tasks: Vec<_> = DISCOVERY
             .iter()
-            .map(|&discover| {
+            .filter(|(protocol, _)| sendspin || *protocol != Protocol::Sendspin)
+            .map(|&(_, discover)| {
                 tokio::task::spawn_blocking(move || discover(Duration::from_millis(1200)))
             })
             .collect();
@@ -227,6 +230,7 @@ impl CastApi<'_> {
 
     pub async fn select(&self, device: Device) -> Result<(), Failure> {
         let _selection = self.0.core.cast_selection.lock().await;
+        self.allow_protocol(device.protocol)?;
         if self.0.core.accounts.is_local() {
             return Err(local_cast_unavailable());
         }
@@ -298,6 +302,11 @@ impl CastApi<'_> {
         self.0.core.control.route(None).await
     }
 
+    pub async fn stop_casting(&self) -> Result<(), Failure> {
+        let _selection = self.0.core.cast_selection.lock().await;
+        self.0.core.control.stop_casting().await
+    }
+
     pub fn current(&self) -> Option<Device> {
         self.0.core.control.view().borrow().state.renderer.clone()
     }
@@ -317,7 +326,7 @@ pub(crate) enum Command {
     Stop,
     Volume(f32),
     Mute(bool),
-    Disconnect(mpsc::Sender<bool>),
+    Disconnect(mpsc::Sender<pp_cast::Result<Option<Duration>>>),
 }
 
 impl Command {
@@ -438,11 +447,15 @@ impl Remote {
                     let action = requests.recv_timeout(Duration::from_millis(5));
                     let result = match action {
                         Ok((_, _, Command::Disconnect(done))) => {
-                            pending_load = None;
-                            if !stopped {
-                                stopped = renderer.disconnect().is_ok();
-                            }
-                            let _ = done.send(stopped);
+                            let pending = pending_load.take().is_some();
+                            let outcome = if stopped {
+                                Ok(None)
+                            } else {
+                                renderer.disconnect_with_position()
+                                    .map(|position| if pending { None } else { position })
+                            };
+                            stopped = outcome.is_ok();
+                            let _ = done.send(outcome);
                             continue;
                         }
                         Ok((revision, epoch, command)) if !stopped && !failed_route => {
@@ -613,7 +626,7 @@ impl Remote {
         }
     }
 
-    pub fn disconnect(&mut self) -> Result<(), Failure> {
+    pub fn disconnect(&mut self) -> Result<Option<Duration>, Failure> {
         let (done, reply) = mpsc::channel();
         self.send(Command::Disconnect(done))?;
         let timeout = match self.device.protocol {
@@ -621,7 +634,7 @@ impl Remote {
             _ => Duration::from_secs(20),
         };
         match reply.recv_timeout(timeout) {
-            Ok(true) => Ok(()),
+            Ok(Ok(position)) => Ok(position),
             _ => Err(failed(
                 "Could not confirm that the receiver stopped. Try switching output again when it is reachable.",
             )),

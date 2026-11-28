@@ -96,7 +96,7 @@ impl Entry {
 impl Playback {
     pub(super) fn route(&mut self, remote: Option<Remote>) -> Result<(), Failure> {
         let Some(mut remote) = remote else {
-            return self.restore_local();
+            return self.restore_local(false);
         };
         let status = if self.view.receiver_waiting {
             self.remote_status
@@ -133,6 +133,7 @@ impl Playback {
         self.view.renderer = Some(remote.device.clone());
         self.view.receiver_waiting = remote.waiting;
         self.view.receiver_buffering = false;
+        self.view.receiver_needs_reload = false;
         self.view.receiver_pairing.clone_from(&remote.pairing);
         self.remote = Some(remote);
         // The next snapshot publishes the same public queue and the new output together.
@@ -166,19 +167,30 @@ impl Playback {
         self.load_remote()
     }
 
-    fn restore_local(&mut self) -> Result<(), Failure> {
+    pub(super) fn restore_local(&mut self, pause: bool) -> Result<(), Failure> {
         let Some(remote) = &mut self.remote else {
             return Ok(());
         };
-        remote.disconnect()?;
-        let position = self.view.position_secs;
+        let final_position = remote.disconnect()?;
+        let position = if pause
+            && remote.loaded.as_ref() == self.view.current.as_ref().map(|row| &row.queue_id)
+        {
+            final_position.map_or(self.view.position_secs, |time| time.as_secs_f64())
+        } else {
+            self.view.position_secs
+        };
+        self.view.position_secs = position;
         let status = if self.view.receiver_waiting {
             self.remote_status
         } else {
             self.view.status
         };
-        let was_playing = status == Status::Playing;
-        let was_stopped = status == Status::Stopped;
+        let was_playing = !pause && status == Status::Playing;
+        let was_stopped = if pause {
+            self.view.current.is_none()
+        } else {
+            status == Status::Stopped
+        };
         let original_volume = remote.local_volume;
         let original_muted = remote.local_muted;
         let previous_input = remote.input;
@@ -186,10 +198,18 @@ impl Playback {
         self.view.renderer = None;
         self.view.receiver_waiting = false;
         self.view.receiver_buffering = false;
+        self.view.receiver_needs_reload = false;
         self.view.receiver_pairing = None;
         self.view.volume = original_volume;
         self.view.muted = original_muted;
         self.stopped = was_stopped;
+        if pause {
+            self.view.status = if was_stopped {
+                Status::Stopped
+            } else {
+                Status::Paused
+            };
+        }
         self.dirty = true;
         self.view.seek_revision += 1;
         if let Some(engine) = &mut self.engine {
@@ -255,7 +275,7 @@ impl Playback {
         if error.code == crate::cast::RECONNECTING {
             return error;
         }
-        match self.restore_local() {
+        match self.restore_local(false) {
             Ok(()) => Failure::new(
                 "play-on",
                 format!("{} Playback returned to This computer.", error.message),
@@ -330,6 +350,11 @@ impl Playback {
             }
             Play => {
                 self.stopped = false;
+                if cast_url && self.view.receiver_needs_reload {
+                    self.remote_status = Status::Playing;
+                    self.remote.as_mut().expect("Cast route").loaded = None;
+                    return self.load_remote().map(Some);
+                }
                 if !cast_url && !self.view.receiver_waiting {
                     self.resume()?;
                 } else if self.remote_status == Status::Stopped && self.view.current.is_some() {
@@ -354,6 +379,7 @@ impl Playback {
                 }
                 self.remote_status = Status::Stopped;
                 self.view.receiver_buffering = false;
+                self.view.receiver_needs_reload = false;
                 self.view.position_secs = 0.0;
                 Command::Stop
             }
@@ -482,11 +508,13 @@ impl Playback {
             })?;
             if remote.input == Input::MediaUrl {
                 self.view.receiver_buffering = true;
+                self.view.receiver_needs_reload = false;
                 self.view.position_secs = position;
             }
         } else {
             remote.send(Command::Stop)?;
             self.view.receiver_buffering = false;
+            self.view.receiver_needs_reload = false;
             self.remote_status = Status::Stopped;
         }
         remote.loaded = id.cloned();
@@ -550,6 +578,9 @@ impl Playback {
                 let buffering = status.playback == ReceiverState::Buffering;
                 self.dirty |= self.view.receiver_buffering != buffering;
                 self.view.receiver_buffering = buffering;
+                let needs_reload = status.playback == ReceiverState::NeedsReload;
+                self.dirty |= self.view.receiver_needs_reload != needs_reload;
+                self.view.receiver_needs_reload = needs_reload;
                 let position = status.position.as_secs_f64();
                 self.dirty |= self.view.position_secs != position;
                 self.view.position_secs = position;
@@ -558,7 +589,7 @@ impl Playback {
                         self.advance_receiver()?;
                     }
                     ReceiverState::Ended | ReceiverState::Buffering => {}
-                    ReceiverState::Playing | ReceiverState::Paused => {
+                    ReceiverState::Playing | ReceiverState::Paused | ReceiverState::NeedsReload => {
                         let state = if status.playback == ReceiverState::Playing {
                             Status::Playing
                         } else {
@@ -698,6 +729,11 @@ mod tests {
 
         fn waiting_for_approval(&self) -> bool {
             self.waiting.load(Ordering::Relaxed)
+        }
+
+        fn disconnect_with_position(&mut self) -> pp_cast::Result<Option<Duration>> {
+            self.disconnect()?;
+            Ok((self.input == Input::MediaUrl).then_some(Duration::from_millis(21_500)))
         }
 
         fn disconnect(&mut self) -> pp_cast::Result<()> {
@@ -960,8 +996,46 @@ mod tests {
         println!(
             "Three Next intents produced only the final LOAD; the superseded end did not advance."
         );
-        player.remote.take().unwrap().disconnect().unwrap();
+        let fifth = view
+            .borrow()
+            .state
+            .current
+            .as_ref()
+            .unwrap()
+            .queue_id
+            .clone();
+        updates
+            .send(pp_cast::Status {
+                queue_id: Some(fifth),
+                playback: ReceiverState::NeedsReload,
+                position: Duration::from_secs(18),
+                volume: None,
+                muted: None,
+            })
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !player.view.receiver_needs_reload && Instant::now() < deadline {
+            player.pump_remote().unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(player.view.receiver_needs_reload);
+        assert!(
+            seen.try_recv().is_err(),
+            "retry requires the user's Play action"
+        );
+        player.apply(Intent::Play).unwrap();
+        player.publish(&settings, &events, &state);
+        expect("load Fifth 18s true");
+        assert!(!player.view.receiver_needs_reload);
+        println!("The available Cast app offered Retry track at the saved position.");
+        assert_eq!(player.view.status, Status::Playing);
+        player.engine = None;
+        player.restore_local(true).unwrap();
         expect("disconnect");
+        assert_eq!(player.view.status, Status::Paused);
+        assert_eq!(player.view.position_secs, 21.5);
+        assert!(player.view.renderer.is_none());
+        println!("Stop casting returned to This computer paused at the receiver's final position.");
     }
     #[test]
     fn output_stays_remote_during_approval_or_unconfirmed_stop() {
