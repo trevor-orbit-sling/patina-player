@@ -115,10 +115,13 @@ export component PlayOnControl inherits Rectangle {
     in property <bool> above;
     in property <bool> over-art;
     in property <bool> compact;
+    in property <length> available-width: 420px;
     width: trigger.width + (root.chip-stop ? stop-chip.width + Theme.space-1 : 0px);
     height: Theme.control;
     property <bool> remote: PlayOnModel.selected-id != "";
     property <bool> chip-stop: root.remote && !root.compact;
+    property <length> trigger-space: root.available-width - (root.chip-stop ? stop-chip.width + Theme.space-1 : 0px);
+    property <bool> icon-trigger: root.compact || root.trigger-space < 128px;
     property <string> trigger-label: !root.remote ? "Play on" : (PlayOnModel.waiting ? "Waiting for " :
         PlayOnModel.playing ? "Playing on " : "Connected to ") + PlayOnModel.selected-name;
     property <length> picker-height: min(min(520px, max(240px, Shell.window-height - 128px)),
@@ -147,10 +150,10 @@ export component PlayOnControl inherits Rectangle {
 
     trigger := Button {
         x: 0px;
-        width: min(root.chip-stop ? 184px : 270px, self.preferred-width);
-        kind: root.compact ? icon : text;
+        width: root.icon-trigger ? Theme.control : min(270px, root.trigger-space, self.preferred-width);
+        kind: root.icon-trigger ? icon : text;
         icon: Icons.cast;
-        label: root.compact ? "Play on" : root.trigger-label;
+        label: root.icon-trigger ? "Play on" : root.trigger-label;
         accessible-label: root.trigger-label;
         selected: root.remote;
         ink: root.over-art ? (self.selected ? Theme.art-accent : Theme.art-ink)
