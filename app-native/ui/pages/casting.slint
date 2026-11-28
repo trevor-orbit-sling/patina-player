@@ -1,4 +1,4 @@
-import { Button, Caption, Field, Icons, Label, Segmented, SettingsGroup, Theme } from "../../../crates/pp-ui/ui/patina.slint";
+import { Button, Caption, Field, Icons, Label, Segmented, SettingsGroup, Switch, Theme } from "../../../crates/pp-ui/ui/patina.slint";
 import { PlayOnModel } from "play_on.slint";
 import { Shell } from "../state.slint";
 
@@ -37,6 +37,38 @@ export component CastingPanel inherits VerticalLayout {
                 label: "This computer by default";
                 selected: PlayOnModel.default-output == "";
                 activated => { PlayOnModel.default-device(""); }
+            }
+        }
+        if PlayOnModel.selected-id != "": HorizontalLayout {
+            alignment: start;
+            spacing: Theme.space-2;
+            Caption { text: PlayOnModel.selected-name; }
+            Button {
+                kind: tonal;
+                icon: Icons.square;
+                label: "Stop casting";
+                enabled: !PlayOnModel.switching;
+                activated => { PlayOnModel.request-stop(); }
+            }
+            if PlayOnModel.needs-reload: Button {
+                kind: text;
+                label: "Retry track";
+                enabled: !PlayOnModel.switching;
+                activated => { PlayOnModel.retry-track(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            Label {
+                text: "Experimental: Music Assistant source";
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            Switch {
+                label: "Experimental: Music Assistant source";
+                selected: PlayOnModel.sendspin-experimental;
+                enabled: !PlayOnModel.switching;
+                activated => { PlayOnModel.set-sendspin-experimental(!self.selected); }
             }
         }
         if PlayOnModel.error != "": Caption {
@@ -159,7 +191,7 @@ export component CastingPanel inherits VerticalLayout {
         Label { text: "Add by address"; font-weight: 600; }
         manual-protocol := Segmented {
             label: "Receiver protocol";
-            options: ["Google Cast", "Sendspin", "Snapcast"];
+            options: PlayOnModel.sendspin-experimental ? ["Google Cast", "Sendspin", "Snapcast"] : ["Google Cast", "Snapcast"];
         }
         if manual-protocol.current == 0: Caption {
             text: "Try Find devices first. Use an IP address if your Chromecast is missing.";
@@ -175,7 +207,10 @@ export component CastingPanel inherits VerticalLayout {
             Button {
                 label: "Add device";
                 enabled: manual.value != "";
-                activated => { PlayOnModel.manual-device(manual-protocol.current, manual.value); }
+                activated => {
+                    PlayOnModel.manual-device(PlayOnModel.sendspin-experimental || manual-protocol.current == 0
+                        ? manual-protocol.current : 2, manual.value);
+                }
             }
         }
     }
