@@ -31,6 +31,31 @@ pub(crate) fn local_cast_unavailable() -> Failure {
 
 const TV_SCREEN: &str = "cast.tvScreen";
 
+fn tv_screen_for_server(preferred: TvScreen, address: Option<&str>) -> TvScreen {
+    // The Patina receiver is hosted over HTTPS, and can't load HTTP media or art.
+    if address.is_some_and(|address| !address.starts_with("https://")) {
+        TvScreen::Google
+    } else {
+        preferred
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn http_library_uses_google_standard_even_with_a_patina_screen_preference() {
+    for screen in [TvScreen::Patina, TvScreen::Lyrics, TvScreen::Google] {
+        assert_eq!(
+            tv_screen_for_server(screen, Some("http://music.example.test:4533/subsonic/")),
+            TvScreen::Google
+        );
+        assert_eq!(
+            tv_screen_for_server(screen, Some("https://music.example.test/subsonic/")),
+            screen
+        );
+        assert_eq!(tv_screen_for_server(screen, None), screen);
+    }
+}
+
 pub(crate) struct CastTrack {
     pub track: Track,
     pub source: crate::player::Media,
@@ -219,6 +244,11 @@ impl CastApi<'_> {
         }
     }
 
+    pub fn requires_google_standard(&self) -> bool {
+        let address = self.0.core.accounts.active_server_address();
+        tv_screen_for_server(TvScreen::Patina, address.as_deref()) == TvScreen::Google
+    }
+
     pub async fn set_tv_screen(&self, screen: TvScreen) -> Result<(), Failure> {
         let value = match screen {
             TvScreen::Patina => "patina",
@@ -248,7 +278,12 @@ impl CastApi<'_> {
         };
         let profile = self.0.core.settings.directory().to_owned();
         let remembered = device.clone();
-        let screen = self.tv_screen();
+        let preferred_screen = self.tv_screen();
+        let address = self.0.core.accounts.active_server_address();
+        let screen = tv_screen_for_server(preferred_screen, address.as_deref());
+        if device.protocol == Protocol::GoogleCast && screen != preferred_screen {
+            tracing::info!("Using Google standard because the music server is not on HTTPS");
+        }
         let app = Arc::downgrade(&self.0.core);
         let runtime = self.0.core.runtime.clone();
         let session = tokio::task::spawn_blocking(move || {
@@ -451,7 +486,8 @@ impl Remote {
                             let outcome = if stopped {
                                 Ok(None)
                             } else {
-                                renderer.disconnect_with_position()
+                                renderer
+                                    .disconnect_with_position()
                                     .map(|position| if pending { None } else { position })
                             };
                             stopped = outcome.is_ok();

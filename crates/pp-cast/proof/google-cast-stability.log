@@ -21,3 +21,14 @@ The available Cast app offered Retry track at the saved position.
 Stop casting returned to This computer paused at the receiver's final position.
 test player::network::tests::url_receiver_uses_normal_transport_intents_and_advances_the_application_queue ... ok
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 54 filtered out; finished in 2.70s
+
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just cargo test -p pp-cast patina_receiver_loads_lyrics_accent_quality_and_next_up -- --nocapture
+Stopped the Patina media session and sent the HTTP LOAD to Google standard.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.62s
+
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just quick pp-cast
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.63s
+
+$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just quick pp-app
+test cast::http_library_uses_google_standard_even_with_a_patina_screen_preference ... ok
+test result: ok. 56 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 11.50s

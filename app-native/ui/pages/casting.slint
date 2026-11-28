@@ -19,7 +19,12 @@ export component CastingPanel inherits VerticalLayout {
             enabled: !PlayOnModel.switching;
             changed(value) => { PlayOnModel.set-tv-screen(value); }
         }
-        Caption { text: "Applies the next time you connect to Google Cast."; wrap: word-wrap; }
+        Caption {
+            text: PlayOnModel.requires-google-standard
+                ? "Using Google standard for this music server. The Patina screen requires HTTPS."
+                : "Applies the next time you connect to Google Cast.";
+            wrap: word-wrap;
+        }
     }
     SettingsGroup {
         title: "Outputs";

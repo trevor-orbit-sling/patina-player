@@ -188,7 +188,10 @@ impl GoogleCast {
         if namespace == CONNECTION && value["type"] == "CLOSE" {
             if source.as_deref() == Some(self.transport.as_str()) {
                 self.app_link_closed = true;
-            } else {
+            } else if source
+                .as_deref()
+                .is_none_or(|source| source == "receiver-0")
+            {
                 self.wire = None;
                 return Err(err("Cast platform closed the channel"));
             }
@@ -530,6 +533,7 @@ impl GoogleCast {
         self.transport = transport.into();
         self.session = session.into();
         self.app_id = app_id;
+        self.app_link_closed = false;
         Ok(())
     }
 
@@ -726,6 +730,18 @@ impl Renderer for GoogleCast {
         position: Duration,
         autoplay: bool,
     ) -> Result<()> {
+        // The library can change after the sender connects. Keep HTTP streams
+        // inside Google standard, even when the session started with Patina.
+        if self.uses_patina_screen() && !media.url.starts_with("https://") {
+            tracing::info!("Switching to Google standard for a stream without HTTPS");
+            let _ = self.stop();
+            if self.wire.is_none() {
+                self.open_wire()?;
+            }
+            self.launch(DEFAULT_APP, self.timeout)?;
+            self.media_session = None;
+            self.previous_media_session = None;
+        }
         let screen = if self.uses_patina_screen() {
             self.screen
         } else {
@@ -1300,21 +1316,27 @@ mod tests {
                 socket,
             );
             let mut loads = Vec::new();
+            let mut stopped = false;
             while let Some((namespace, message)) = request(&mut wire) {
                 let Some(id) = message["requestId"].as_u64() else {
                     continue;
                 };
                 match message["type"].as_str() {
                     Some("LAUNCH" | "GET_STATUS") if namespace == RECEIVER => {
+                        let (app, session, channel) = if stopped {
+                            (DEFAULT_APP, "standard-session", "standard-channel")
+                        } else {
+                            (PATINA_APP, "custom-session", "custom-channel")
+                        };
                         if message["type"] == "LAUNCH" {
-                            assert_eq!(message["appId"], "A9E4F378");
+                            assert_eq!(message["appId"], app);
                         }
                         response(
                             &mut wire,
                             RECEIVER,
                             json!({
                                 "type":"RECEIVER_STATUS","requestId":id,"status":{"applications":[
-                                    {"appId":PATINA_APP,"sessionId":"custom-session","transportId":"custom-channel"}
+                                    {"appId":app,"sessionId":session,"transportId":channel}
                                 ]}
                             }),
                         );
@@ -1330,6 +1352,18 @@ mod tests {
                         };
                         loads.push(message);
                         response(&mut wire, MEDIA, reply);
+                    }
+                    Some("STOP") if namespace == MEDIA => {
+                        assert_eq!(loads.len(), 2);
+                        assert_eq!(message["mediaSessionId"], 42);
+                        stopped = true;
+                        response(
+                            &mut wire,
+                            MEDIA,
+                            json!({
+                                "type":"MEDIA_STATUS", "requestId":id, "status":[]
+                            }),
+                        );
                     }
                     Some("GET_STATUS") if namespace == MEDIA => response(
                         &mut wire,
@@ -1348,10 +1382,10 @@ mod tests {
         assert!(cast.uses_patina_screen());
         let current = Media {
             queue_id: "current".into(),
-            url: "http://fixture/a.flac".into(),
+            url: "https://fixture/a.flac".into(),
             mime_type: "audio/flac".into(),
-            mp3_url: Some("http://fixture/a.mp3".into()),
-            cover_url: Some("http://fixture/cover".into()),
+            mp3_url: Some("https://fixture/a.mp3".into()),
+            cover_url: Some("https://fixture/cover".into()),
             title: "Current".into(),
             artist: "Artist".into(),
             album: "Album".into(),
@@ -1378,8 +1412,8 @@ mod tests {
         let next = Media {
             queue_id: "next".into(),
             title: "Next".into(),
-            cover_url: Some("http://fixture/next-cover".into()),
-            url: "http://fixture/b.mp3".into(),
+            cover_url: Some("https://fixture/next-cover".into()),
+            url: "https://fixture/b.mp3".into(),
             mime_type: "audio/mpeg".into(),
             tv: Default::default(),
             ..current.clone()
@@ -1395,10 +1429,18 @@ mod tests {
             cast.poll().unwrap().unwrap().queue_id.as_deref(),
             Some("current")
         );
+        let http = Media {
+            queue_id: "http-library".into(),
+            url: "http://fixture/local.mp3".into(),
+            ..next.clone()
+        };
+        cast.load_with_next(&http, Some(&next), Duration::from_secs(7), true)
+            .unwrap();
+        assert!(!cast.uses_patina_screen());
         cast.closed = true;
         drop(cast);
         let loads = mock.join().unwrap();
-        assert_eq!(loads.len(), 2);
+        assert_eq!(loads.len(), 3);
         for (load, quality) in loads.iter().zip(["FLAC 24/44.1", "MP3 320"]) {
             let data = &load["media"]["customData"];
             assert_eq!(data["accent"], "#83d5c6");
@@ -1422,10 +1464,16 @@ mod tests {
                 preview["media"]["metadata"],
                 json!({
                     "metadataType":3,"title":"Next","artist":"Artist","albumName":"Album",
-                    "images":[{"url":"http://fixture/next-cover"}],
+                    "images":[{"url":"https://fixture/next-cover"}],
                 })
             );
         }
+        assert_eq!(loads[2]["sessionId"], "standard-session");
+        assert_eq!(loads[2]["currentTime"], 7.0);
+        assert_eq!(loads[2]["media"]["contentId"], "http://fixture/local.mp3");
+        assert!(loads[2]["media"]["customData"].is_null());
+        assert!(loads[2]["queueData"].is_null());
+        println!("Stopped the Patina media session and sent the HTTP LOAD to Google standard.");
     }
 
     #[test]
@@ -1564,9 +1612,9 @@ mod tests {
             GoogleCast::connect_at(address, IO_TIMEOUT, IO_TIMEOUT, TvScreen::Patina).unwrap();
         let track = |id: &str| Media {
             queue_id: id.into(),
-            url: format!("http://fixture/{id}.flac"),
+            url: format!("https://fixture/{id}.flac"),
             mime_type: "audio/flac".into(),
-            mp3_url: Some(format!("http://fixture/{id}.mp3")),
+            mp3_url: Some(format!("https://fixture/{id}.mp3")),
             cover_url: None,
             title: id.into(),
             artist: String::new(),
@@ -1922,7 +1970,7 @@ mod tests {
         let mut cast = GoogleCast::connect_at(address, timeout, timeout, TvScreen::Patina).unwrap();
         let track = Media {
             queue_id: "current".into(),
-            url: "http://fixture/current.mp3".into(),
+            url: "https://fixture/current.mp3".into(),
             mime_type: "audio/mpeg".into(),
             mp3_url: None,
             cover_url: None,

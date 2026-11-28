@@ -415,6 +415,13 @@ impl Accounts {
         self.local_active.load(Ordering::Acquire)
     }
 
+    pub(crate) fn active_server_address(&self) -> Option<String> {
+        if self.is_local() {
+            return None;
+        }
+        self.active().map(|profile| profile.server.address)
+    }
+
     pub fn id(&self) -> Option<String> {
         if self.is_local() {
             return Some(SOURCE_ID.into());

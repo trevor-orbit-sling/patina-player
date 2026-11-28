@@ -249,6 +249,7 @@ def exercise_settings(w, receiver, fixture):
 
     open_casting("Play on")
     w.checked("Patina", True)
+    w.node("Using Google standard for this music server. The Patina screen requires HTTPS.")
     w.node("Patina with lyrics")
     w.node("Google standard")
     w.node("Set default output, Proof receiver", BUTTON_ROLES)
@@ -278,6 +279,8 @@ def exercise_settings(w, receiver, fixture):
     w.screenshot("casting-default-restarted")
     open_casting("Playing on Proof receiver")
     w.checked("Patina with lyrics", True)
+    w.node("Using Google standard for this music server. The Patina screen requires HTTPS.")
+    print("Casting settings: HTTP library shows Google standard while preserving the Patina preference", flush=True)
     experimental = "Experimental: Music Assistant source"
     switch = ("switch", "toggle button")
     w.checked(experimental, False, switch)
