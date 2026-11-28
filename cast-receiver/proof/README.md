@@ -1,5 +1,7 @@
 # TV receiver proof
 
+The [current lyrics and normal-mode gallery](lyrics-calm/README.md) includes both TV sizes, the real-TV feedback comparison and the verification output. The earlier captures below document the original receiver.
+
 Headless Chromium loaded the receiver from `/patina-player/cast-receiver/` using a fresh user-data directory. Run `python3 cast-receiver/proof/verify.py` from the repo root to repeat the checks.
 
 | Receiver state | 1920 × 1080 | 1280 × 720 |
@@ -15,4 +17,4 @@ Headless Chromium loaded the receiver from `/patina-player/cast-receiver/` using
 
 The 320 ms track crossfade was captured at half opacity with a 0 px anchor difference between the two fixture tracks. Minimum calculated text contrast was 5.01:1 over the worst-case white cover pixel.
 
-The lyrics view shows nine complete rows, centers the active cue and keeps Next up below the progress bar. The test covers automatic track changes, forward and backward seeks, a ten-minute pause and resume, sender appearance overrides and throwing CAF getters. The local run recorded zero console errors, uncaught exceptions or external requests. [Native comparisons and Chromium paint trace](look/README.md)
+The test covers automatic track changes, forward and backward seeks, a ten-minute pause and resume, sender appearance overrides and throwing CAF getters. The local run recorded zero console errors, uncaught exceptions or external requests. [Native comparisons and Chromium paint trace](look/README.md)

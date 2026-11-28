@@ -1,0 +1,7 @@
+Ken Burns: 40 frame intervals, 37 without layout or paint; 1 page layouts, 7 page paints, 0 backdrop paints
+1920x1080: normal and lyrics gallery passed, crossfade opacity 0.5, anchor delta 0px, minimum foreground contrast 5.01:1
+1280x720: normal and lyrics gallery passed, crossfade opacity 0.5, anchor delta 0px, minimum foreground contrast 5.01:1
+Wrapped cue heights stable through transform scroll, forward/backward seeks, reduced motion and waveform fallback passed
+CAF getter failures contained, theme roles and font applied, invalid fields reset on next LOAD
+Automatic track change, ten-minute dim and resume passed
+0 console errors, uncaught exceptions or external requests

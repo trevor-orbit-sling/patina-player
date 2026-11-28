@@ -36,6 +36,107 @@ def contrast(foreground, scrim, dim, opacity=1):
     return (luminance(fg) + .05) / (luminance(bg) + .05)
 
 
+def check_lyrics_gallery(url, size, save):
+    from browser_harness.helpers import goto_url, js, wait_for_load
+
+    mid = "I count the windows on the hillside till the last one slips from view"
+    for name, at, cover, line in [
+        ("intro", 0, "", ""), ("first", 5, "", "The ferry leaves before the light"),
+        ("gap", 118, "", ""), ("last", 146, "", "We leave the lights behind"),
+        ("outro", 160, "", ""), ("pale", 94, "pale", mid), ("dark", 94, "dark", mid),
+        ("wrapped", 94, "", mid),
+    ]:
+        goto_url(f"{url}/index.html?mock&scene=lyrics&at={at}&cover={cover}")
+        wait_for_load()
+        js("""(async () => {
+          while (!document.querySelector('.sleeve img')) await new Promise(requestAnimationFrame);
+          await document.querySelector('.sleeve img').decode();
+          await document.fonts.ready;
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        })()""")
+        facts = js("""(() => {
+          const el = s => document.querySelector(s), rect = s => el(s).getBoundingClientRect();
+          const active = el('.current'), ink = rect('.current > span'), box = rect('.lyrics');
+          const cover = rect('.sleeve'), wave = rect('.waveform'), times = rect('.times');
+          return {
+            text: active.textContent, dots: active.querySelectorAll('i').length,
+            centered: Math.abs((ink.top + ink.bottom - box.top - box.bottom) / 2),
+            wraps: ink.height / parseFloat(getComputedStyle(active).lineHeight),
+            rowCount: [...el('.lines').children].filter(row => row.textContent &&
+              Number(getComputedStyle(row).opacity) > 0 && row.getBoundingClientRect().bottom > box.top &&
+              row.getBoundingClientRect().top < box.bottom).length,
+            masked: getComputedStyle(el('.lyrics')).webkitMaskImage.includes('gradient'),
+            left: cover.bottom <= rect('.title').top && rect('.byline').bottom <= wave.top &&
+              wave.bottom <= times.top && cover.right < box.left &&
+              Math.abs(wave.left - cover.left) < 1 && Math.abs(times.right - cover.right) < 1 &&
+              Math.abs(cover.width - wave.width) < 1 && el('.waveform-bars.rest').childElementCount > 0,
+            clean: ['.quality', '.state', '.next', '.rail'].every(s => !el(s).checkVisibility()) &&
+              !el('.cue-count,.lyric-heading'),
+            strengths: ['.current','.near','.far'].map(s => {
+              const style = el(s) && getComputedStyle(el(s));
+              return style && [Number(style.opacity), Number(style.fontWeight)];
+            }),
+            art: el('.sleeve img').getAttribute('src'),
+          };
+        })()""")
+        assert facts["text"] == line and facts["dots"] == (3 if name == "gap" else 0), (name, facts)
+        assert facts["centered"] < 1.5 and facts["left"] and facts["clean"] and facts["masked"], (name, facts)
+        if line == mid:
+            assert facts["wraps"] >= 1.9 and facts["rowCount"] == 5, facts
+            active, near, far = facts["strengths"]
+            assert active[0] == 1 > near[0] > far[0] and active[1] > near[1] > far[1], facts
+        if cover:
+            assert facts["art"].endswith("tidal-atlas.webp" if cover == "pale" else "after-dark.webp")
+        save(name)
+
+
+def check_lyric_motion():
+    from browser_harness.helpers import cdp, js
+
+    # Hold the mock clock while stepping the real follower at cue boundaries.
+    js("document.dispatchEvent(new KeyboardEvent('keydown', {code:'Space'}))")
+    assert js("""import('./view.js').then(async ({tick}) => {
+      const lines = document.querySelector('.lines');
+      const y = () => new DOMMatrix(getComputedStyle(lines).transform).m42;
+      const heights = () => [...lines.children].map(row => row.offsetHeight).join();
+      const start = y(), before = heights();
+      tick(97, 272);
+      const end = new DOMMatrix(lines.style.transform).m42;
+      let moved = false;
+      for (let frame = 0; frame < 120; frame++) {
+        await new Promise(requestAnimationFrame);
+        if (y() < start && y() > end) moved = true;
+        if (Math.abs(y() - end) < .1) break;
+      }
+      return moved && Math.abs(y() - end) < .1 && heights() === before && lines.scrollTop === 0;
+    })""")
+    cdp("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "reduce"}])
+    assert js("""import('./view.js').then(({tick}) => {
+      tick(5, 272); tick(10, 272);
+      const lines = document.querySelector('.lines');
+      const instant = getComputedStyle(lines).transitionDuration === '0s' &&
+        Math.abs(new DOMMatrix(getComputedStyle(lines).transform).m42 - new DOMMatrix(lines.style.transform).m42) < .1;
+      document.dispatchEvent(new KeyboardEvent('keydown', {code:'Space'}));
+      tick(118, 272);
+      const dots = document.querySelector('.current.gap > span');
+      return instant && dots && getComputedStyle(dots).animationName === 'none';
+    })""")
+    cdp("Emulation.setEmulatedMedia", features=[])
+    fallback = js("""import('./view.js').then(async ({show, tick}) => {
+      document.dispatchEvent(new KeyboardEvent('keydown', {code:'Space'}));
+      tick(136, 272);
+      if (document.querySelector('.waveform').style.getPropertyValue('--waveform-progress') !== '50%') return false;
+      show({contentId:'rail', customData:{lyrics:[{t_ms:0, line:'First light'}]}}, null, 'PAUSED');
+      tick(5, 10);
+      await new Promise(r => requestAnimationFrame(r));
+      const scene = document.querySelector('.scene:last-child');
+      return [scene.querySelector('.current')?.textContent, scene.querySelector('.waveform').hidden,
+        scene.querySelector('.rail').checkVisibility(), scene.querySelector('.rail .played').style.transform];
+    })""")
+    assert fallback == ["First light", True, True, "translateX(-50%)"], fallback
+    print("Wrapped cue heights stable through transform scroll, forward/backward seeks, reduced motion and waveform fallback passed")
+
+
 def capture(url):
     from browser_harness.helpers import activate_tab, cdp, close_tab, drain_events, goto_url, js, new_tab, wait_for_load
 
@@ -52,9 +153,14 @@ def capture(url):
                 (method == "Network.requestWillBeSent" and not params["request"]["url"].startswith(url + "/"))):
                 errors.append((method, params))
 
-    def save(state, size):
+    gallery = PROOF / "lyrics-calm"
+    gallery.mkdir(exist_ok=True)
+    legacy = Path(os.environ.get("PATINA_PROOF_DIR", PROOF))
+    (legacy / "look").mkdir(exist_ok=True)
+
+    def save(state, size, folder=legacy):
         data = cdp("Page.captureScreenshot", format="webp", quality=92)["data"]
-        (PROOF / f"{state}-{size}.webp").write_bytes(base64.b64decode(data))
+        (folder / f"{state}-{size}.webp").write_bytes(base64.b64decode(data))
         if desktop_dir and size == "1920x1080" and state in ("playing", "lyrics", "long", "pale", "dark", "idle"):
             from io import BytesIO
             from PIL import Image
@@ -77,7 +183,9 @@ def capture(url):
             cdp("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
             lowest = 21
             for scene in ("playing", "paused", "idle", "long", "pale", "dark", "lyrics"):
-                goto_url(url + "/index.html?mock" + ("" if scene == "playing" else "&scene=" + scene))
+                query = "&scene=" + scene
+                if scene == "lyrics": query += "&at=94"
+                goto_url(url + "/index.html?mock" + query)
                 wait_for_load()
                 js("document.fonts.ready.then(() => true)")
                 assert js("[innerWidth, innerHeight]") == [width, height]
@@ -94,34 +202,25 @@ def capture(url):
                     assert js("!document.querySelector('#idle').checkVisibility()")
                     assert js("document.body.dataset.state") == ("PAUSED" if scene == "paused" else "PLAYING")
                     assert js("document.querySelector('.lyrics').hidden") == (scene != "lyrics")
-                    assert js("document.querySelector('.next').hidden") is False
+                    assert js("document.querySelector('.next').hidden") == (scene == "lyrics")
                     assert js("document.querySelector('.waveform').hidden") is False
                     assert js("document.querySelectorAll('.waveform-bars.rest span').length") > 0
                     assert js("document.querySelectorAll('.waveform-bars.rest span').length === document.querySelectorAll('.waveform-bars.played span').length")
                     assert js("getComputedStyle(document.querySelector('.waveform-bars.played')).clipPath !== 'none'")
-                    placement = js("""(() => {
-                      const rect = s => document.querySelector(s).getBoundingClientRect();
-                      const cover = rect('.sleeve'), info = rect('.info');
-                      return {
-                        gap: (info.left - cover.right) / innerWidth,
-                        center: Math.abs((info.top + info.bottom) - (cover.top + cover.bottom)),
-                        inset: Math.min(info.top, innerHeight - info.bottom) / innerHeight,
-                        ordered: rect('.quality').bottom <= rect('.waveform').top &&
-                          rect('.times').bottom <= rect('.next').top
-                      };
-                    })()""")
-                    assert .04 < placement["gap"] < .07 and placement["center"] < 1, placement
-                    assert placement["inset"] > .045 and placement["ordered"], placement
-                    if scene == "lyrics":
-                        assert js("document.querySelector('.current').textContent") == "I count the windows on the hillside"
-                        assert js("""(() => {
-                          const rect = el => el.getBoundingClientRect(), box = rect(document.querySelector('.lines'));
-                          const visible = [...document.querySelectorAll('.lines p')].map(rect)
-                            .filter(r => r.bottom > box.top + 1 && r.top < box.bottom - 1);
-                          return visible.length === 9 && Math.abs(visible[0].top - box.top) < 1 &&
-                            Math.abs(visible[8].bottom - box.bottom) < 1 &&
-                            Math.abs(rect(document.querySelector('.current')).top - visible[4].top) < 1;
+                    if scene != "lyrics":
+                        placement = js("""(() => {
+                          const rect = s => document.querySelector(s).getBoundingClientRect();
+                          const cover = rect('.sleeve'), info = rect('.info');
+                          return {
+                            gap: (info.left - cover.right) / innerWidth,
+                            center: Math.abs((info.top + info.bottom) - (cover.top + cover.bottom)),
+                            inset: Math.min(info.top, innerHeight - info.bottom) / innerHeight,
+                            ordered: rect('.quality').bottom <= rect('.waveform').top &&
+                              rect('.times').bottom <= rect('.next').top
+                          };
                         })()""")
+                        assert .04 < placement["gap"] < .07 and placement["center"] < 1, placement
+                        assert placement["inset"] > .045 and placement["ordered"], placement
                     if scene == "long":
                         assert js("document.querySelector('.byline').scrollHeight > document.querySelector('.byline').clientHeight")
                         assert js("document.querySelector('.quality').getBoundingClientRect().bottom < document.querySelector('.waveform').getBoundingClientRect().top")
@@ -135,13 +234,15 @@ def capture(url):
                     for color in colors[2:]:
                         lowest = min(lowest, contrast(color, colors[0], colors[1]))
                     if scene == "lyrics":
-                        assert js("document.querySelector('.cue-count').textContent") == "Line 7 of 14"
                         assert js("getComputedStyle(document.querySelector('.current')).color === getComputedStyle(document.querySelector('.title')).color")
                     assert lowest >= 4.5, lowest
                 save(scene, size)
+                if scene == "playing":
+                    save("normal", size, gallery)
+                    assert "Playing on TV" not in js("document.body.innerText")
                 inspect_events()
                 if width == 1920 and scene == "playing":
-                    runpy.run_path(str(PROOF / "look" / "trace.py"))["measure"](PROOF / "look", inspect_events)
+                    runpy.run_path(str(PROOF / "look" / "trace.py"))["measure"](legacy / "look", inspect_events)
                 if scene == "playing":
                     # Freeze the actual compositor animation between two decoded sleeves.
                     js("""new Promise(resolve => {
@@ -165,35 +266,10 @@ def capture(url):
                     save("crossfade", size)
                     js("document.querySelector('.scene:last-child').getAnimations()[0].finish()")
                     assert js("document.querySelector('.scene:last-child .title').textContent") == "Soundings"
-            print(f"{size}: 8 frames, crossfade opacity 0.5, anchor delta {delta}px, minimum text contrast {lowest:.2f}:1")
-        # Stop the fixture clock before advancing one cue and sampling the real scroll.
-        js("document.dispatchEvent(new KeyboardEvent('keydown', {code:'Space'}))")
-        assert js("""import('./view.js').then(async ({tick}) => {
-          const lines = document.querySelector('.lines');
-          const start = lines.scrollTop, step = parseFloat(getComputedStyle(lines.firstChild).lineHeight);
-          tick(99.1, 272);
-          let moved = false;
-          for (let frame = 0; frame < 90; frame++) {
-            await new Promise(requestAnimationFrame);
-            const distance = lines.scrollTop - start;
-            if (distance > 0 && distance < step - 1) moved = true;
-            if (Math.abs(distance - step) < 1) return moved;
-          }
-          return false;
-        })""")
-        # Exercise the production cue follower in both directions.
-        assert js("""import('./view.js').then(({tick}) => {
-          const active = () => document.querySelector('.current').textContent;
-          tick(105, 272);
-          const last = active();
-          tick(80, 272);
-          return last === 'Your coat still smells of cedar' && active() === 'One last lamp along the quay';
-        })""")
+            check_lyrics_gallery(url, size, lambda state: save(state, size, gallery))
+            print(f"{size}: normal and lyrics gallery passed, crossfade opacity 0.5, anchor delta {delta}px, minimum foreground contrast {lowest:.2f}:1")
+        check_lyric_motion()
         runpy.run_path(str(PROOF / "look" / "check_sender.py"))["check"](url)
-        assert js("""import('./view.js').then(({tick}) => {
-          tick(136, 272);
-          return document.querySelector('.waveform').style.getPropertyValue('--waveform-progress') === '50%';
-        })""")
         inspect_events()
         # Advance Chromium's clock through the mock cycle and ten-minute pause.
         goto_url(url + "/?mock")
@@ -212,7 +288,7 @@ def capture(url):
         assert js("getComputedStyle(document.querySelector('.backdrop')).animationPlayState") == "paused"
         js("document.dispatchEvent(new KeyboardEvent('keydown', {code:'Space'}))")
         assert js("!document.body.classList.contains('deep-pause') && document.body.dataset.state === 'PLAYING'")
-        print("Nine complete lyric rows, smooth cue advance, automatic track change, forward/backward lyric seeks, ten-minute dim and resume passed")
+        print("Automatic track change, ten-minute dim and resume passed")
         inspect_events()
         assert not errors, errors
         print("0 console errors, uncaught exceptions or external requests")
@@ -242,11 +318,11 @@ def run():
     ) as server:
         profile = Path(scratch) / "profile"
         env = dict(os.environ, BH_RECORD="0", BH_TELEMETRY="0", BU_NAME="patina-" + Path(scratch).name[4:],
-                   BH_RUNTIME_DIR=scratch, BH_TMP_DIR=scratch)
+                   BH_RUNTIME_DIR=scratch, BH_TMP_DIR=scratch, TMPDIR=scratch)
         process = subprocess.Popen([chrome, "--headless", "--disable-gpu", "--disable-background-networking",
                                     "--disable-dev-shm-usage", "--no-first-run", "--remote-debugging-port=0",
                                     "--user-data-dir=" + str(profile), "about:blank"],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                   cwd=scratch, env=dict(env, TMPDIR="."), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             port_file = profile / "DevToolsActivePort"

@@ -36,13 +36,13 @@ Keep the existing music metadata (`metadataType: 3`, `title`, `artist`, `albumNa
 }
 ```
 
-Patina sends the current item and a paused preview of the next item through a standard Cast queue. Patina starts the next track according to its playback queue. Timestamped lyrics appear between the track details and the progress bar. Next up stays visible below the bar when a queue preview is available. The accent comes from the same Rust colour engine and cover as the desktop primary colour. Use device-reachable stream and cover URLs. [CAF queueing](https://developers.google.com/cast/docs/web_receiver/queueing)
+Patina sends the current item and a paused preview of the next item through a standard Cast queue. Patina starts the next track according to its playback queue. With timestamped lyrics, the sleeve, track details, waveform and times sit together on the left. The right column centres the current lyric. In the normal Patina view, Next up appears below the waveform when a queue preview is available. The accent comes from the same Rust colour engine and cover as the desktop primary colour. Use device-reachable stream and cover URLs. [CAF queueing](https://developers.google.com/cast/docs/web_receiver/queueing)
 
 ### Per-track appearance
 
 | Field | Sender value | Receiver behaviour |
 | --- | --- | --- |
-| `font` | `"Noto Sans"`, `"Inter"`, or `"JetBrains Mono"` | Local variable fonts with Latin and Latin Extended coverage. The native default is System, which resolves to Noto Sans on the reference desktop. The TV uses bundled Noto Sans by default and JetBrains Mono for time and line counts. |
+| `font` | `"Noto Sans"`, `"Inter"`, or `"JetBrains Mono"` | Local variable fonts with Latin and Latin Extended coverage. The native default is System, which resolves to Noto Sans on the reference desktop. The TV uses bundled Noto Sans by default and JetBrains Mono for playback times. |
 | `radius` | A finite number of desktop pixels, clamped to 0–24 | Defaults to 12. Send the native art radius (`12 × shape-scale`). At 1080p this becomes 24 TV pixels by default. The badge and queue row use half the art radius and the thumbnail uses one third. |
 | `theme` | An object with optional `surface`, `onSurface`, `onSurfaceVariant`, `primary` strings in `#RRGGBB` | Surface colours the field behind the sleeve, onSurface colours the title and active lyric, onSurfaceVariant colours the quieter text, and primary colours the playback status and progress. Send a coordinated high-contrast palette for Omarchy. |
 | `waveform` | Optional array of about 200 normalised RMS values from `0` to `1` | Draws rounded bars using the desktop waveform proportions, with the played section in the accent colour. CAF clock updates move a clipped overlay; they do not redraw the bars. When absent or invalid, the receiver uses its plain progress bar. The sender omits it when the cached analysis is not ready, and LOAD is not held while analysis runs. |
@@ -53,7 +53,7 @@ The three font families and their SIL Open Font Licences ship in [receiver asset
 
 ## Local preview and proof
 
-From the repo root, run `python3 -m http.server --bind 127.0.0.1 8080` and open `http://127.0.0.1:8080/cast-receiver/index.html?mock`. The mock cycles two local sleeves every 16 seconds. Right Arrow advances and Space toggles pause. Append `&scene=paused`, `idle`, `long`, `pale`, `dark` or `lyrics` to pin a fixture.
+From the repo root, run `python3 -m http.server --bind 127.0.0.1 8080` and open `http://127.0.0.1:8080/cast-receiver/index.html?mock`. The mock cycles two local sleeves every 16 seconds. Right Arrow advances and Space toggles pause. Append `&scene=paused`, `idle`, `long`, `pale`, `dark` or `lyrics` to select a fixture. For a specific lyric moment, add `&scene=lyrics&at=94` to `?mock` (seconds). Add `&cover=pale` or `&cover=dark` to check another sleeve.
 
 Run `python3 cast-receiver/proof/verify.py` with Chromium and browser-harness installed to regenerate the [TV screenshots](../cast-receiver/proof/README.md). The test serves the registered sub-path on loopback using a fresh headless profile. Real-device verification requires the hosted page, sender configuration and Trevor’s registered Chromecast.
 
