@@ -12,6 +12,6 @@ The AppImage, RPM and binary tarball use the architecture suffix `x86_64` or `aa
 
 The GitHub build jobs call `scripts/release.sh VERSION ARCH --stage-only`. The x86_64 job supplies the shared source archive and binary AUR recipe. After the install matrix succeeds, `scripts/release.py VERSION --sign-only --arch x86_64 --arch aarch64` signs the combined payload.
 
-AppStream screenshot URLs point to the planned release locations `screenshots/library.png` and `screenshots/now-playing.png`. Validation uses `--no-net` while the release is staged.
+AppStream uses the Home and Now Playing screenshots under `docs/screenshots/` on the default branch. Validation uses `--no-net` while the repository is private. Check that both images load without authentication once the repository is public.
 
 Arch `pkgver` uses underscores for prereleases, for example `0.1.0_rc1`. The GitHub tag and release filenames retain the upstream hyphen.

@@ -41,7 +41,7 @@ gh workflow run release.yml --ref "$tag"
 
 After all install checks pass, the workflow creates a draft containing the AppImage, DEB, RPM and binary tarball for each architecture, one source tarball, `SHA256SUMS`, and a `.minisig` for each of those files. The binary tarballs contain the corresponding DEB and its license.
 
-Open the draft from **Releases**, review the generated notes and assets, and edit the notes if needed. To verify the downloads using your trusted checkout, run:
+Open the draft from **Releases** and review the notes and assets. The workflow marks tags such as `v0.1.0-rc1` as prereleases. Check the prerelease setting on drafts created by older workflow versions. To verify the downloads using your trusted checkout, run:
 
 ```sh
 assets=$(mktemp -d)

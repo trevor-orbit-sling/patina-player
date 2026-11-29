@@ -3,7 +3,7 @@
 A desktop music player for Subsonic servers (Navidrome first). Part of the PATINA family.
 Inspired by Symfonium, and says so in the README. Not affiliated with it.
 
-Status: draft for Trevor's review, 2026-11-24. No code yet.
+The early phases record the original Tauri plan and experiments. Patina Player now uses the Slint shell described in [Phase N](#phase-n-native-ui-on-slint). See the [README](README.md) for current features, platform support and build instructions.
 
 ## Purpose
 

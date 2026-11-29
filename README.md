@@ -1,14 +1,12 @@
 # Patina Player
 
-A fast, native Linux music player for Navidrome and other Subsonic servers.
+A native Linux music player for Navidrome and other Subsonic servers. Browse your library from a local index, jump to a track with **Ctrl+K**, and listen to albums gaplessly.
 
-[![App licence: GPL-3.0-only](https://img.shields.io/badge/licence-GPL--3.0--only-315c52)](LICENSE)
+[Install](#install) · [Build from source](#build-from-source) · [How it works](#how-it-works)
 
 ![Patina Player showing album covers on Home and the next tracks in the queue](docs/screenshots/home.webp)
 
 Patina Player is part of PATINA, Trevor Anderson’s Rust firmware project for the iPod. [Symfonium](https://symfonium.app/), the Android music player, inspired its album browsing, playback controls and artwork colours. The two projects are independent.
-
-We chose Rust and Slint to keep the player light. With the album grid open and idle, the Slint prototype used about a fifth of the memory of the WebKitGTK player. [Memory measurements and test conditions](design/plans/2026-11-24-native-bakeoff.md)
 
 After the first sync, you can browse and search your music from a local index. Your password stays in the desktop’s Secret Service keyring. Server writes start off. You can turn on play reporting and still keep your favourites local. Choose the permissions for each server in **Settings → Server**.
 
@@ -102,6 +100,12 @@ flowchart LR
 The Slint window sends actions to `pp-app`, the UI-independent Rust core. `pp-subsonic` talks to the server. `pp-library` mirrors its catalogue in SQLite so browsing and Jump can read from disk. `pp-audio` decodes with Symphonia and handles gapless playback, ReplayGain, EQ and crossfades.
 
 The other crates in [crates/](crates/) include `pp-theme` for Material 3 colours, `pp-desktop` for MPRIS, desktop portals and Omarchy, `pp-ui` for shared Slint controls. The [native shell](app-native/ARCHITECTURE.md) lives in `app-native/`. The earlier Tauri and Svelte frontend lives in `app/`.
+
+### Engineering evidence
+
+- **Memory.** With the album grid open and idle, the Slint prototype used 75.7 MiB of proportional set size (system load 1.30). The Tauri/WebKit prototype used 404.6 MiB (load 1.10). Both tests used the same headless session setup and an album grid with about 8,000 albums. [Measurements and test conditions](design/plans/2026-11-24-native-bakeoff.md)
+- **Playback.** The audio tests compare the decoded 24-bit FLAC album against the source PCM, sample by sample, across track boundaries. [Playback integration tests](crates/pp-audio/tests/playback.rs)
+- **Packaging.** The release workflow installs and launches the Debian and RPM packages on Ubuntu, Debian and Fedora on x86_64 and aarch64. It also tests the binary AUR recipe on x86_64. [Release workflow](.github/workflows/release.yml)
 
 ## Development
 

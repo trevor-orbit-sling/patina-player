@@ -164,5 +164,9 @@ jobs:
           sha256sum -c SHA256SUMS
           assets=(SHA256SUMS SHA256SUMS.minisig)
           while read -r _ file; do assets+=("$file" "$file.minisig"); done < SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" "${assets[@]}" --draft --verify-tag --generate-notes \
+          flags=(--draft --verify-tag --generate-notes)
+          if [[ "$VERSION" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${flags[@]}" \
             --title "Patina Player $VERSION" --repo "$GITHUB_REPOSITORY"

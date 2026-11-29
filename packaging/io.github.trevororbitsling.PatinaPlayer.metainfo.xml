@@ -13,14 +13,13 @@
     <p>Patina Player browses and plays music from Subsonic-compatible servers such as Navidrome. Inspired by Symfonium.</p>
   </description>
   <screenshots>
-    <!-- Placeholder release URLs: replace with reviewed, publicly hosted screenshots before publishing. -->
     <screenshot type="default">
       <caption>Patina Player library view</caption>
-      <image type="source">https://github.com/trevor-orbit-sling/patina-player/releases/download/v0.1.0/screenshots/library.png</image>
+      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/trevor-orbit-sling/patina-player/main/docs/screenshots/home.webp</image>
     </screenshot>
     <screenshot>
       <caption>Patina Player now playing</caption>
-      <image type="source">https://github.com/trevor-orbit-sling/patina-player/releases/download/v0.1.0/screenshots/now-playing.png</image>
+      <image type="source" width="1280" height="800">https://raw.githubusercontent.com/trevor-orbit-sling/patina-player/main/docs/screenshots/now-playing.webp</image>
     </screenshot>
   </screenshots>
   <releases>
