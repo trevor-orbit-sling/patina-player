@@ -7,7 +7,6 @@ import argparse
 import datetime as dt
 import gzip
 import hashlib
-import json
 import platform
 from pathlib import Path
 import re
