@@ -1872,7 +1872,6 @@ def main():
     else:
         config.mkdir()
     receiver = None
-    pairing_fixture = None
     try:
         session.prepare()
         if args.phase in ("play-on", "casting-settings"):
@@ -1884,9 +1883,6 @@ def main():
                 views_path.write_text(json.dumps(views))
             from play_on import Receiver
             receiver = Receiver(session.env, settings=args.phase == "casting-settings")
-        if args.phase == "casting-settings":
-            from play_on import PairingFixture
-            pairing_fixture = PairingFixture(session)
         walk = Walk(session, args.binary)
         if args.phase in ("all", "input", "input-fuzz", "input-replacement", "input-badge", "input-focus", "playback-clicks", "refocus", "titlebar"):
             session.env["PATINA_DEBUG_INPUT"] = "0" if args.phase == "input" else "1"
@@ -1961,7 +1957,7 @@ def main():
         elif args.phase == "casting-settings":
             from play_on import exercise_settings
             prepare_queue(walk, config, replay=replay, long_first=True)
-            exercise_settings(walk, receiver, pairing_fixture)
+            exercise_settings(walk, receiver)
         elif args.phase == "settings":
             prepare_queue(walk, config, replay=replay, long_first=True)
             walk.loop_mode("Track")
@@ -2031,8 +2027,6 @@ def main():
         session.close()
         if receiver:
             receiver.close()
-        if pairing_fixture:
-            pairing_fixture.close()
 
 
 if __name__ == "__main__":

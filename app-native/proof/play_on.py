@@ -1,13 +1,10 @@
 """Isolated native Play on walk using the real Snapcast backend and a loopback fixture."""
 
 import json
-import os
 import socketserver
-import subprocess
-import uuid
 import threading
 
-from interactions import ROOT, BUTTON_ROLES, ENTER, ESC, MPRIS_NAME, MPRIS_PATH, MPRIS_PLAYER, TAB, until
+from interactions import BUTTON_ROLES, ENTER, ESC, MPRIS_NAME, MPRIS_PATH, MPRIS_PLAYER, TAB, until
 from session import GLib
 
 
@@ -88,7 +85,6 @@ def exercise(w, receiver):
     w.checked(local, True)
     w.node(snapcast)
     w.node("Living Room TV, Google Cast · TV")
-    w.absent("Music Assistant, Sendspin · Music Assistant · Experimental")
     w.node("Downstairs, Google Cast · Speaker group")
     w.screenshot("play-on-transport")
     w.click("Living Room TV, Google Cast · TV")
@@ -175,71 +171,7 @@ def exercise(w, receiver):
     print("Snapcast receiver loss returned to This computer during playback", flush=True)
 
 
-class PairingFixture:
-    def __init__(self, session):
-        self.container = "patina-pairing-proof-" + uuid.uuid4().hex[:12]
-        identity_dir = session.profile / "fixture-pairing"
-        identity_dir.mkdir(exist_ok=True, mode=0o700)
-        identity = identity_dir / "identity"
-        # Public fixture credentials, isolated from real profiles and devices.
-        identity.write_bytes(bytes(range(32)))
-        identity.with_suffix(".pairing-psk").write_bytes(bytes(range(32, 64)))
-        identity.chmod(0o600)
-        identity.with_suffix(".pairing-psk").chmod(0o600)
-        for filename in ("identity.pairings.json", "identity.pairing-peers.json"):
-            (identity_dir / filename).unlink(missing_ok=True)
-        session.env["PATINA_SENDSPIN_IDENTITY"] = str(identity)
-        self.podman_env = dict(os.environ, XDG_RUNTIME_DIR=f"/run/user/{os.getuid()}")
-        for key in ("DBUS_SESSION_BUS_ADDRESS", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"):
-            self.podman_env.pop(key, None)
-        proof = ROOT / "proofs" / "sendspin"
-        image = "localhost/patina-sendspin-proof-server:11.0.0"
-        if subprocess.run(["podman", "image", "exists", image], env=self.podman_env).returncode:
-            subprocess.run(
-                ["podman", "build", "-q", "-t", image,
-                 "-f", str(proof / "Dockerfile.server"), str(proof)],
-                check=True, capture_output=True, text=True, env=self.podman_env,
-            )
-        (identity_dir / "server.py").write_bytes((proof / "server.py").read_bytes())
-        subprocess.run(
-            ["podman", "run", "--detach", "--name", self.container, "--publish", "127.0.0.1::8927",
-             "--env", "PP_SENDSPIN_PAIRING=1", "--env", "PP_SENDSPIN_NO_PLAYER=1",
-             "--env", "PP_SENDSPIN_APPROVAL_DELAY=15",
-             "--volume", f"{identity_dir}:/proof/state:ro,z",
-             image, "python", "-u", "/proof/state/server.py"],
-            check=True, capture_output=True, text=True, env=self.podman_env,
-        )
-        try:
-            self.address = subprocess.check_output(
-                ["podman", "port", self.container, "8927/tcp"], text=True, env=self.podman_env
-            ).strip()
-            assert self.address.startswith("127.0.0.1:")
-        except BaseException:
-            self.close()
-            raise
-
-    def close(self):
-        subprocess.run(["podman", "rm", "--force", self.container], check=False, capture_output=True, env=self.podman_env)
-
-
-def exercise_pairing(w, fixture):
-    w.click("Sendspin")
-    w.fill("Receiver address", fixture.address)
-    w.click("Add device")
-    w.click("Pair " + fixture.address)
-    w.node("Waiting for pairing")
-    w.node("Open Music Assistant", BUTTON_ROLES)
-    w.node("Copy code", BUTTON_ROLES)
-    w.screenshot("casting-pairing")
-    w.click("Copy code")
-    w.node("Connected", timeout=25)
-    w.screenshot("casting-paired")
-    w.click("Forget pairing for " + fixture.address)
-    w.node("Pair " + fixture.address)
-    print("Casting settings: pairing code, Copy, automatic Connected status and Forget pairing passed", flush=True)
-
-
-def exercise_settings(w, receiver, fixture):
+def exercise_settings(w, receiver):
     def open_casting(trigger):
         w.click(trigger)
         w.node(lambda label: label.startswith("Proof receiver, Snapcast · Multiroom"), BUTTON_ROLES)
@@ -281,15 +213,8 @@ def exercise_settings(w, receiver, fixture):
     w.checked("Patina with lyrics", True)
     w.node("Using Google standard for this music server. The Patina screen requires HTTPS.")
     print("Casting settings: HTTP library shows Google standard while preserving the Patina preference", flush=True)
-    experimental = "Experimental: Music Assistant source"
-    switch = ("switch", "toggle button")
-    w.checked(experimental, False, switch)
-    w.absent("Sendspin", BUTTON_ROLES)
     w.screenshot("casting-stability-settings")
     w.click("Stop casting", BUTTON_ROLES)
     until(lambda: w.mpris("PlaybackStatus") == "Paused", "Settings Stop casting resumed local playback")
-    w.click(experimental, switch)
-    w.checked(experimental, True, switch)
-    print("Casting settings Stop casting paused locally and Sendspin required opt-in", flush=True)
-    exercise_pairing(w, fixture)
+    print("Casting settings Stop casting paused locally", flush=True)
     w.click("This computer by default")

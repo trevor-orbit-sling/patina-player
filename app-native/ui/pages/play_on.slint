@@ -9,9 +9,7 @@ export struct ReceiverRow {
     title: string,
     detail: string,
     kind: ReceiverKind,
-    protocol: string,
     remembered: bool,
-    paired: bool,
 }
 
 export global PlayOnModel {
@@ -20,12 +18,8 @@ export global PlayOnModel {
     in-out property <string> selected-name;
     in-out property <string> playback-detail;
     in-out property <bool> playing;
-    in-out property <bool> waiting;
     in-out property <bool> needs-reload;
-    in-out property <bool> sendspin-experimental;
     in-out property <bool> requires-google-standard;
-    in-out property <string> pairing-code;
-    in-out property <string> pairing-status;
     in-out property <string> default-output;
     in-out property <string> snapcast-server;
     in-out property <string> snapcast-source;
@@ -45,12 +39,9 @@ export global PlayOnModel {
     callback forget-device(string);
     callback manual-device(int, string);
     callback save-snapcast(string, string, string, int, int);
-    callback forget-pairing(string);
-    callback open-music-assistant(string);
     callback select(string);
     callback stop-casting();
     callback retry-track();
-    callback set-sendspin-experimental(bool);
     public function request-stop() {
         root.pending-id = "";
         root.error = "";
@@ -65,9 +56,8 @@ component OutputRow inherits ActionSurface {
     in property <image> icon;
     in property <bool> pending;
     in property <bool> failed;
-    in property <bool> waiting;
     property <color> ink: root.on ? Theme.roles.on-secondary-container : Theme.roles.on-surface;
-    height: root.waiting ? 64px : 52px;
+    height: 52px;
     border-radius: Theme.radius-s;
     background: root.on ? Theme.roles.secondary-container : root.down ? Theme.state-press : root.hot ? Theme.state-hover : Theme.clear;
     label: root.title + ", " + root.detail;
@@ -96,7 +86,6 @@ component OutputRow inherits ActionSurface {
             Caption {
                 text: root.detail;
                 color: root.failed ? Theme.roles.error : root.on ? root.ink : Theme.roles.on-surface-variant;
-                wrap: root.waiting ? word-wrap : no-wrap;
             }
         }
         Rectangle {
@@ -123,13 +112,11 @@ export component PlayOnControl inherits Rectangle {
     property <bool> chip-stop: root.remote && !root.compact;
     property <length> trigger-space: root.available-width - (root.chip-stop ? stop-chip.width + Theme.space-1 : 0px);
     property <bool> icon-trigger: root.compact || root.trigger-space < 128px;
-    property <string> trigger-label: !root.remote ? "Play on" : (PlayOnModel.waiting ? "Waiting for " :
-        PlayOnModel.playing ? "Playing on " : "Connected to ") + PlayOnModel.selected-name;
+    property <string> trigger-label: !root.remote ? "Play on" : (PlayOnModel.playing ? "Playing on " : "Connected to ") + PlayOnModel.selected-name;
     property <length> picker-height: min(min(520px, max(240px, Shell.window-height - 128px)),
         2 * Theme.space-3 + Theme.control + 52px + 2 * Theme.space-1
         + PlayOnModel.devices.length * (52px + Theme.space-1)
         + (root.remote ? Theme.control + Theme.space-1 : 0px)
-        + (PlayOnModel.waiting ? Theme.control + 12px + Theme.space-1 : 0px)
         + (PlayOnModel.searching || PlayOnModel.devices.length == 0 ? Theme.control + Theme.space-1 : 0px)
         + (PlayOnModel.error != "" ? Theme.control + Theme.space-1 : 0px)
         + Theme.control + 2 * Theme.space-1);
@@ -252,45 +239,28 @@ export component PlayOnControl inherits Rectangle {
                                 width: list.width;
                                 spacing: Theme.space-1;
                                 alignment: start;
-                                for receiver in PlayOnModel.devices: VerticalLayout {
-                                    spacing: 0px;
-                                    row := OutputRow {
-                                        title: receiver.title;
-                                        detail: self.pending ? "Connecting…" : self.failed ? "Couldn’t connect"
-                                            : self.waiting ? (PlayOnModel.pairing-status == "Connected"
-                                                ? "Connected · Open Browse on your Music Assistant speaker"
-                                                : PlayOnModel.pairing-code != "" ? "Pair Patina Player in Music Assistant settings"
-                                                : "Waiting for " + receiver.title)
-                                            : receiver.detail + (self.selected ? " · " + PlayOnModel.playback-detail : "");
-                                        icon: receiver.kind == ReceiverKind.tv ? Icons.tv
-                                            : receiver.kind == ReceiverKind.speaker-group ? Icons.speaker-group
-                                            : receiver.kind == ReceiverKind.multiroom ? Icons.multiroom : Icons.speaker;
-                                        selected: PlayOnModel.selected-id == receiver.id;
-                                        enabled: !PlayOnModel.switching;
-                                        pending: PlayOnModel.switching && PlayOnModel.pending-id == receiver.id;
-                                        failed: PlayOnModel.error != "" && PlayOnModel.failed-id == receiver.id;
-                                        waiting: self.selected && PlayOnModel.waiting;
-                                        changed failed => { if self.failed { self.focus(); } }
-                                        changed focused => {
-                                            if self.focused {
-                                                if self.absolute-position.y < list.absolute-position.y {
-                                                    list.viewport-y += list.absolute-position.y - self.absolute-position.y;
-                                                } else if self.absolute-position.y + self.height > list.absolute-position.y + list.height {
-                                                    list.viewport-y += list.absolute-position.y + list.height - self.absolute-position.y - self.height;
-                                                }
+                                for receiver in PlayOnModel.devices: OutputRow {
+                                    title: receiver.title;
+                                    detail: self.pending ? "Connecting…" : self.failed ? "Couldn’t connect"
+                                        : receiver.detail + (self.selected ? " · " + PlayOnModel.playback-detail : "");
+                                    icon: receiver.kind == ReceiverKind.tv ? Icons.tv
+                                        : receiver.kind == ReceiverKind.speaker-group ? Icons.speaker-group
+                                        : receiver.kind == ReceiverKind.multiroom ? Icons.multiroom : Icons.speaker;
+                                    selected: PlayOnModel.selected-id == receiver.id;
+                                    enabled: !PlayOnModel.switching;
+                                    pending: PlayOnModel.switching && PlayOnModel.pending-id == receiver.id;
+                                    failed: PlayOnModel.error != "" && PlayOnModel.failed-id == receiver.id;
+                                    changed failed => { if self.failed { self.focus(); } }
+                                    changed focused => {
+                                        if self.focused {
+                                            if self.absolute-position.y < list.absolute-position.y {
+                                                list.viewport-y += list.absolute-position.y - self.absolute-position.y;
+                                            } else if self.absolute-position.y + self.height > list.absolute-position.y + list.height {
+                                                list.viewport-y += list.absolute-position.y + list.height - self.absolute-position.y - self.height;
                                             }
                                         }
-                                        activated => { if self.selected { root.dismiss(); } else { root.select(receiver.id); } }
                                     }
-                                    if row.waiting: HorizontalLayout {
-                                        alignment: end;
-                                        Button {
-                                            kind: text;
-                                            label: "Cancel";
-                                            enabled: !PlayOnModel.switching;
-                                            activated => { root.select(""); }
-                                        }
-                                    }
+                                    activated => { if self.selected { root.dismiss(); } else { root.select(receiver.id); } }
                                 }
                             }
                         }

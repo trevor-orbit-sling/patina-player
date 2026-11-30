@@ -10,16 +10,11 @@ use std::{
 pub use pp_cast::{Device, DeviceKind, Protocol, TvScreen};
 
 mod settings;
-pub use pp_cast::Pairing;
 pub use settings::{CastingSettings, SnapcastSettings, device_key};
 
 type Discover = fn(Duration) -> pp_cast::Result<Vec<Device>>;
 
-const DISCOVERY: &[(Protocol, Discover)] = &[
-    (Protocol::GoogleCast, pp_cast::GoogleCast::discover),
-    (Protocol::Sendspin, pp_cast::Sendspin::discover),
-    (Protocol::Snapcast, pp_cast::Snapcast::discover),
-];
+const DISCOVERY: &[Discover] = &[pp_cast::GoogleCast::discover, pp_cast::Snapcast::discover];
 
 fn failed(message: &'static str) -> Failure {
     Failure::new("play-on", message)
@@ -162,7 +157,6 @@ impl CastScreen {
 impl CastApi<'_> {
     /// Discovery runs in parallel and is bounded by the individual protocols' deadlines.
     pub async fn discover(&self) -> Vec<Device> {
-        let sendspin = self.settings().sendspin_experimental;
         // Headless proof profiles must stay off the LAN.
         if cfg!(debug_assertions) && std::env::var("PP_HEADLESS").as_deref() == Ok("1") {
             let socket = |name| {
@@ -191,11 +185,6 @@ impl CastApi<'_> {
                         ("Living Room TV", Protocol::GoogleCast, DeviceKind::Tv),
                         ("Office Speaker", Protocol::GoogleCast, DeviceKind::Speaker),
                         ("Downstairs", Protocol::GoogleCast, DeviceKind::SpeakerGroup),
-                        (
-                            "Music Assistant (d5369777-music-assistant)",
-                            Protocol::Sendspin,
-                            DeviceKind::MusicAssistant,
-                        ),
                     ]
                     .into_iter()
                     .map(|(name, protocol, kind)| Device {
@@ -207,13 +196,11 @@ impl CastApi<'_> {
                     }),
                 );
             }
-            devices.retain(|device| sendspin || device.protocol != Protocol::Sendspin);
             return devices;
         }
         let tasks: Vec<_> = DISCOVERY
             .iter()
-            .filter(|(protocol, _)| sendspin || *protocol != Protocol::Sendspin)
-            .map(|&(_, discover)| {
+            .map(|&discover| {
                 tokio::task::spawn_blocking(move || discover(Duration::from_millis(1200)))
             })
             .collect();
@@ -260,7 +247,6 @@ impl CastApi<'_> {
 
     pub async fn select(&self, device: Device) -> Result<(), Failure> {
         let _selection = self.0.core.cast_selection.lock().await;
-        self.allow_protocol(device.protocol)?;
         if self.0.core.accounts.is_local() {
             return Err(local_cast_unavailable());
         }
@@ -276,7 +262,6 @@ impl CastApi<'_> {
         } else {
             None
         };
-        let profile = self.0.core.settings.directory().to_owned();
         let remembered = device.clone();
         let preferred_screen = self.tv_screen();
         let address = self.0.core.accounts.active_server_address();
@@ -300,13 +285,6 @@ impl CastApi<'_> {
                     });
                     (Box::new(renderer), presentation)
                 }
-                Protocol::Sendspin => (
-                    Box::new(
-                        pp_cast::Sendspin::connect_with_profile(&device, &profile)
-                            .map_err(connect_error)?,
-                    ),
-                    None,
-                ),
                 Protocol::Snapcast => (
                     Box::new(
                         pp_cast::Snapcast::connect_configured(
@@ -400,8 +378,6 @@ pub(crate) const RECONNECTING: &str = "receiver-reconnecting";
 
 enum Update {
     State(u64, Status),
-    Waiting(bool),
-    Pairing(Option<Pairing>),
     Failed(bool),
 }
 
@@ -410,8 +386,6 @@ pub(crate) struct Remote {
     pub input: Input,
     pub loaded: Option<String>,
     pub patina_screen: bool,
-    pub waiting: bool,
-    pub pairing: Option<Pairing>,
     pub format: pp_audio::AudioSpec,
     pub local_volume: f32,
     pub local_muted: bool,
@@ -455,11 +429,8 @@ impl Remote {
         let patina_screen = screen.is_some();
         let cast_v2 = device.protocol == Protocol::GoogleCast;
         let input = renderer.input();
-        let waiting = renderer.waiting_for_approval();
-        let pairing = renderer.pairing();
         let (rate, channels) = renderer.pcm_format();
         let format = pp_audio::AudioSpec { rate, channels };
-        let mut last_pairing = pairing.clone();
         let poll_every = match input {
             Input::MediaUrl => Duration::from_millis(400),
             Input::Pcm => Duration::from_millis(100),
@@ -473,7 +444,6 @@ impl Remote {
                 let mut serial = 0;
                 let mut pcm_epoch = 0;
                 let mut next_poll = std::time::Instant::now();
-                let mut waiting = waiting;
                 let mut stopped = false;
                 let mut failed_route = false;
                 let mut reported_loss = false;
@@ -560,15 +530,10 @@ impl Remote {
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => {
-                            let approval = renderer.waiting_for_approval();
-                            if waiting != approval {
-                                waiting = approval;
-                                let _ = updates.send(Update::Waiting(approval));
-                            }
                             let mut result = Ok(());
                             if input == Input::Pcm {
                                 for (revision, block) in samples.try_iter().take(4) {
-                                    if revision == pcm_epoch && !waiting {
+                                    if revision == pcm_epoch {
                                         result = renderer.push_pcm(&block);
                                         if result.is_err() {
                                             break;
@@ -578,11 +543,6 @@ impl Remote {
                             }
                             if result.is_ok() && std::time::Instant::now() >= next_poll {
                                 next_poll = std::time::Instant::now() + poll_every;
-                                let pairing = renderer.pairing();
-                                if pairing != last_pairing {
-                                    last_pairing.clone_from(&pairing);
-                                    let _ = updates.send(Update::Pairing(pairing));
-                                }
                                 match renderer.poll() {
                                     Ok(Some(status)) => {
                                         reported_loss = false;
@@ -598,8 +558,7 @@ impl Remote {
                     if result.is_err() {
                         // An unreachable URL receiver can still be audible. Keep its worker
                         // alive to reattach, and let a confirmed stop release the output.
-                        let independent =
-                            renderer.may_play_independently() || renderer.waiting_for_approval();
+                        let independent = renderer.may_play_independently();
                         if !reported_loss || !independent {
                             let _ = updates.send(Update::Failed(independent));
                         }
@@ -622,8 +581,6 @@ impl Remote {
             pcm_epoch: 0,
             loaded: None,
             patina_screen,
-            waiting,
-            pairing,
             format,
             local_volume: 1.0,
             local_muted: false,
@@ -664,8 +621,6 @@ impl Remote {
                 Ok(Update::Failed(false)) | Err(mpsc::TryRecvError::Disconnected) => {
                     return Err(failed("The receiver connection ended."));
                 }
-                Ok(Update::Waiting(waiting)) => self.waiting = waiting,
-                Ok(Update::Pairing(pairing)) => self.pairing = pairing,
                 Ok(Update::State(serial, status)) if serial == self.serial => latest = Some(status),
                 Ok(Update::State(..)) => {}
                 Err(mpsc::TryRecvError::Empty) => return Ok(latest),

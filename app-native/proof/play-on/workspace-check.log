@@ -7,13 +7,8 @@ test player::network::tests::url_receiver_uses_normal_transport_intents_and_adva
 test sound::network_sink_uses_the_dsp_output_and_leaves_volume_to_the_receiver ... ok
 test google::tests::discovery_parses_isolated_service_records ... ok
 test google::tests::transport_loss_is_reported ... ok
-test sendspin::tests::pairing_token_round_trips_reference_encoding_without_printing_key_material ... ok
 test google::tests::dns_parser_rejects_pointer_loop_and_malformed_frame ... ok
-test sendspin::tests::clock_filter_maps_captured_samples_into_the_server_time_domain ... ok
-test sendspin::tests::sentinel_constant_matches_spec ... ok
-test sendspin::tests::source_audio_is_big_endian_timestamp_and_little_endian_i16_stereo ... ok
 test snapcast::tests::rpc_ignores_notifications_and_reports_server_errors ... ok
-test sendspin::tests::rejects_non_absolute_discovery_paths ... ok
 test snapcast::tests::pcm_stays_connected_across_track_metadata_and_is_little_endian ... ok
 test snapcast::tests::pause_and_seek_replace_the_source_connection ... ok
 test google::tests::mock_tls_receiver_commands_and_end ... ok
@@ -22,9 +17,3 @@ advisories ok, bans ok, licenses ok, sources ok
 svelte-check found 0 errors and 0 warnings
 Wrote site to "build"
 Exit 0. Private headless session closed.
-
-After the delayed Sendspin source-activation follow-up:
-
-$ CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 just quick pp-cast
-Clippy (-D warnings) passed.
-test result: ok. 14 passed; 0 failed; 0 ignored

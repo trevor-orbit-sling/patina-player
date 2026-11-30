@@ -24,10 +24,6 @@ impl Settings {
         }
     }
 
-    pub(crate) fn directory(&self) -> &Path {
-        &self.dir
-    }
-
     pub(crate) fn set(&self, key: String, value: Value) -> Result<(), Failure> {
         self.update(key, |_| value).map(|_| ())
     }

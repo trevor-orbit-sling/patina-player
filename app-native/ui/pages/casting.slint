@@ -1,6 +1,5 @@
-import { Button, Caption, Field, Icons, Label, Segmented, SettingsGroup, Switch, Theme } from "../../../crates/pp-ui/ui/patina.slint";
+import { Button, Caption, Field, Icons, Label, Segmented, SettingsGroup, Theme } from "../../../crates/pp-ui/ui/patina.slint";
 import { PlayOnModel } from "play_on.slint";
-import { Shell } from "../state.slint";
 
 export component CastingPanel inherits VerticalLayout {
     spacing: Theme.space-3;
@@ -62,132 +61,33 @@ export component CastingPanel inherits VerticalLayout {
                 activated => { PlayOnModel.retry-track(); }
             }
         }
-        HorizontalLayout {
-            spacing: Theme.space-2;
-            Label {
-                text: "Experimental: Music Assistant source";
-                horizontal-stretch: 1;
-                wrap: word-wrap;
-            }
-            Switch {
-                label: "Experimental: Music Assistant source";
-                selected: PlayOnModel.sendspin-experimental;
-                enabled: !PlayOnModel.switching;
-                activated => { PlayOnModel.set-sendspin-experimental(!self.selected); }
-            }
-        }
         if PlayOnModel.error != "": Caption {
             text: PlayOnModel.error;
             color: Theme.roles.error;
             wrap: word-wrap;
         }
-        for device in PlayOnModel.devices: VerticalLayout {
-            spacing: Theme.space-1;
-            HorizontalLayout {
-                spacing: Theme.space-2;
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    Label { text: device.title; font-weight: 600; }
-                    Caption {
-                        text: device.id == PlayOnModel.selected-id && PlayOnModel.pairing-status != ""
-                            ? PlayOnModel.pairing-status
-                            : device.detail + (device.paired ? " · Paired" : "");
-                    }
-                }
-                Button {
-                    kind: chip;
-                    label: PlayOnModel.default-output == device.id ? "Default" : "Set default";
-                    accessible-label: (self.selected ? "Default output, " : "Set default output, ") + device.title;
-                    selected: PlayOnModel.default-output == device.id;
-                    activated => { PlayOnModel.default-device(device.id); }
-                }
-                if device.protocol == "Sendspin" && device.id != PlayOnModel.selected-id: Button {
-                    kind: text;
-                    label: device.paired ? "Connect" : "Pair";
-                    accessible-label: self.label + " " + device.title;
-                    enabled: !PlayOnModel.switching;
-                    activated => {
-                        PlayOnModel.pending-id = device.id;
-                        PlayOnModel.switching = true;
-                        PlayOnModel.select(device.id);
-                    }
-                }
-                if device.remembered && device.protocol != "Sendspin": Button {
-                    kind: icon;
-                    icon: Icons.trash-2;
-                    label: "Forget " + device.title;
-                    activated => { PlayOnModel.forget-device(device.id); }
+        for device in PlayOnModel.devices: HorizontalLayout {
+            spacing: Theme.space-2;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Label { text: device.title; font-weight: 600; }
+                Caption {
+                    text: device.detail;
                 }
             }
-            if device.protocol == "Sendspin" && device.id == PlayOnModel.selected-id: VerticalLayout {
-                spacing: Theme.space-1;
-                if PlayOnModel.pairing-code != "": Rectangle {
-                    height: Shell.window-width >= 1000px ? 96px : 144px;
-                    background: Theme.roles.surface-container-high;
-                    border-radius: Theme.radius-s;
-                    HorizontalLayout {
-                        padding: Theme.space-2; spacing: Theme.space-2;
-                        code := TextInput {
-                            read-only: true;
-                            text: PlayOnModel.pairing-code;
-                            font-family: Theme.font-mono;
-                            font-size: Theme.text-l;
-                            color: Theme.roles.on-surface;
-                            wrap: char-wrap;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            accessible-label: "Pairing code";
-                        }
-                        Button {
-                            icon: Icons.copy;
-                            label: "Copy code";
-                            activated => { code.select-all(); code.copy(); Shell.notice = "Pairing code copied."; }
-                        }
-                    }
-                }
-                if PlayOnModel.pairing-code != "": Caption {
-                    text: "In Music Assistant, go to Settings → Players → Patina Player → Start setup. Choose Pair device and paste the pairing token.";
-                    wrap: word-wrap;
-                }
-                if PlayOnModel.pairing-code == "": Caption {
-                    text: "In Music Assistant, select a speaker or group. Open Browse and press Play on Sendspin Source (Patina Player). If there are several inputs, open Sendspin Source first.";
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    alignment: start;
-                    spacing: Theme.space-1;
-                    Button {
-                        kind: tonal;
-                        label: "Open Music Assistant";
-                        activated => { PlayOnModel.open-music-assistant(device.id); }
-                    }
-                    if PlayOnModel.waiting: Button {
-                        kind: text;
-                        label: "Cancel";
-                        enabled: !PlayOnModel.switching;
-                        activated => {
-                            PlayOnModel.pending-id = "";
-                            PlayOnModel.switching = true;
-                            PlayOnModel.select("");
-                        }
-                    }
-                }
+            Button {
+                kind: chip;
+                label: PlayOnModel.default-output == device.id ? "Default" : "Set default";
+                accessible-label: (self.selected ? "Default output, " : "Set default output, ") + device.title;
+                selected: PlayOnModel.default-output == device.id;
+                activated => { PlayOnModel.default-device(device.id); }
             }
-            if device.protocol == "Sendspin": HorizontalLayout {
-                alignment: start;
-                if device.paired || (device.id == PlayOnModel.selected-id && PlayOnModel.pairing-code == ""): Button {
-                    kind: text;
-                    label: "Forget pairing";
-                    accessible-label: "Forget pairing for " + device.title;
-                    activated => { PlayOnModel.forget-pairing(device.id); }
-                }
-                if device.remembered: Button {
-                    kind: text;
-                    label: "Forget device";
-                    accessible-label: "Forget " + device.title;
-                    activated => { PlayOnModel.forget-device(device.id); }
-                }
+            if device.remembered: Button {
+                kind: icon;
+                icon: Icons.trash-2;
+                label: "Forget " + device.title;
+                activated => { PlayOnModel.forget-device(device.id); }
             }
         }
         if PlayOnModel.devices.length == 0 && !PlayOnModel.searching: Caption {
@@ -196,7 +96,7 @@ export component CastingPanel inherits VerticalLayout {
         Label { text: "Add by address"; font-weight: 600; }
         manual-protocol := Segmented {
             label: "Receiver protocol";
-            options: PlayOnModel.sendspin-experimental ? ["Google Cast", "Sendspin", "Snapcast"] : ["Google Cast", "Snapcast"];
+            options: ["Google Cast", "Snapcast"];
         }
         if manual-protocol.current == 0: Caption {
             text: "Try Find devices first. Use an IP address if your Chromecast is missing.";
@@ -212,10 +112,7 @@ export component CastingPanel inherits VerticalLayout {
             Button {
                 label: "Add device";
                 enabled: manual.value != "";
-                activated => {
-                    PlayOnModel.manual-device(PlayOnModel.sendspin-experimental || manual-protocol.current == 0
-                        ? manual-protocol.current : 2, manual.value);
-                }
+                activated => { PlayOnModel.manual-device(manual-protocol.current, manual.value); }
             }
         }
     }

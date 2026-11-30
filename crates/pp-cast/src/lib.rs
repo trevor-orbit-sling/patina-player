@@ -9,13 +9,9 @@ use std::{net::SocketAddr, time::Duration};
 pub const PCM_RATE: u32 = 48_000;
 pub const PCM_CHANNELS: usize = 2;
 
-mod sendspin;
-pub use sendspin::Sendspin;
-
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Protocol {
     GoogleCast,
-    Sendspin,
     Snapcast,
 }
 
@@ -24,8 +20,6 @@ pub enum DeviceKind {
     Tv,
     Speaker,
     SpeakerGroup,
-    MusicAssistant,
-    SendspinServer,
     Multiroom,
 }
 
@@ -53,10 +47,10 @@ pub fn friendly_name(name: &str, fallback: &str) -> String {
 fn receiver_names_keep_friendly_text_and_fall_back_for_raw_identifiers() {
     assert_eq!(
         friendly_name(
-            "Music Assistant (d5369777-music-assistant)",
-            "Sendspin server"
+            "Living Room TV (d5369777-a501-448d-815c-b5aeabc73c32)",
+            "Chromecast"
         ),
-        "Music Assistant"
+        "Living Room TV"
     );
     assert_eq!(
         friendly_name("d5369777-a501-448d-815c-b5aeabc73c32", "Chromecast"),
@@ -113,13 +107,6 @@ pub struct TvTheme {
     pub on_surface: String,
     pub on_surface_variant: String,
     pub primary: String,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub enum Pairing {
-    Code(String),
-    Paired,
-    Connected,
 }
 
 #[derive(Clone)]
@@ -215,14 +202,6 @@ pub trait Renderer: Send {
     /// A URL receiver may continue playing even when its control socket is unavailable.
     fn may_play_independently(&self) -> bool {
         false
-    }
-
-    fn waiting_for_approval(&self) -> bool {
-        false
-    }
-
-    fn pairing(&self) -> Option<Pairing> {
-        None
     }
 
     /// Stop the current output before returning success, including any known playout tail.

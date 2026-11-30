@@ -604,7 +604,7 @@ per-frame cost. Done: tinted covers in grids/rows/Now Playing match the active t
 performance unchanged, toggling off restores originals instantly. Proof: screenshots with two
 themes, scroll timing before/after.
 
-### N.14 Play on: Google Cast, Sendspin, Snapcast (Trevor, 2026-11-27)
+### N.14 Play on: Google Cast and Snapcast (Trevor, 2026-11-27)
 
 A "Play on" device picker in the transport and Now Playing (like Symfonium's), listing devices
 found on the network, with queue, seek, volume, media keys and Now Playing state kept in sync while
@@ -612,14 +612,12 @@ casting, and a clean hand-back to local playback.
 - **Google Cast:** mDNS discovery (_googlecast._tcp), CastV2 to the Default Media Receiver with the
   Subsonic stream URL (the device streams from the server; token-auth URL, transcode option when the
   device lacks the codec), metadata + cover, queue advance, seek, volume, status polling.
-- **Sendspin** (Music Assistant's open multi-room protocol, technical preview): Patina acts as the
-  source and streams its own post-DSP audio (gapless, EQ, ReplayGain, crossfade preserved) with clock
-  sync; behind an "experimental" label until the spec settles.
 - **Snapcast:** feed a Snapcast server (TCP/pipe stream source + JSON-RPC control, or Patina as the
   server if simpler) so multi-room Snapcast clients play in sync.
 Done: each protocol discovered, plays, pauses, seeks, changes volume and track, recovers from the
-device disappearing; proofs with real receivers where possible (Sendspin reference client and
-snapclient in containers; Google Cast needs Trevor's device for the final check).
+device disappearing, with a snapclient container proof and a physical Google Cast check.
+
+At Trevor’s request, the experimental Music Assistant / Sendspin source was removed on 2026-11-30.
 
 ### N.15 Patina on the TV (custom Cast receiver)
 
@@ -648,14 +646,14 @@ Voice DJ (opt-in, bring your own keys, stored in the keyring): an LLM writes a s
 
 ### N.16 Casting settings (Trevor, 2026-11-27)
 
-One "Casting" section in Settings instead of env vars and scattered toggles: TV screen choice (Patina, Patina with lyrics, Google standard), remembered devices and default output, Music Assistant / Sendspin pairing (code, status, forget), Snapcast server, stream format, and a "Find devices" refresh with a manual-address fallback.
+One "Casting" section in Settings instead of env vars and scattered toggles: TV screen choice (Patina, Patina with lyrics, Google standard), remembered devices and default output, Snapcast server, stream format, and a "Find devices" refresh with a manual-address fallback.
 
-- Done condition: every casting option in N.14/N.15 is reachable from Settings → Casting; env vars remain only as advanced overrides; pairing can be forgotten and redone from there.
+- Done condition: every casting option in N.14/N.15 is reachable from Settings → Casting; env vars remain only as advanced overrides; remembered devices can be removed there.
 - Proof method: headless screenshots of the section in each state; native interactions pass; mock receivers show the saved default being used on next launch.
 
 ### N.17 Control Music Assistant (Trevor, 2026-11-27, after launch)
 
-Besides acting as a Sendspin source, let Patina drive Music Assistant through its WebSocket API: list MA players and groups, play/pause/volume per speaker, group and ungroup speakers, and send the current queue to an MA player. Needs an MA login token, stored in the system keyring.
+Let Patina drive Music Assistant through its WebSocket API: list MA players and groups, play/pause/volume per speaker, group and ungroup speakers, and send the current queue to an MA player. Needs an MA login token, stored in the system keyring.
 
 - Done condition: from the Play on menu a user can pick an MA speaker or group, change its volume, and group two speakers, against a local MA container; failure states are explained in plain words.
 - Proof method: Podman MA server with two virtual players; scripted test that groups, plays, changes volume and ungroups; screenshots.

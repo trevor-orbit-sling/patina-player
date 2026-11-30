@@ -98,11 +98,7 @@ impl Playback {
         let Some(mut remote) = remote else {
             return self.restore_local(false);
         };
-        let status = if self.view.receiver_waiting {
-            self.remote_status
-        } else {
-            self.view.status
-        };
+        let status = self.view.status;
         let position = self.view.position_secs;
         if self.engine.is_none() {
             let (audio, _) = Audio::new(FORMAT, BUFFER_FRAMES).map_err(output_error)?;
@@ -131,10 +127,8 @@ impl Playback {
         }
         self.remote_status = status;
         self.view.renderer = Some(remote.device.clone());
-        self.view.receiver_waiting = remote.waiting;
         self.view.receiver_buffering = false;
         self.view.receiver_needs_reload = false;
-        self.view.receiver_pairing.clone_from(&remote.pairing);
         self.remote = Some(remote);
         // The next snapshot publishes the same public queue and the new output together.
         self.view.seek_revision += 1;
@@ -154,10 +148,7 @@ impl Playback {
             if previous_input == Some(Input::MediaUrl) {
                 self.position_engine(position)?;
             }
-            engine_pause(
-                &mut self.engine,
-                self.view.receiver_waiting || status != Status::Playing,
-            );
+            engine_pause(&mut self.engine, status != Status::Playing);
             self.remote_command(if status == Status::Playing {
                 Command::Play
             } else {
@@ -180,11 +171,7 @@ impl Playback {
             self.view.position_secs
         };
         self.view.position_secs = position;
-        let status = if self.view.receiver_waiting {
-            self.remote_status
-        } else {
-            self.view.status
-        };
+        let status = self.view.status;
         let was_playing = !pause && status == Status::Playing;
         let was_stopped = if pause {
             self.view.current.is_none()
@@ -196,10 +183,8 @@ impl Playback {
         let previous_input = remote.input;
         self.remote = None;
         self.view.renderer = None;
-        self.view.receiver_waiting = false;
         self.view.receiver_buffering = false;
         self.view.receiver_needs_reload = false;
-        self.view.receiver_pairing = None;
         self.view.volume = original_volume;
         self.view.muted = original_muted;
         self.stopped = was_stopped;
@@ -302,9 +287,6 @@ impl Playback {
             remote.send(Command::Seek(Duration::ZERO))?;
             remote.send(Command::Play)?;
             self.remote_status = Status::Playing;
-            if remote.waiting {
-                engine_pause(&mut self.engine, true);
-            }
         }
         Ok(())
     }
@@ -355,7 +337,7 @@ impl Playback {
                     self.remote.as_mut().expect("Cast route").loaded = None;
                     return self.load_remote().map(Some);
                 }
-                if !cast_url && !self.view.receiver_waiting {
+                if !cast_url {
                     self.resume()?;
                 } else if self.remote_status == Status::Stopped && self.view.current.is_some() {
                     self.remote_status = Status::Playing;
@@ -547,18 +529,6 @@ impl Playback {
     pub(super) fn pump_remote(&mut self) -> Result<(), Failure> {
         let remote = self.remote.as_mut().expect("remote route");
         let status = remote.poll()?;
-        if self.view.receiver_pairing != remote.pairing {
-            self.view.receiver_pairing.clone_from(&remote.pairing);
-            self.dirty = true;
-        }
-        if remote.waiting != self.view.receiver_waiting {
-            self.view.receiver_waiting = remote.waiting;
-            engine_pause(
-                &mut self.engine,
-                remote.waiting || self.remote_status != Status::Playing,
-            );
-            self.dirty = true;
-        }
         if let Some(status) = status {
             if let Some(volume) = status.volume.filter(|volume| (0.0..=1.0).contains(volume)) {
                 self.dirty |= self.view.volume != volume;
@@ -602,9 +572,7 @@ impl Playback {
             }
         }
         let remote = self.remote.as_mut().expect("remote route");
-        if !remote.waiting
-            && let Some(sink) = &mut remote.output
-        {
+        if let Some(sink) = &mut remote.output {
             let now = Instant::now();
             if now >= remote.render_at {
                 remote.render_at = (remote.render_at + PCM_BLOCK).max(now - PCM_BLOCK);
@@ -639,7 +607,6 @@ mod tests {
         actions: mpsc::Sender<String>,
         updates: mpsc::Receiver<pp_cast::Status>,
         stop_allowed: Arc<AtomicBool>,
-        waiting: Arc<AtomicBool>,
         volume_times_out: bool,
     }
 
@@ -730,10 +697,6 @@ mod tests {
 
         fn poll(&mut self) -> pp_cast::Result<Option<pp_cast::Status>> {
             Ok(self.updates.try_recv().ok())
-        }
-
-        fn waiting_for_approval(&self) -> bool {
-            self.waiting.load(Ordering::Relaxed)
         }
 
         fn disconnect_with_position(&mut self) -> pp_cast::Result<Option<Duration>> {
@@ -863,7 +826,6 @@ mod tests {
                 actions,
                 updates: statuses,
                 stop_allowed: Arc::new(AtomicBool::new(true)),
-                waiting: Arc::new(AtomicBool::new(false)),
                 volume_times_out: true,
             }),
             &app,
@@ -1045,12 +1007,11 @@ mod tests {
         println!("Stop casting returned to This computer paused at the receiver's final position.");
     }
     #[test]
-    fn output_stays_remote_during_approval_or_unconfirmed_stop() {
+    fn output_stays_remote_during_unconfirmed_stop() {
         fn remote(
             id: &str,
             protocol: Protocol,
             stop_allowed: Arc<AtomicBool>,
-            waiting: bool,
         ) -> (Remote, mpsc::Receiver<String>) {
             let (actions, seen) = mpsc::channel();
             let (_, updates) = mpsc::channel();
@@ -1064,7 +1025,7 @@ mod tests {
             let remote = Remote::start(
                 device,
                 Box::new(Receiver {
-                    input: if protocol == Protocol::Sendspin {
+                    input: if protocol == Protocol::Snapcast {
                         Input::Pcm
                     } else {
                         Input::MediaUrl
@@ -1072,7 +1033,6 @@ mod tests {
                     actions,
                     updates,
                     stop_allowed,
-                    waiting: Arc::new(AtomicBool::new(waiting)),
                     volume_times_out: false,
                 }),
             )
@@ -1082,10 +1042,9 @@ mod tests {
 
         let mut player = Playback::default();
         let allowed = Arc::new(AtomicBool::new(false));
-        let (current, actions) = remote("pending", Protocol::Sendspin, allowed.clone(), true);
+        let (current, actions) = remote("current", Protocol::Snapcast, allowed.clone());
         player.route(Some(current)).unwrap();
         player.pump_remote().unwrap();
-        assert!(player.view.receiver_waiting);
         assert!(player.engine.as_ref().unwrap().audio.is_paused());
         assert_eq!(
             actions.recv_timeout(Duration::from_secs(2)).unwrap(),
@@ -1099,15 +1058,11 @@ mod tests {
             actions.recv_timeout(Duration::from_secs(2)).unwrap(),
             "disconnect"
         );
-        assert_eq!(player.view.renderer.as_ref().unwrap().id, "pending");
+        assert_eq!(player.view.renderer.as_ref().unwrap().id, "current");
         assert!(player.engine.as_ref().unwrap().output.is_none());
 
-        let (next, next_actions) = remote(
-            "new",
-            Protocol::GoogleCast,
-            Arc::new(AtomicBool::new(true)),
-            false,
-        );
+        let (next, next_actions) =
+            remote("new", Protocol::GoogleCast, Arc::new(AtomicBool::new(true)));
         allowed.store(true, Ordering::Relaxed);
         player.route(Some(next)).unwrap();
         assert_eq!(
@@ -1115,7 +1070,6 @@ mod tests {
             "disconnect"
         );
         assert_eq!(player.view.renderer.as_ref().unwrap().id, "new");
-        assert!(!player.view.receiver_waiting);
         assert!(player.engine.as_ref().unwrap().output.is_none());
         player.remote.take().unwrap().disconnect().unwrap();
         assert_eq!(

@@ -1,6 +1,0 @@
-$ just native-interactions --phase casting-settings --replay interaction-pp-headless-qN7q8q
-[headless] before: nothing is mounted under /tmp/pp-headless-cISxTy
-Casting settings: saved default routed PCM to the same receiver on next launch
-Casting settings: pairing code, Copy, automatic Connected status and Forget pairing passed
-[headless] after: nothing is mounted under /tmp/pp-headless-cISxTy
-Exit status: 0

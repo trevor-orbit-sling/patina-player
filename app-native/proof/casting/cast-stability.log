@@ -11,6 +11,5 @@ Screenshot: cast-stability-popover.png
 $ just native-interactions --phase casting-settings --replay interaction-pp-headless-KkOi1f
 Casting settings: saved default routed PCM to the same receiver on next launch
 Casting settings: HTTP library shows Google standard while preserving the Patina preference
-Casting settings Stop casting paused locally and Sendspin required opt-in
-Casting settings: pairing code, Copy, automatic Connected status and Forget pairing passed
+Casting settings Stop casting paused locally
 Screenshot: cast-stability-settings.png

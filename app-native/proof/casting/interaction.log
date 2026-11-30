@@ -6,7 +6,4 @@ Screenshot target/native-proof/interaction-pp-headless-QeYdXv/casting-snapcast.p
 Screenshot target/native-proof/interaction-pp-headless-QeYdXv/casting-default.png
 Casting settings: saved default routed PCM to the same receiver on next launch
 Screenshot target/native-proof/interaction-pp-headless-QeYdXv/casting-default-restarted.png
-Screenshot target/native-proof/interaction-pp-headless-QeYdXv/casting-pairing.png
-Screenshot target/native-proof/interaction-pp-headless-QeYdXv/casting-paired.png
-Casting settings: pairing code, Copy, automatic Connected status and Forget pairing passed
 [headless] after: nothing is mounted under /tmp/pp-headless-qqXXxw

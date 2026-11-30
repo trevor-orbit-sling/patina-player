@@ -1,5 +1,5 @@
 use crate::{CastApi, Failure, server::blocking};
-use pp_cast::{Device, DeviceKind, Pairing, Protocol, Sendspin};
+use pp_cast::{Device, DeviceKind, Protocol};
 use serde::{Deserialize, Serialize};
 use std::{
     net::{IpAddr, SocketAddr},
@@ -33,10 +33,36 @@ impl Default for SnapcastSettings {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CastingSettings {
+    #[serde(deserialize_with = "remembered_devices")]
     pub remembered: Vec<Device>,
     pub default_output: String,
-    pub sendspin_experimental: bool,
     pub snapcast: SnapcastSettings,
+}
+
+fn remembered_devices<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<Device>, D::Error> {
+    // Retired device types must not discard the remaining casting settings.
+    Ok(Vec::<serde_json::Value>::deserialize(deserializer)?
+        .into_iter()
+        .filter_map(|device| serde_json::from_value(device).ok())
+        .collect())
+}
+
+impl CastingSettings {
+    fn load(value: Option<serde_json::Value>) -> Self {
+        let mut settings: Self = value
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default();
+        if !settings
+            .remembered
+            .iter()
+            .any(|device| device_key(device) == settings.default_output)
+        {
+            settings.default_output.clear();
+        }
+        settings
+    }
 }
 
 pub fn device_key(device: &Device) -> String {
@@ -97,31 +123,41 @@ fn manual_chromecast_matches_the_castv2_endpoint() {
     assert!(chromecast_address("living-room-tv.local").is_err());
 }
 
-fn music_assistant_url(ip: IpAddr) -> String {
-    format!("http://{}/#/settings/players", SocketAddr::new(ip, 8095))
-}
-
 #[cfg(test)]
 #[test]
-fn music_assistant_opens_player_settings_on_the_discovered_host() {
-    assert_eq!(
-        music_assistant_url("192.0.2.42".parse().unwrap()),
-        "http://192.0.2.42:8095/#/settings/players"
-    );
-    assert_eq!(
-        music_assistant_url("2001:db8::42".parse().unwrap()),
-        "http://[2001:db8::42]:8095/#/settings/players"
-    );
+fn retired_receiver_settings_preserve_valid_devices_and_defaults() {
+    // JSON Unicode escapes preserve the on-disk keys and variants of older profiles.
+    let saved: serde_json::Value = serde_json::from_str(r#"
+        {
+            "send\u0073pin_experimental": true,
+            "remembered": [
+                {"id":"tv","name":"TV","protocol":"GoogleCast","kind":"Tv","address":"192.0.2.1:8009"},
+                {"id":"old","name":"Old receiver","protocol":"Send\u0073pin","kind":"Music\u0041ssistant","address":"192.0.2.2:8927"},
+                {"id":"room","name":"Room","protocol":"Snapcast","kind":"Multiroom","address":"192.0.2.3:1705"}
+            ],
+            "default_output": "Send\u0073pin:old",
+            "snapcast": {"stream":"Kitchen","rate":44100}
+        }
+    "#).unwrap();
+    let settings = CastingSettings::load(Some(saved.clone()));
+    let keys: Vec<_> = settings.remembered.iter().map(device_key).collect();
+    assert_eq!(keys, ["GoogleCast:tv", "Snapcast:room"]);
+    assert!(settings.default_output.is_empty());
+    assert_eq!(settings.snapcast.stream, "Kitchen");
+    assert_eq!(settings.snapcast.rate, 44_100);
+
+    let mut saved = saved;
+    saved["default_output"] = "Snapcast:room".into();
+    let settings = CastingSettings::load(Some(saved));
+    assert_eq!(settings.default_output, "Snapcast:room");
+    let rewritten = serde_json::to_value(settings).unwrap();
+    assert_eq!(rewritten.as_object().unwrap().len(), 3);
+    assert_eq!(rewritten["remembered"].as_array().unwrap().len(), 2);
 }
 
 impl CastApi<'_> {
     pub fn settings(&self) -> CastingSettings {
-        self.0
-            .core
-            .settings
-            .get(KEY)
-            .and_then(|value| serde_json::from_value(value).ok())
-            .unwrap_or_default()
+        CastingSettings::load(self.0.core.settings.get(KEY))
     }
 
     async fn update(
@@ -132,38 +168,13 @@ impl CastApi<'_> {
         blocking(move || {
             settings
                 .update(KEY.into(), |current| {
-                    let mut config: CastingSettings = current
-                        .cloned()
-                        .and_then(|value| serde_json::from_value(value).ok())
-                        .unwrap_or_default();
+                    let mut config = CastingSettings::load(current.cloned());
                     edit(&mut config);
                     serde_json::to_value(config).expect("casting settings serialize")
                 })
                 .map(|_| ())
         })
         .await
-    }
-
-    pub async fn set_sendspin_experimental(&self, enabled: bool) -> Result<(), Failure> {
-        let _selection = self.0.core.cast_selection.lock().await;
-        if !enabled
-            && self
-                .current()
-                .is_some_and(|device| device.protocol == Protocol::Sendspin)
-        {
-            self.0.core.control.stop_casting().await?;
-        }
-        self.update(move |config| config.sendspin_experimental = enabled)
-            .await
-    }
-
-    pub(crate) fn allow_protocol(&self, protocol: Protocol) -> Result<(), Failure> {
-        if protocol == Protocol::Sendspin && !self.settings().sendspin_experimental {
-            return Err(failure(
-                "Enable Experimental: Music Assistant source in Casting settings.",
-            ));
-        }
-        Ok(())
     }
 
     pub async fn remember(&self, device: Device) -> Result<(), Failure> {
@@ -186,7 +197,6 @@ impl CastApi<'_> {
 
     pub async fn default_output(&self, device: Option<Device>) -> Result<(), Failure> {
         if let Some(device) = &device {
-            self.allow_protocol(device.protocol)?;
             self.remember(device.clone()).await?;
         }
         self.update(move |config| {
@@ -204,9 +214,6 @@ impl CastApi<'_> {
         else {
             return Ok(());
         };
-        if device.protocol == Protocol::Sendspin && !config.sendspin_experimental {
-            return Ok(());
-        }
         let devices = self.discover().await;
         let device = devices
             .into_iter()
@@ -216,10 +223,8 @@ impl CastApi<'_> {
     }
 
     pub async fn add_manual(&self, protocol: Protocol, value: &str) -> Result<Device, Failure> {
-        self.allow_protocol(protocol)?;
         let (port, kind) = match protocol {
             Protocol::GoogleCast => (8009, DeviceKind::Tv),
-            Protocol::Sendspin => (8927, DeviceKind::MusicAssistant),
             Protocol::Snapcast => (1705, DeviceKind::Multiroom),
         };
         let address = if protocol == Protocol::GoogleCast {
@@ -275,56 +280,5 @@ impl CastApi<'_> {
         } else {
             address(&source, 4953).await.map(Some)
         }
-    }
-
-    pub fn pairing(&self, device: &Device) -> Option<Pairing> {
-        if device.protocol != Protocol::Sendspin {
-            return None;
-        }
-        let player = self.0.player().state();
-        if player
-            .renderer
-            .as_ref()
-            .is_some_and(|active| device_key(active) == device_key(device))
-        {
-            player.receiver_pairing
-        } else {
-            Sendspin::is_paired(device, self.0.core.settings.directory())
-                .ok()
-                .filter(|paired| *paired)
-                .map(|_| Pairing::Paired)
-        }
-    }
-
-    pub async fn forget_pairing(&self, device: Device) -> Result<(), Failure> {
-        let _selection = self.0.core.cast_selection.lock().await;
-        let key = device_key(&device);
-        let profile = self.0.core.settings.directory().to_owned();
-        blocking(move || {
-            Sendspin::forget(&device, &profile)
-                .map_err(|_| failure("Could not forget the Sendspin pairing."))
-        })
-        .await?;
-        if self
-            .current()
-            .is_some_and(|active| device_key(&active) == key)
-        {
-            self.0.core.control.route(None).await?;
-        }
-        Ok(())
-    }
-
-    pub fn open_music_assistant(&self, device: &Device) -> Result<(), Failure> {
-        let default = music_assistant_url(device.address.ip());
-        let url = std::env::var("PATINA_MUSIC_ASSISTANT_URL").unwrap_or(default);
-        let url = pp_audio::Url::parse(&url)
-            .ok()
-            .filter(|url| matches!(url.scheme(), "http" | "https") && url.host().is_some())
-            .ok_or_else(|| failure("The Music Assistant web address is invalid."))?;
-        std::process::Command::new("xdg-open")
-            .arg(url.as_str())
-            .spawn()
-            .map_err(|_| failure("Could not open Music Assistant."))?;
-        Ok(())
     }
 }
