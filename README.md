@@ -114,7 +114,7 @@ The other crates in [crates/](crates/) include `pp-theme` for Material 3 colours
 
 ### Engineering evidence
 
-- **Safety.** No hand-written `unsafe` anywhere in the workspace: `unsafe_code = "forbid"` in [Cargo.toml](Cargo.toml), and `#![forbid(unsafe_code)]` at the top of each crate. Only the generated Slint bindings are allowed it.
+- **Safety.** No hand-written `unsafe` anywhere in the workspace: every crate inherits `unsafe_code = "forbid"` from [Cargo.toml](Cargo.toml). The interface crate relaxes it to `deny` only so the generated Slint bindings can be fenced off with one `allow`.
 - **Memory.** With the album grid open and idle, the Slint prototype used 75.7 MiB of proportional set size (system load 1.30). The Tauri/WebKit prototype used 404.6 MiB (load 1.10). Both tests used the same headless session setup and an album grid with about 8,000 albums. [Measurements and test conditions](design/plans/2026-11-24-native-bakeoff.md)
 - **Playback.** The audio tests compare the decoded 24-bit FLAC album against the source PCM, sample by sample, across track boundaries. [Playback integration tests](crates/pp-audio/tests/playback.rs)
 - **Packaging.** The release workflow installs and launches the Debian and RPM packages on Ubuntu, Debian and Fedora on x86_64 and aarch64. It also tests the binary AUR recipe on x86_64. [Release workflow](.github/workflows/release.yml)
