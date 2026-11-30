@@ -20,9 +20,16 @@ After the first sync, you can browse and search your music from a local index. Y
 | --- | --- | --- |
 | [![For You showing On repeat and Never played](docs/screenshots/for-you.webp)](docs/screenshots/for-you.webp) | [![Night Ferry with its eight tracks in album order](docs/screenshots/album.webp)](docs/screenshots/album.webp) | [![Jump results for Night Ferry with keyboard shortcuts](docs/screenshots/jump.webp)](docs/screenshots/jump.webp) |
 
+- **Play on** sends music to a Chromecast, Google TV or Google speaker, or to a Snapcast multiroom server. Your queue, media keys and volume follow it, and **Stop casting** brings playback back to the computer.
+- **Music folders** let you play files on this computer when you don't run a server. Add a folder in **Settings → Library**; new files appear by themselves.
+
 Open **Now Playing** from the transport bar to follow synced lyrics over the blurred cover. Click a line to hear it again.
 
 ![The current lyric highlighted over the artwork for Night Ferry](docs/screenshots/now-playing.webp)
+
+On a TV, Patina shows its own Now Playing screen with the cover, waveform and synced lyrics. Choose **Patina**, **Patina with lyrics** or Google's standard screen in **Settings → Casting**.
+
+![Synced lyrics on a TV beside the cover and waveform](docs/screenshots/tv-lyrics.webp)
 
 In **Settings → Appearance**, pick a Material palette from the playing cover, choose a seed colour or follow your Omarchy theme. You can tint the covers too. Adjust the strength or keep the original art in Now Playing.
 
@@ -32,14 +39,14 @@ In **Settings → Appearance**, pick a Material palette from the playing cover, 
 
 ## Install
 
-Until the first public release, [build from source](#build-from-source). The [GitHub Releases page](https://github.com/trevor-orbit-sling/patina-player/releases) is the download location for x86_64 and aarch64 Linux packages. Supported systems are **Ubuntu 24.04+, Debian 13+, Fedora and Arch**. Release builds target glibc 2.39 and use the desktop’s windowing, font and audio libraries.
+Download the latest packages for x86_64 and aarch64 Linux from the [GitHub Releases page](https://github.com/trevor-orbit-sling/patina-player/releases), or [build from source](#build-from-source). Each file has a minisign signature; the public key is [packaging/minisign.pub](packaging/minisign.pub). Supported systems are **Ubuntu 24.04+, Debian 13+, Fedora and Arch**. Release builds target glibc 2.39 and use the desktop’s windowing, font and audio libraries.
 
 | Format | After downloading the package |
 | --- | --- |
 | AppImage | Run `chmod +x patina-player-*-x86_64.AppImage`, then `./patina-player-*-x86_64.AppImage`. |
 | Debian / Ubuntu | `sudo apt install ./patina-player_*_amd64.deb` |
 | Fedora | `sudo dnf install ./patina-player-*.x86_64.rpm` |
-| Arch / Omarchy | The [AUR recipes](packaging/aur/) are awaiting publication. `patina-player-bin` uses the release binary and `patina-player` builds from source. |
+| Arch / Omarchy | The AUR packages are coming shortly after this release. `patina-player-bin` uses the release binary and `patina-player` builds from source. |
 
 On **aarch64**, use the `aarch64` AppImage or RPM, or the `arm64` Debian package. The player runs on an M1 Mac under Arch Linux ARM. Windows and macOS are not supported yet.
 

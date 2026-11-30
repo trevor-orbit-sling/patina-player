@@ -23,7 +23,7 @@
     </screenshot>
   </screenshots>
   <releases>
-    <release version="0.1.0" date="2026-11-24" />
+    <release version="0.1.0" date="2026-11-30" />
   </releases>
   <launchable type="desktop-id">patina-player.desktop</launchable>
   <url type="homepage">https://github.com/trevor-orbit-sling/patina-player</url>
