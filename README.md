@@ -2,6 +2,8 @@
 
 A native Linux music player for Navidrome and other Subsonic servers. Browse your library from a local index, jump to a track with **Ctrl+K**, and listen to albums gaplessly.
 
+**Beta.** Patina Player is in public beta. It's in daily use, but expect rough edges and please [report issues](https://github.com/trevor-orbit-sling/patina-player/issues).
+
 [Install](#install) · [Build from source](#build-from-source) · [How it works](#how-it-works)
 
 ![Patina Player showing album covers on Home and the next tracks in the queue](docs/screenshots/home.webp)
