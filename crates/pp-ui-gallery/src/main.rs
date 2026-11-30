@@ -27,7 +27,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => None,
         Some("--capture") => {
             if std::env::var("PP_HEADLESS").as_deref() != Ok("1") {
-                return Err("Run captures through app/proof/tools/headless.sh".into());
+                return Err("Run captures through tools/proof/headless.sh".into());
             }
             Some(PathBuf::from(
                 args.next().ok_or("missing capture directory")?,

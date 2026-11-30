@@ -1,6 +1,6 @@
 """Capture the running native binary through the private Mutter/AT-SPI session.
 
-Run via app/proof/tools/headless.sh. A fresh profile signs into dev Navidrome.
+Run via tools/proof/headless.sh. A fresh profile signs into dev Navidrome.
 Reusing that profile between builds keeps the comparison on the same records.
 """
 

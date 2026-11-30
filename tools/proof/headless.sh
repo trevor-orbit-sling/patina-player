@@ -13,7 +13,7 @@
 #
 # Set PP_HEADLESS_AUDIO=1 to borrow only the host PipeWire socket and create a private proof sink.
 # The command must select PP_PROOF_SINK explicitly. The host's default device is left alone.
-# Usage: app/proof/tools/headless.sh <command...>
+# Usage: tools/proof/headless.sh <command...>
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 run_dir="$(mktemp -d /tmp/pp-headless-XXXXXX)" || exit 90

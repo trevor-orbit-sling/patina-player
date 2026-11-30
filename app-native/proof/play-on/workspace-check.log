@@ -15,7 +15,7 @@ $ just native-interactions --phase settings --replay <private profile>
 PASS server switcher, server editor and confirmation, settings tabs, toggles and toast
 PASS Library card, home-relative path entry and display, relative scan status, 10,000 tracks
 
-$ app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/interactions.py --phase casting-settings --replay <private profile>
+$ tools/proof/headless.sh /usr/bin/python3 app-native/proof/interactions.py --phase casting-settings --replay <private profile>
 Casting settings: saved default routed PCM to the same receiver on next launch
 Casting settings: HTTP library shows Google standard while preserving the Patina preference
 Casting settings Stop casting paused locally

@@ -43,7 +43,7 @@ Screens, matching `design/master.html` and `design/DESIGN.md` as closely as the 
 
 ## Measurements (same harness for all, including the current Tauri app)
 
-Run in an isolated headless Wayland session (`app/proof/tools/headless.sh` pattern: private XDG
+Run in an isolated headless Wayland session (`tools/proof/headless.sh` pattern: private XDG
 dirs, no portal, findmnt checks; never Trevor's live desktop). Record `uptime` load with every
 number; numbers only count at load < 8.
 

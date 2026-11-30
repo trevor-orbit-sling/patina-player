@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Run only via app/proof/tools/headless.sh. Use a fresh private player profile and the dev server."""
+"""Run only via tools/proof/headless.sh. Use a fresh private player profile and the dev server."""
 
 import json
 import os

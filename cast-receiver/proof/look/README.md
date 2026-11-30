@@ -19,7 +19,7 @@ From the repository root, run `python3 cast-receiver/proof/verify.py`. It uses a
 To regenerate the comparison PNGs, supply the path to a directory containing the existing native `np_fixture` and `settings-states` executables as `NATIVE_EXAMPLES`. The native capture needs the repository’s Fedora headless proof dependencies. Pillow handles the lossless pairing.
 
 ```sh
-PP_HEADLESS_SIZE=1920x1080 app/proof/tools/headless.sh \
+PP_HEADLESS_SIZE=1920x1080 tools/proof/headless.sh \
   /usr/bin/python3 cast-receiver/proof/look/capture_native.py \
   "$NATIVE_EXAMPLES" target/tv-look-native
 PATINA_DESKTOP_PROOF="$PWD/target/tv-look-native" python3 cast-receiver/proof/verify.py

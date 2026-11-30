@@ -2,7 +2,7 @@
 
 Run `just native-interactions` on the Fedora development machine with the seeded local Navidrome available at `127.0.0.1:4533`. If the fixture is missing, use `just navidrome-up` and `just navidrome-seed` first. The default run imports the full development library into a fresh mirror. The build is a debug build under the repository-wide cargo lock.
 
-The walkthrough runs through `app/proof/tools/headless.sh` with a private Mutter compositor, D-Bus session, keyring, PipeWire null sink and XDG profile. It signs in via the visible onboarding form, restores the three real Sine Suite tracks, and adds a playlist to the proof's SQLite mirror. The test logs and screenshots are written under the `target/native-proof/interaction-pp-headless-*` path printed at launch. The profile and audio output are independent of the operator's desktop session. The server URL is limited to the local development fixture.
+The walkthrough runs through `tools/proof/headless.sh` with a private Mutter compositor, D-Bus session, keyring, PipeWire null sink and XDG profile. It signs in via the visible onboarding form, restores the three real Sine Suite tracks, and adds a playlist to the proof's SQLite mirror. The test logs and screenshots are written under the `target/native-proof/interaction-pp-headless-*` path printed at launch. The profile and audio output are independent of the operator's desktop session. The server URL is limited to the local development fixture.
 
 `mutter_input.py` sends real pointer moves, button presses, wheel input and drags. Clicks hold the button for 110 ms by default. The walkthrough uses AT-SPI for control geometry and state, the private MPRIS service for playback and seek readback, and the private profile for persisted preferences. Seek checks require a MPRIS `Seeked` signal as well as the resulting position. The walkthrough never invokes an AT-SPI activation method. Assertions fail the command when the expected effect is missing.
 
@@ -29,7 +29,7 @@ The [mockup proof directory](../../design/mockups/proof) contains warm-cover PNG
 
 ```sh
 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just cargo build -p patina-player-native --example np_fixture
-PP_HEADLESS_SIZE=1744x921 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/now-playing/v2_matrix.py
+PP_HEADLESS_SIZE=1744x921 tools/proof/headless.sh /usr/bin/python3 app-native/proof/now-playing/v2_matrix.py
 ```
 
 The v2 walkthrough checks the persisted migration from Immersive to Over colour. The native migration unit test also covers Split, which maps to Lyrics left. The synced fixture covers cue playback, waveform click and drag, cue click, lyric visibility, full-list scrolling, offset and exit for all three layouts.

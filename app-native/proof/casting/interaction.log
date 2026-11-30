@@ -1,5 +1,5 @@
 Casting settings on main 55681f8.
-$ PP_HEADLESS_SIZE=1744x921 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/interactions.py --phase casting-settings --replay interaction-pp-headless-QeYdXv
+$ PP_HEADLESS_SIZE=1744x921 tools/proof/headless.sh /usr/bin/python3 app-native/proof/interactions.py --phase casting-settings --replay interaction-pp-headless-QeYdXv
 [headless] before: nothing is mounted under /tmp/pp-headless-qqXXxw
 Screenshot target/native-proof/interaction-pp-headless-QeYdXv/casting-settings.png
 Screenshot target/native-proof/interaction-pp-headless-QeYdXv/casting-snapcast.png

@@ -1,5 +1,5 @@
 Native playback click regression
-All launches used app/proof/tools/headless.sh and the fixture at 127.0.0.1:4533.
+All launches used tools/proof/headless.sh and the fixture at 127.0.0.1:4533.
 
 Saved broken release
 The same filtered album tile was clicked with 80, 110 and 150 ms holds,
@@ -54,10 +54,10 @@ wheel scroll moved the deck while the driver was locating Play. The
 driver now waits for the geometry to settle and checks that Pause
 appears before it waits for the lyric cue to advance.
 
-PP_HEADLESS_SIZE=1744x921 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/interactions.py --phase lyrics
+PP_HEADLESS_SIZE=1744x921 tools/proof/headless.sh /usr/bin/python3 app-native/proof/interactions.py --phase lyrics
 PASS narrow long CJK lyrics and reduced-motion cue advance and exit
 Headless exit 0
 
-PP_HEADLESS_SIZE=1744x921 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/interactions.py --phase input-fuzz --replay interaction-pp-headless-playing-confirmed
+PP_HEADLESS_SIZE=1744x921 tools/proof/headless.sh /usr/bin/python3 app-native/proof/interactions.py --phase input-fuzz --replay interaction-pp-headless-playing-confirmed
 PASS randomised input playing seed=20261126 surfaces=24 clicks=483 acknowledged=389
 Headless exit 0

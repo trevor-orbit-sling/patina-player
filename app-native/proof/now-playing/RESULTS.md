@@ -1,7 +1,7 @@
 # Native Now Playing proof
 
 The app ran with its own XDG profile, D-Bus session and PipeWire sink under
-`app/proof/tools/headless.sh`, using only `http://127.0.0.1:4533`. The dev corpus has no
+`tools/proof/headless.sh`, using only `http://127.0.0.1:4533`. The dev corpus has no
 cover art, so the capture driver places the tracked mock `vespertine.png` in its isolated
 profile's mirror/cache. It does not alter the server.
 

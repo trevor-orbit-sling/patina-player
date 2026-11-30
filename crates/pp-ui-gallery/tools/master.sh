@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run from the repository root. Only launch browsers under the private compositor.
 set -euo pipefail
-if [[ ${PP_HEADLESS:-} != 1 ]]; then exec app/proof/tools/headless.sh bash "$0" "$@"; fi
+if [[ ${PP_HEADLESS:-} != 1 ]]; then exec tools/proof/headless.sh bash "$0" "$@"; fi
 profile="$XDG_CONFIG_HOME/chromium-proof"
 export BH_RUNTIME_DIR="$XDG_RUNTIME_DIR/harness" BH_CONFIG_DIR="$XDG_CONFIG_HOME/harness"
 export BH_RECORD=0 BH_TELEMETRY=0

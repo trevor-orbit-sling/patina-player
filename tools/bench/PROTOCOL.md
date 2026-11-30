@@ -35,7 +35,7 @@ would change the baseline under measurement.
 Run from the repository root inside the existing proof compositor:
 
 ```sh
-PP_HEADLESS_SIZE=1920x1200@180 app/proof/tools/headless.sh \
+PP_HEADLESS_SIZE=1920x1200@180 tools/proof/headless.sh \
   uv run --with selenium python tools/bench/run.py --name tauri -- \
   python tools/bench/tauri_driver.py
 ```

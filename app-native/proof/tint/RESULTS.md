@@ -1,6 +1,6 @@
 # N.13 artwork tint proof
 
-All UI runs used `app/proof/tools/headless.sh`, a private Mutter session and
+All UI runs used `tools/proof/headless.sh`, a private Mutter session and
 isolated XDG/profile directories. Captures use the local, disposable art fixture
 run by the Navidrome binary copied from the development container (port 14533).
 The performance mirror was synced from the development container on 127.0.0.1:4533;
@@ -48,15 +48,15 @@ Reproduce the captures after building the native debug binary:
 
 ```sh
 /usr/bin/python3 app-native/proof/art-server.py --prepare
-PP_HEADLESS_SIZE=1280x800 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/tint/capture.py
+PP_HEADLESS_SIZE=1280x800 tools/proof/headless.sh /usr/bin/python3 app-native/proof/tint/capture.py
 ```
 
 For the fling comparison, first start the local development Navidrome and build
 the native release binary once, then run:
 
 ```sh
-PP_HEADLESS_SIZE=1280x800 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/tint/prepare-performance.py
-PP_HEADLESS_SIZE=1280x800 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/tint/fling.py
+PP_HEADLESS_SIZE=1280x800 tools/proof/headless.sh /usr/bin/python3 app-native/proof/tint/prepare-performance.py
+PP_HEADLESS_SIZE=1280x800 tools/proof/headless.sh /usr/bin/python3 app-native/proof/tint/fling.py
 ```
 
 Captures: [Settings](settings-1280x800.png),

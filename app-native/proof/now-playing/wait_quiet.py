@@ -24,7 +24,7 @@ def measure(rate):
                 continue
         env = dict(os.environ, PP_PROOF_RATE=str(rate), PP_PROVISIONAL="1" if provisional else "0")
         print(f"Starting {rate} Hz proof at load {os.getloadavg()[0]:.2f}; provisional={provisional}", flush=True)
-        result = subprocess.run([str(ROOT / "app/proof/tools/headless.sh"), "/usr/bin/python3", str(HERE / "performance_release.py")], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        result = subprocess.run([str(ROOT / "tools/proof/headless.sh"), "/usr/bin/python3", str(HERE / "performance_release.py")], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         (HERE / f"performance-release-{rate}.log").write_text(result.stdout)
         if result.returncode == 0:
             return json.loads((HERE / f"performance-release-{rate}.json").read_text())

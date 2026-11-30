@@ -46,10 +46,10 @@ if grep -q 'not found' "$PROOF/fedora-rpm-ldd.log"; then echo "RPM binary has un
 run_gui() {
   local name="$1"; shift
   local status
-  if [[ -x "$ROOT/app/proof/tools/headless.sh" ]]; then
-  if WAYLAND_DEBUG=1 timeout 20s "$ROOT/app/proof/tools/headless.sh" "$@" > "$PROOF/$name.log" 2>&1; then status=0; else status=$?; fi
+  if [[ -x "$ROOT/tools/proof/headless.sh" ]]; then
+  if WAYLAND_DEBUG=1 timeout 20s "$ROOT/tools/proof/headless.sh" "$@" > "$PROOF/$name.log" 2>&1; then status=0; else status=$?; fi
   else
-    echo "app/proof/tools/headless.sh is required to avoid opening a live window" >&2
+    echo "tools/proof/headless.sh is required to avoid opening a live window" >&2
     return 1
   fi
   [[ "$status" == 0 || "$status" == 124 ]] || { cat "$PROOF/$name.log"; return "$status"; }

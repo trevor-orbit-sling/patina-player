@@ -64,7 +64,7 @@ class Walk:
         self.app = None
         with (session.profile / "input.log").open("w") as log:
             self.pointer = subprocess.Popen(
-                ["/usr/bin/python3", ROOT / "app/proof/tools/mutter_input.py"],
+                ["/usr/bin/python3", ROOT / "tools/proof/mutter_input.py"],
                 env=session.env,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,

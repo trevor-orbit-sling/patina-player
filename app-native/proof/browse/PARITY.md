@@ -35,11 +35,11 @@ Run only in the private Mutter harness against the local 4533 dev server.
 ```sh
 just quick patina-player-native
 cargo build -p patina-player-native
-app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/browse/run.py
-app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/browse/interaction.py
-app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/browse/focus_walk.py
-PP_BROWSE_FLING_SMOKE=1 PP_HEADLESS_SIZE=1920x1200@180 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/browse/fling.py
-PP_HEADLESS_SIZE=1920x1200@180 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/browse/fling.py
+tools/proof/headless.sh /usr/bin/python3 app-native/proof/browse/run.py
+tools/proof/headless.sh /usr/bin/python3 app-native/proof/browse/interaction.py
+tools/proof/headless.sh /usr/bin/python3 app-native/proof/browse/focus_walk.py
+PP_BROWSE_FLING_SMOKE=1 PP_HEADLESS_SIZE=1920x1200@180 tools/proof/headless.sh /usr/bin/python3 app-native/proof/browse/fling.py
+PP_HEADLESS_SIZE=1920x1200@180 tools/proof/headless.sh /usr/bin/python3 app-native/proof/browse/fling.py
 git merge --no-edit main
 just check
 ```

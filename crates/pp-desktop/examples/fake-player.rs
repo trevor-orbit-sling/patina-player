@@ -21,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         title: "First track".into(),
         artists: vec!["Patina artist".into()],
         album: "Demo album".into(),
-        cover: std::fs::canonicalize("app/src-tauri/icons/icon.png").ok(),
+        cover: std::fs::canonicalize("packaging/icons/icon.png").ok(),
         length: 180_000_000,
         track_id: "/io/github/trevororbitsling/PatinaPlayer/track/1".try_into()?,
         can_go_next: true,

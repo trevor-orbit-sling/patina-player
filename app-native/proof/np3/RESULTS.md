@@ -49,12 +49,12 @@ Use the machine-wide build lock. After the interaction walk has exited, copy its
 ```sh
 just native-interactions
 for part in matrix wrap changes drift; do
-    PP_HEADLESS_SIZE=1744x921 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/np3/visual.py "$part"
+    PP_HEADLESS_SIZE=1744x921 tools/proof/headless.sh /usr/bin/python3 app-native/proof/np3/visual.py "$part"
 done
 python3 app-native/proof/np3/contrast.py
 just cargo build --release -p patina-player-native --bin patina-player-native
 mkdir -p target/native-proof/np3-cpu
 : "${PROOF_PROFILE:?Set PROOF_PROFILE to the private interaction directory printed by the completed walk}"
 cp -a --reflink=auto "$PROOF_PROFILE"/{config,data} target/native-proof/np3-cpu/
-PP_HEADLESS_SIZE=1744x921 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/np3/cpu.py
+PP_HEADLESS_SIZE=1744x921 tools/proof/headless.sh /usr/bin/python3 app-native/proof/np3/cpu.py
 ```

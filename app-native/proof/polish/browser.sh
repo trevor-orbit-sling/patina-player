@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run inside app/proof/tools/headless.sh. A new browser profile is private to this invocation.
+# Run inside tools/proof/headless.sh. A new browser profile is private to this invocation.
 set -euo pipefail
 test "${PP_HEADLESS:-0}" = 1
 test "$WAYLAND_DISPLAY" = pp-proof

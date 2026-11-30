@@ -63,7 +63,7 @@ Start with the repo's seeded dev Navidrome at port 4533. Use a fresh proof profi
 (cd app && pnpm install --frozen-lockfile)
 just quick patina-player-native
 cargo build --locked -p patina-player-native
-proof() { app/proof/tools/headless.sh env PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -u "app-native/proof/$1.py"; }
+proof() { tools/proof/headless.sh env PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -u "app-native/proof/$1.py"; }
 export PP_PROOF_PROFILE=native-onboarding
 proof onboard
 proof keyboard

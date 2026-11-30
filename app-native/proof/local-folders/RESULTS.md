@@ -8,8 +8,8 @@ Use a fresh debug build and an empty generated-music directory. The proof runs i
 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 just cargo build -p patina-player-native --bin patina-player-native
 music_dir="$(mktemp -d /tmp/patina-local-n18.XXXXXX)"
 uv run --no-project --with mutagen app-native/proof/local-folders/generate.py "$music_dir" 10000
-PP_HEADLESS_SIZE=1744x921 PYTHONDONTWRITEBYTECODE=1 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/local-folders/exercise.py "$music_dir"
-PP_HEADLESS_SIZE=1744x921 PYTHONDONTWRITEBYTECODE=1 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/local-folders/exercise.py "$music_dir" --mock-portal
+PP_HEADLESS_SIZE=1744x921 PYTHONDONTWRITEBYTECODE=1 tools/proof/headless.sh /usr/bin/python3 app-native/proof/local-folders/exercise.py "$music_dir"
+PP_HEADLESS_SIZE=1744x921 PYTHONDONTWRITEBYTECODE=1 tools/proof/headless.sh /usr/bin/python3 app-native/proof/local-folders/exercise.py "$music_dir" --mock-portal
 ```
 
 The first run renames the pending fixture into a playable file to exercise inotify. Generate a fresh library before repeating that run. Add `--mixed` to the mock-portal command to check the source switcher with the repository's Navidrome fixture at `127.0.0.1:4533`.

@@ -34,12 +34,12 @@ From the worktree root, run the light build and the production walkthrough. The 
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 just quick patina-player-native
 just cargo build -p patina-player-native
-PP_HEADLESS_SIZE=1280x800 PP_SETTINGS_PROFILE=settings-walk-1280 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
-PP_HEADLESS_SIZE=1744x921 PP_SETTINGS_PROFILE=settings-walk-1744 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
-PP_HEADLESS_SIZE=1280x800 PP_SETTINGS_PROFILE=settings-walk-1280 PP_SETTINGS_STATES_ONLY=1 PP_SETTINGS_LIVE=1 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
-PP_HEADLESS_SIZE=1280x800 PP_SETTINGS_PROFILE=settings-walk-1280 PP_SETTINGS_STATES_ONLY=1 PP_SETTINGS_OUTPUT_FAULT=1 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
+PP_HEADLESS_SIZE=1280x800 PP_SETTINGS_PROFILE=settings-walk-1280 tools/proof/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
+PP_HEADLESS_SIZE=1744x921 PP_SETTINGS_PROFILE=settings-walk-1744 tools/proof/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
+PP_HEADLESS_SIZE=1280x800 PP_SETTINGS_PROFILE=settings-walk-1280 PP_SETTINGS_STATES_ONLY=1 PP_SETTINGS_LIVE=1 tools/proof/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
+PP_HEADLESS_SIZE=1280x800 PP_SETTINGS_PROFILE=settings-walk-1280 PP_SETTINGS_STATES_ONLY=1 PP_SETTINGS_OUTPUT_FAULT=1 tools/proof/headless.sh /usr/bin/python3 app-native/proof/settings/screens.py
 just cargo build -p patina-player-native --example settings-states
-PP_HEADLESS_SIZE=1280x800 app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/settings/capture_states.py
+PP_HEADLESS_SIZE=1280x800 tools/proof/headless.sh /usr/bin/python3 app-native/proof/settings/capture_states.py
 ```
 
 [The model fixture](states.rs) holds the production page components in loading, empty, error or worst-case states. Its screenshots use the `fixture-` prefix. They supplement the production walkthrough and have no backend. The input driver confirms typed export paths by reading the selection back from its private clipboard. The log-folder check substitutes a recording handler for the external file manager inside the private profile. The production proof uses the real system clipboard on the private Wayland seat.
