@@ -24,7 +24,7 @@ def ensure_album_cover(config):
         ).fetchone()
         cover = "motion-proof-album-cover"
         db.execute("UPDATE items SET cover=? WHERE server=? AND id=? AND kind='album'", (cover, account, album))
-    image = (HERE.parents[2] / "app/src/lib/api/mock/covers/plantasia.png").read_bytes()
+    image = (HERE.parents[2] / "tools/proof/covers/plantasia.png").read_bytes()
     for size in (96, 144, 192, 256, 320, 512, 640, 1024):
         digest = hashlib.sha256(b"thumbnail-v1" + account.encode() + size.to_bytes(4, "big") + cover.encode())
         (config / "cache/covers" / digest.hexdigest()).write_bytes(image)

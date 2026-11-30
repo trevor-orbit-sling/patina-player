@@ -38,7 +38,7 @@ def seed(s):
             with page.open("xb") as out:
                 out.write(len(audio).to_bytes(8, "little")); out.write(b"\x01"); out.write(audio[start:start + PAGE])
     cover = s.profile / "config/player/cache/covers"; cover.mkdir(parents=True, exist_ok=True)
-    art = (Path(__file__).resolve().parents[3] / "app/src/lib/api/mock/covers/vespertine.png").read_bytes()
+    art = (Path(__file__).resolve().parents[3] / "tools/proof/covers/vespertine.png").read_bytes()
     for size in (96, 144, 256, 1024):
         key = hashlib.sha256(b"thumbnail-v1" + server.encode() + size.to_bytes(4, "big") + b"proof-sine-cover").hexdigest()
         (cover / key).write_bytes(art)

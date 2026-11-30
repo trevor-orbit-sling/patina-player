@@ -1,8 +1,0 @@
-WebKitGTK unknowns, real Tauri window
-engine: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15
-
-PASS  color-mix: CSS.supports=True; --pp-state-hover='color-mix(in oklab, rgb(33, 26, 19) 8%, transparent)'; hovered nav item paints oklab(0.223799 0.00674 0.0157 / 0.08), resting rgba(0, 0, 0, 0)
-PASS  @property transition: --md-sys-color-primary went rgb(131, 84, 20) -> rgb(46, 98, 140) through 18 in-between values over 32 frames (e.g. rgb(64, 95, 114) at ~175 ms); the play button's background faded with it: True
-PASS  popover: showPopover exists=True; right-click opened it in the top layer=True, focus on 'Play now ↵', Down moved to 'Play next', floating shadow (color-mix) drawn=True; Esc closed it=True and focus returned to the row=True
-PASS  container queries: at 1280 px the queue is docked (static) and Shuffle shows (grid); at 1000 px the queue is absolute and hidden, Shuffle is display:none; toggled, it slides over to the right edge (1000 of 1000 px, visible)
-PASS  SVG mask: mask-image is 'url("data:image/svg+xml,%3Csvg%20xmlns%3...'; along the middle of the 460 px waveform the pixels switch between bar and gap 229 times (a missing mask would be 0)

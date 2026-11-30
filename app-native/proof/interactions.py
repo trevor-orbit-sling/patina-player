@@ -423,11 +423,11 @@ def prepare_queue(w, config, size=(1280, 800), check_migration=False, replay=Fal
     covers = config / "cache/covers"
     covers.mkdir(parents=True, exist_ok=True)
     key = hashlib.sha256(b"thumbnail-v1" + server.encode() + (256).to_bytes(4, "big") + b"proof-row-cover").hexdigest()
-    (covers / key).write_bytes((ROOT / "app/src/lib/api/mock/covers/plantasia.png").read_bytes())
+    (covers / key).write_bytes((ROOT / "tools/proof/covers/plantasia.png").read_bytes())
     if topbar_art:
         for edge in (48, 96, 256, 1024):
             key = hashlib.sha256(b"thumbnail-v1" + server.encode() + edge.to_bytes(4, "big") + b"proof-topbar").hexdigest()
-            (covers / key).write_bytes((ROOT / "app/src/lib/api/mock/covers/plantasia.png").read_bytes())
+            (covers / key).write_bytes((ROOT / "tools/proof/covers/plantasia.png").read_bytes())
     path = config / "views.json"
     views = json.loads(path.read_text()) if path.exists() else {}
     if topbar_art:
@@ -820,7 +820,7 @@ def credit_exits(w):
                 title = w.rect(w.node("Title", ("button",)))
                 left, top = title.x + 8, selection.y + (selection.height - 24) // 2
                 thumb = pointer.crop((left + 4, top + 4, left + 20, top + 20)).convert("RGB")
-                art = Image.open(ROOT / "app/src/lib/api/mock/covers/plantasia.png").convert("RGB")
+                art = Image.open(ROOT / "tools/proof/covers/plantasia.png").convert("RGB")
                 expected = art.resize((24, 24)).crop((4, 4, 20, 20))
                 assert max(ImageStat.Stat(ImageChops.difference(thumb, expected)).mean) < 28, "Row thumbnail does not match cached album artwork"
         w.click(row, ("list item",), code=273, fx=0.18)

@@ -1,6 +1,0 @@
-Local Navidrome scanned 100006 tracks
-Original FLACs restored and byte-verified
-Continuous Sine Part 1 restored to 6 s, 81076 bytes, empty lyric list
-Continuous Sine Part 2 restored to 6 s, 81076 bytes, empty lyric list
-Continuous Sine Part 3 restored to 6 s, 81076 bytes, empty lyric list
-The temporary SYLT test MP3 also matches its original bytes.

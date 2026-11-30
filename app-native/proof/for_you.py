@@ -17,7 +17,7 @@ def seed(w, config):
             return db.execute("SELECT id FROM items WHERE server=? AND kind='track' AND title=?",
                               (account, title)).fetchone()[0]
         db.execute("DELETE FROM play_history WHERE server=?", (account,))
-        covers = sorted((ROOT / "app/src/lib/api/mock/covers").glob("*.png"))
+        covers = sorted((ROOT / "tools/proof/covers").glob("*.png"))
         for index, (title, ago, count) in enumerate([
             ("Shared Voices", "-2 days", 12),
             ("Continuous Sine Part 1", "-1 day", 4),

@@ -44,11 +44,6 @@ def version_files(version: str) -> None:
         if updated != text:
             member.write_text(updated)
     run("cargo", "update", "--workspace")
-    package = ROOT / "app/package.json"
-    data = json.loads(package.read_text())
-    data["version"] = version
-    package.write_text(json.dumps(data, indent=2) + "\n")
-
     meta = ROOT / "packaging/io.github.trevororbitsling.PatinaPlayer.metainfo.xml"
     text = meta.read_text()
     text = re.sub(r'(releases/download/v)[^/]+(/screenshots/)', rf'\g<1>{version}\g<2>', text)
@@ -83,7 +78,7 @@ def make_source_tarball(version: str, destination: Path) -> None:
         with gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as compressed:
             with tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as archive:
                 for name in tracked:
-                    if not name or name.startswith(("target/", "app/node_modules/", "dist/", "packaging/aur/")):
+                    if not name or name.startswith(("target/", "dist/", "packaging/aur/")):
                         continue
                     if is_proof_evidence(name):
                         continue

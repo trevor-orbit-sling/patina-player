@@ -14,7 +14,7 @@ Roadmap items covered: Phase 0 design guidance, 1.1, 1.3–1.8, 1.10, diagnostic
 
 ### Brand discovery (S1.1)
 
-There is no brand guide, logo, website or UI yet. `app/src` is an empty SvelteKit shell.
+The native application lives in `app-native/`.
 
 | Source | Found | Notes |
 | --- | --- | --- |
@@ -199,7 +199,7 @@ Each is on the master page with its states pinned (`#components`) and in use in 
 | Sidebar server block | A button as wide as its name: state dot, name, chevron. Named after the server's host (`music.example.net`) unless the user names it. Click opens a 288 px popover (menu surface): Rename in place, Switch server when several are saved, Server settings. The dot is the sync state by shape and colour (solid synced, pulsing ring syncing, diamond error, grey ring offline). A tooltip on hover (600 ms) or keyboard focus (at once) gives name, user, state with an icon, and last synced. The sidebar footer shows a sync line only while syncing or after a failure | `#server-block` | Showing the URL as the name, a permanent "Synced" line, or colour as the only state cue |
 | About & diagnostics | Settings tab "About". Report actions first (Copy diagnostics is the page's one primary button, Export a debug bundle asks for a path inline), then facts, a memory table with a total, the last 200 log lines in a mono box that scrolls inside itself, and the developer overlay switch. Nothing shown or copied is a credential; log lines are redacted again in the UI | `#diagnostics` | Summarising an error instead of showing its real text, or letting the log widen the page |
 | Developer overlay | Ctrl+Shift+D. 320 px, top right under the header bar, `inverse-surface`, mono tabular numbers. Never animates, never takes focus. Development builds always; release builds behind the About switch | `#diagnostics` | Measuring while hidden, or covering the window buttons |
-| Segmented control | Radiogroup of equal-width segments on `surface-container-highest`, one `surface` thumb that slides 150 ms for a pointer and jumps for the keyboard. 28 px, or 44 px with a second line. A whole row can be off (`aria-disabled`, no tab stop) | `app/src/lib/components/Segmented.svelte` (not on the master page yet) | More than five segments, or using it for actions |
+| Segmented control | Radiogroup of equal-width segments on `surface-container-highest`, one `surface` thumb that slides 150 ms for a pointer and jumps for the keyboard. 28 px, or 44 px with a second line. A whole row can be off (`aria-disabled`, no tab stop) | Native segmented control | More than five segments, or using it for actions |
 | Stream quality chip | Names the stream, never the setting: "FLAC 16/44.1", "FLAC · Lossless", "MP3 320", "Opus 192" plus a small convert glyph, "…" while unknown. 24 px face with a 1 px outline inside a 32 px target. Read from the decoder; the file's tags until then | `QualityControl.svelte` (not on the master page yet) | Showing "Original", or saying "Lossless" of a lossy codec |
 | Stream quality popover | 360 px, radius l, floats. Two radios: Original (the file's facts and data per hour) and Convert on the server, with a Format row and a Bitrate row of segments under it, off while Original is chosen. A format the server did not really send when asked is off with the reason beneath. "This song now" or "From the next song" (the default) appears when the playing song still has the old stream. Saves as it changes. The same body is the per-server default in Settings > Playback | `QualityPanel.svelte` (not on the master page yet) | A native select, or offering a format the server cannot make |
 | Native lyrics | The full list measures each wrapped line across the column. The active cue is larger and bold. Scroll to pause following, then choose Back to current line to resume. The list is one tab stop. Up/Down moves, Enter seeks and clicking a synced cue seeks. Hover or focus the lyrics to reveal the cog for layout, half-second offset and Hide lyrics. L toggles lyrics in Now Playing | `app-native/ui/pages/lyrics.slint`, [Now Playing v2](mockups/now-playing-v2.html) | Covering playback targets or animating keyboard seeks |
@@ -293,7 +293,7 @@ now playing colour controls while on. The theme mode still applies. The switch i
 
 | Thing | Path |
 | --- | --- |
-| Tokens | `design/src/tokens.css` (move to `app/src/lib/theme/tokens.css` in Phase 1) |
+| Tokens | `design/src/tokens.css` |
 | Component CSS | `design/src/app.css` |
 | Shared onboarding and settings CSS | `design/src/onboarding-settings.css`, imported by the app and inlined in the master |
 | Master UI page | `design/master.html`, built by `python3 design/build.py` from `design/src/` |

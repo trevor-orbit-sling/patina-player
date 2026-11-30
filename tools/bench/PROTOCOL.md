@@ -26,24 +26,8 @@ current cover and reapplies its theme. The app should remain idle and connected 
 pending. The harness may also use the protocol's optional `{"command":"ping"}` and expects a
 successful reply.
 
-Tauri baseline adapter: `tools/bench/tauri_driver.py` drives the same operations through the
-existing Tauri WebDriver proof interface, since adding a production control socket to the app
-would change the baseline under measurement.
-
 ## Harness
 
-Run from the repository root inside the existing proof compositor:
-
-```sh
-PP_HEADLESS_SIZE=1920x1200@180 tools/proof/headless.sh \
-  uv run --with selenium python tools/bench/run.py --name tauri -- \
-  python tools/bench/tauri_driver.py
-```
-
-Native spikes replace the final command with their executable. The harness writes one CSV, JSON
-summary, and Markdown summary per `--name` under `bench-results/`. PSS is the summed `smaps_rollup`
-PSS across the launched process tree; CPU is sampled from `/proc/<pid>/stat`; system load is recorded
-for each sample. Load eligibility is strict: every reported aggregate must have max load below 8.
-The harness reports the compositor mode requested by its `PP_HEADLESS_SIZE` launch argument in the
-run notes. WebKitGTK does not expose compositor present timestamps to this harness, so its frame
-pacing is reported as unavailable; toolkit spikes should report native present timing when exposed.
+Run `tools/bench/run.py` inside `tools/proof/headless.sh` with a compatible executable.
+The harness writes CSV, JSON and Markdown summaries under `bench-results/`. PSS and CPU
+are sampled across the launched process tree; reported aggregates require load below 8.

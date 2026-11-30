@@ -108,7 +108,7 @@ flowchart LR
 
 The Slint window sends actions to `pp-app`, the UI-independent Rust core. `pp-subsonic` talks to the server. `pp-library` mirrors its catalogue in SQLite so browsing and Jump can read from disk. `pp-audio` decodes with Symphonia and handles gapless playback, ReplayGain, EQ and crossfades.
 
-The other crates in [crates/](crates/) include `pp-theme` for Material 3 colours, `pp-desktop` for MPRIS, desktop portals and Omarchy, `pp-ui` for shared Slint controls. The [native shell](app-native/ARCHITECTURE.md) lives in `app-native/`. The earlier Tauri and Svelte frontend lives in `app/`.
+The other crates in [crates/](crates/) include `pp-theme` for Material 3 colours, `pp-desktop` for MPRIS, desktop portals and Omarchy, `pp-ui` for shared Slint controls. The [native shell](app-native/ARCHITECTURE.md) lives in `app-native/`.
 
 ### Engineering evidence
 
@@ -124,7 +124,7 @@ Use the [local Navidrome fixture](dev/navidrome/README.md) for development. `jus
 | --- | --- |
 | `just quick pp-audio` | Run Clippy and tests for one crate. |
 | `just native-interactions` | Exercise the native player against the seeded server in a private headless session. |
-| `just check` | Check formatting, lint and test the workspace, audit dependencies, then check and build the web frontend. The full check also needs the Tauri/WebKitGTK 4.1 development libraries, `cargo-deny`, Node and pnpm. Run `(cd app && pnpm install --frozen-lockfile)` first. |
+| `just check` | Check formatting, lint and test the workspace, and audit dependencies. Requires `cargo-deny`. |
 
 On a shared machine, use the locked `just` recipes. They run one Cargo build at a time across worktrees, with four compiler jobs. Keep hand-written Rust free of `unsafe`. Use a separate profile, session bus and audio sink for UI tests. Leave personal servers and desktop sessions out of proofs. For a bug report, include the version and the steps to reproduce it. [Contributor rules](AGENTS.md) · [Logs and input tracing](docs/DEBUGGING.md)
 

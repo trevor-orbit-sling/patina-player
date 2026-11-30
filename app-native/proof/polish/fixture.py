@@ -15,7 +15,7 @@ w, h = map(int, size.split("x"))
 s = Session("polish-fixture-" + size)
 out = HERE / "fixtures"
 out.mkdir(exist_ok=True)
-source = ROOT / "app/src/lib/api/mock/covers/vespertine.png"
+source = ROOT / "tools/proof/covers/vespertine.png"
 try:
     s.prepare()
     landscape = s.profile / "landscape.png"

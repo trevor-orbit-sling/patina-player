@@ -219,7 +219,7 @@ def fixture(session, profile):
         db.execute(
             "UPDATE items SET revision = zeroblob(32) WHERE id LIKE 'browse-proof-%' AND revision IS NULL"
         )
-        assets = sorted((ROOT / "app/src/lib/api/mock/covers").glob("*.png"))[:18]
+        assets = sorted((ROOT / "tools/proof/covers").glob("*.png"))[:18]
         assert len(assets) == 18
         art = profile / "cache/covers"
         art.mkdir(parents=True, exist_ok=True)

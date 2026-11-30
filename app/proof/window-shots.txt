@@ -1,9 +1,0 @@
-screen 3440x1440; window found at x=1080 y=336, 1280x800 px (match error 0.0000, 0 is exact)
-window-settings-light-warm.png: mode=light primary=rgb(131, 84, 20) surface=rgb(255, 248, 244) track='Journey in Satchidananda' compositor-vs-webview mean pixel gap 0.00/255
-window-light-warm-cover.png: mode=light primary=rgb(131, 84, 20) surface=rgb(255, 248, 244) track='Journey in Satchidananda' compositor-vs-webview mean pixel gap 0.27/255
-window-light-cool-cover.png: mode=light primary=rgb(46, 98, 140) surface=rgb(247, 249, 255) track='A Case of You' compositor-vs-webview mean pixel gap 0.21/255
-window-dark-warm-cover.png: mode=dark primary=rgb(249, 186, 114) surface=rgb(24, 18, 12) track='Journey in Satchidananda' compositor-vs-webview mean pixel gap 0.00/255
-window-dark-cool-cover.png: mode=dark primary=rgb(154, 203, 250) surface=rgb(16, 20, 24) track='A Case of You' compositor-vs-webview mean pixel gap 0.27/255
-window-black-warm-cover.png: mode=black primary=rgb(249, 186, 114) surface=rgb(0, 0, 0) track='Journey in Satchidananda' compositor-vs-webview mean pixel gap 0.17/255
-window-black-cool-cover.png: mode=black primary=rgb(154, 203, 250) surface=rgb(0, 0, 0) track='A Case of You' compositor-vs-webview mean pixel gap 0.03/255
-window-black-tracks.png: mode=black primary=rgb(154, 203, 250) surface=rgb(0, 0, 0) track='A Case of You' compositor-vs-webview mean pixel gap 0.95/255

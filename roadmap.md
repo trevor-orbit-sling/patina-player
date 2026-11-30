@@ -70,7 +70,7 @@ patina-player/
     pp-audio      Stream cache, decode, resample, gapless queue, ReplayGain, DSP, output (cpal/PipeWire).
     pp-theme      Material 3 colour engine (material-colors crate) + style documents + CSS token export.
     pp-desktop    MPRIS (mpris-server/zbus), notifications, tray, single instance.
-  app/            Tauri 2 shell (Rust) + Svelte 5 + TypeScript front end, plain CSS custom properties.
+  app-native/     Slint native application.
   packaging/      AppImage, deb, rpm via Tauri bundler; desktop file, icons, AppStream metadata.
 ```
 
@@ -491,7 +491,7 @@ switch to GPL-3.0-only for the app; cargo-deny allows Slint's licence expression
 BSL-1.0, NCSA. Done: `just release` builds all formats from the native binary; install matrix
 passes. Proof: install logs.
 
-N.3 results (2026-11-25): drag, 8-way resize, double-click maximise, window menu, button layout + tiling mode, IBus engine, 125/150% scaling and AT-SPI all proven headless. Renderer: winit/Wayland + femtovg. Spectrum at 180 Hz cost 7.5% of a core (target 3% missed); decision (Benchy): spectrum updates capped at 60 Hz (3.3% measured at 60 Hz), redraw only the spectrum region, and it stays optional. Trevor's live check: spikes/native-risk/MANUAL.md.
+N.3 results (2026-11-25): drag, 8-way resize, double-click maximise, window menu, button layout + tiling mode, IBus engine, 125/150% scaling and AT-SPI all proven headless. Renderer: winit/Wayland + femtovg. Spectrum at 180 Hz cost 7.5% of a core (target 3% missed); decision (Benchy): spectrum updates capped at 60 Hz (3.3% measured at 60 Hz), redraw only the spectrum region, and it stays optional. The spike sources and manual check were retired; see the [bake-off plan](design/plans/2026-11-24-native-bakeoff.md).
 
 N.5 **Screens** (after N.1 + N.2): shell, onboarding, browse pages + virtualised grid/table,
 album/artist pages, Jump, queue panel, transport, Now Playing (balanced layout, waveform,

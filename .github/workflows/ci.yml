@@ -31,12 +31,12 @@ jobs:
             cargo fmt --manifest-path "$manifest" --check
           done
       - name: Lint native app and crates
-        run: cargo clippy --locked --workspace --exclude patina-player --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test native app and crates
-        run: cargo test --locked --workspace --exclude patina-player
+        run: cargo test --locked --workspace
       - name: Audit dependencies
         run: |
           cargo install --locked cargo-deny --version 0.22.0
-          cargo deny --locked --exclude patina-player check
+          cargo deny --locked check
       - name: Validate AppStream metadata
         run: appstreamcli validate --pedantic --no-net --override=cid-contains-uppercase-letter=info packaging/*.metainfo.xml

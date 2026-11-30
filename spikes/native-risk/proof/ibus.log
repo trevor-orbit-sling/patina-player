@@ -1,9 +1,0 @@
-[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
-[headless] before: nothing is mounted under /tmp/pp-headless-LSh5t1
-Can't connect to IBus.
-
-(process:2161001): IBUS-CRITICAL **: 08:33:41.910: ibus_bus_get_global_engine: assertion 'IBUS_IS_BUS (bus)' failed
-No engine is set.
-[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
-[headless] after: nothing is mounted under /tmp/pp-headless-LSh5t1
-[headless] runtime dir left in place: /tmp/pp-headless-LSh5t1

@@ -1,8 +1,4 @@
 /target
-node_modules/
-/app/dist/
-/app/build/
-/app/.svelte-kit/
 # Third-party Symfonium samples and phone captures: local research only, never public
 /research/symfonium-styles/
 /research/symfonium/
@@ -13,4 +9,3 @@ node_modules/
 # Design proof screenshots: local only
 /design/proof/
 /dist/
-/app/proof/fonts/

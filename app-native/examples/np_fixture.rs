@@ -74,7 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let cover_path = env::var_os("PP_FIXTURE_COVER")
         .map(PathBuf::from)
-        .unwrap_or_else(|| "app/src/lib/api/mock/covers/vespertine.png".into());
+        .unwrap_or_else(|| "tools/proof/covers/vespertine.png".into());
     let mockup = env::var_os("PP_FIXTURE_CUES").map(PathBuf::from);
     let seed = if mockup.is_some() {
         pp_theme::extract(&fs::read(&cover_path)?, Extraction::Material)?

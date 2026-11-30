@@ -26,7 +26,7 @@ def seed_sine_queue():
     db.commit(); db.close()
     cache = s.profile / "config/player/cache/covers"
     cache.mkdir(parents=True, exist_ok=True)
-    art = (ROOT / "app/src/lib/api/mock/covers/vespertine.png").read_bytes()
+    art = (ROOT / "tools/proof/covers/vespertine.png").read_bytes()
     for size in [96, 144, 256, 1024]:
         key = hashlib.sha256(b"thumbnail-v1" + server.encode() + size.to_bytes(4, "big") + b"proof-sine-cover").hexdigest()
         (cache / key).write_bytes(art)
@@ -86,7 +86,7 @@ def play_album():
             db.close()
             cache = s.profile / "config/player/cache/covers"
             cache.mkdir(parents=True, exist_ok=True)
-            art = (ROOT / "app/src/lib/api/mock/covers/vespertine.png").read_bytes()
+            art = (ROOT / "tools/proof/covers/vespertine.png").read_bytes()
             for size in [96, 144, 256, 1024]:
                 key = hashlib.sha256(b"thumbnail-v1" + server.encode() + size.to_bytes(4, "big") + b"proof-cover").hexdigest()
                 (cache / key).write_bytes(art)

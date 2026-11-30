@@ -17,7 +17,7 @@ s = Session('tint-performance')
 profile = s.profile / 'config/player'
 cache = profile / 'cache/covers'
 cache.mkdir(parents=True, exist_ok=True)
-art = ROOT / 'app/src/lib/api/mock/covers/vespertine.png'
+art = ROOT / 'tools/proof/covers/vespertine.png'
 fixtures = {}
 for edge in (160, 192, 224, 256):
     path = s.profile / f'fling-cover-{edge}.png'

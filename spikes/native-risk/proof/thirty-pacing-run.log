@@ -1,7 +1,0 @@
-[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
-[headless] before: nothing is mounted under /tmp/pp-headless-uxfILC
-(uint32 2, [(('Meta-0', 'MetaVendor', 'MetaVirtualMonitor', '0x00'), [('1920x1200@30.000', 1920, 1200, 30.0, 1.0, [1.0, 1.25, 1.3333333730697632, 1.5, 1.6666666269302368, 2.0, 2.5], {'is-current': <true>, 'is-preferred': <true>})], {'is-builtin': <false>, 'display-name': <'MetaVendor'>, 'is-for-lease': <false>, 'color-mode': <uint32 0>, 'supported-color-modes': <[uint32 0]>, 'rgb-range': <uint32 1>})], [(0, 0, 1.0, uint32 0, true, [('Meta-0', 'MetaVendor', 'MetaVirtualMonitor', '0x00')], @a{sv} {})], {'layout-mode': <uint32 1>, 'supports-changing-layout-mode': <true>})
-femtovg rect {"seconds": 10, "load_max": 6.48, "presentations": 0, "refresh_ns": [], "median_present_interval_ms": null, "presentation_on_time_percent": null, "presentation_coverage_percent": 0.0, "slint_frame_callbacks": 300, "callback_coverage_percent": 100.0, "median_callback_interval_ms": 33, "note": "WAYLAND_DEBUG is intrusive. On-time means <= 1.5 refresh periods among observed intervals; it does not count a final stall. Callback timestamps are milliseconds and are not presentation timestamps."}
-[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
-[headless] after: nothing is mounted under /tmp/pp-headless-uxfILC
-[headless] runtime dir left in place: /tmp/pp-headless-uxfILC

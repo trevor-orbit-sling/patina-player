@@ -1,8 +1,0 @@
-[headless] before: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
-[headless] before: nothing is mounted under /tmp/pp-headless-6Jx0BY
-ls: cannot access '/tmp/pp-headless-6Jx0BY/pp-inner': No such file or directory
-libmutter-Message: 08:50:03.618: Running GNOME Shell (using mutter 51.1) as a Wayland display server
-Failed to setup: Failed to take control of the session: GDBus.Error:System.Error.EBUSY: Device or resource busy
-[headless] after: findmnt -t fuse,fuse.portal -o TARGET,SOURCE
-[headless] after: nothing is mounted under /tmp/pp-headless-6Jx0BY
-[headless] runtime dir left in place: /tmp/pp-headless-6Jx0BY

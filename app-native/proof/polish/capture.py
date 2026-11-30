@@ -102,7 +102,7 @@ def seed():
         ).fetchone()
         # Preserve server art whenever available. Synthetic albums have no album/track tags.
         if cover and cover.startswith("browse-proof-cover-"):
-            art = (ROOT / "app/src/lib/api/mock/covers/vespertine.png").read_bytes()
+            art = (ROOT / "tools/proof/covers/vespertine.png").read_bytes()
             for size in (32, 48, 64, 96, 128, 144, 192, 256, 320, 1024):
                 key = hashlib.sha256(
                     b"thumbnail-v1"
