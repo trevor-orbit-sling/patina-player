@@ -1,6 +1,6 @@
 use crate::{Context, View, model};
 use pp_app::{App, server::Credentials};
-use pp_ui::{Connection, Entry, MainWindow, ServerRequestRow, Shell};
+use pp_ui::{Connection, Entry, MainWindow, PlayOnModel, ServerRequestRow, Shell};
 use slint::ComponentHandle;
 
 pub async fn accounts(app: &App, view: &View) {
@@ -14,7 +14,9 @@ pub async fn accounts(app: &App, view: &View) {
         Some(s) => app.server().writes(s.id.clone()).await.ok(),
         None => None,
     };
+    let google_standard = app.cast().requires_google_standard();
     view.update(move |ui| {
+        ui.global::<PlayOnModel>().set_requires_google_standard(google_standard);
         let shell = ui.global::<Shell>();
         let connection = ui.global::<Connection>();
         connection.set_active_id(selected.into());

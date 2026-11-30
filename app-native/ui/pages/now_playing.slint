@@ -6,7 +6,7 @@ import { QueueDrawer } from "queue.slint";
 import { InfoControl, SimilarArtist } from "info.slint";
 import { SpectrumModel, SpectrumView } from "spectrum.slint";
 import { LyricsModel, LyricsView } from "lyrics.slint";
-import { PlayOnControl } from "play_on.slint";
+import { PlayOnControl, PlayOnModel } from "play_on.slint";
 import { QualityControl } from "quality.slint";
 import { Shell, Playback, CoverPose } from "../state.slint";
 
@@ -122,11 +122,17 @@ component TrackDetails inherits VerticalLayout {
         if NowPlayingModel.album != "": Caption { text: "·"; color: root.panel ? Theme.roles.on-surface-variant : Theme.art-quiet; }
         if NowPlayingModel.album != "": InfoControl { over-art: !root.panel; available-width: parent.width * 0.46; kind: "album"; name: NowPlayingModel.album; id: NowPlayingModel.album-id; label-size: Theme.text-m; }
     }
-    HorizontalLayout {
-        alignment: start; spacing: Theme.space-2;
-        QualityControl { over-art: !root.panel; above: root.panel; }
-        PlayOnControl { over-art: !root.panel; above: root.panel; }
-        if LocalMusic.active: RatingControl { over-art: !root.panel; }
+    Rectangle {
+        property <bool> wrap-casting: PlayOnModel.selected-id != "" && self.width - quality.width < 248px;
+        height: self.wrap-casting ? 2 * Theme.control + Theme.space-1 : Theme.control;
+        quality := QualityControl { x: 0px; y: 0px; over-art: !root.panel; above: root.panel; }
+        cast := PlayOnControl {
+            x: parent.wrap-casting ? 0px : quality.width + Theme.space-2;
+            y: parent.wrap-casting ? Theme.control + Theme.space-1 : 0px;
+            available-width: parent.width - self.x - (LocalMusic.active ? Theme.control + Theme.space-2 : 0px);
+            over-art: !root.panel; above: root.panel;
+        }
+        if LocalMusic.active: RatingControl { x: cast.x + cast.width + Theme.space-2; y: 0px; over-art: !root.panel; }
     }
 
 }

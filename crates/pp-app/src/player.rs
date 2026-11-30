@@ -75,6 +75,8 @@ pub struct PlayerState {
     #[serde(skip)]
     pub receiver_buffering: bool,
     #[serde(skip)]
+    pub receiver_needs_reload: bool,
+    #[serde(skip)]
     pub receiver_pairing: Option<pp_cast::Pairing>,
     pub status: Status,
     pub current: Option<QueueItem>,
@@ -97,6 +99,7 @@ impl Default for PlayerState {
             renderer: None,
             receiver_waiting: false,
             receiver_buffering: false,
+            receiver_needs_reload: false,
             receiver_pairing: None,
             status: Status::Stopped,
             current: None,
@@ -328,6 +331,7 @@ enum Request {
         Option<Box<crate::cast::Remote>>,
         oneshot::Sender<Result<(), Failure>>,
     ),
+    StopCasting(oneshot::Sender<Result<(), Failure>>),
     Command(Intent, Option<oneshot::Sender<Result<(), Failure>>>),
     SaveProfile(
         String,
@@ -424,6 +428,11 @@ impl Control {
                                 let _ = events.send(Event::PlayerError(error));
                             }
                         }
+                        Ok(Request::StopCasting(reply)) => {
+                            let result = player.restore_local(true);
+                            player.publish(&settings, &events, &view);
+                            let _ = reply.send(result);
+                        }
                         Ok(Request::SaveProfile(id, profile, reply)) => {
                             let result = player.save_profile(&settings, id, profile);
                             let _ = reply.send(result);
@@ -457,6 +466,14 @@ impl Control {
         let (reply, receiver) = oneshot::channel();
         self.tx
             .send(Request::Route(remote.map(Box::new), reply))
+            .map_err(|_| stopped())?;
+        receiver.await.map_err(|_| stopped())?
+    }
+
+    pub(crate) async fn stop_casting(&self) -> Result<(), Failure> {
+        let (reply, receiver) = oneshot::channel();
+        self.tx
+            .send(Request::StopCasting(reply))
             .map_err(|_| stopped())?;
         receiver.await.map_err(|_| stopped())?
     }

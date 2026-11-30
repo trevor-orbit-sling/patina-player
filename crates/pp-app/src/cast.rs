@@ -15,10 +15,10 @@ pub use settings::{CastingSettings, SnapcastSettings, device_key};
 
 type Discover = fn(Duration) -> pp_cast::Result<Vec<Device>>;
 
-const DISCOVERY: &[Discover] = &[
-    pp_cast::GoogleCast::discover,
-    pp_cast::Sendspin::discover,
-    pp_cast::Snapcast::discover,
+const DISCOVERY: &[(Protocol, Discover)] = &[
+    (Protocol::GoogleCast, pp_cast::GoogleCast::discover),
+    (Protocol::Sendspin, pp_cast::Sendspin::discover),
+    (Protocol::Snapcast, pp_cast::Snapcast::discover),
 ];
 
 fn failed(message: &'static str) -> Failure {
@@ -30,6 +30,31 @@ pub(crate) fn local_cast_unavailable() -> Failure {
 }
 
 const TV_SCREEN: &str = "cast.tvScreen";
+
+fn tv_screen_for_server(preferred: TvScreen, address: Option<&str>) -> TvScreen {
+    // The Patina receiver is hosted over HTTPS, and can't load HTTP media or art.
+    if address.is_some_and(|address| !address.starts_with("https://")) {
+        TvScreen::Google
+    } else {
+        preferred
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn http_library_uses_google_standard_even_with_a_patina_screen_preference() {
+    for screen in [TvScreen::Patina, TvScreen::Lyrics, TvScreen::Google] {
+        assert_eq!(
+            tv_screen_for_server(screen, Some("http://music.example.test:4533/subsonic/")),
+            TvScreen::Google
+        );
+        assert_eq!(
+            tv_screen_for_server(screen, Some("https://music.example.test/subsonic/")),
+            screen
+        );
+        assert_eq!(tv_screen_for_server(screen, None), screen);
+    }
+}
 
 pub(crate) struct CastTrack {
     pub track: Track,
@@ -137,6 +162,7 @@ impl CastScreen {
 impl CastApi<'_> {
     /// Discovery runs in parallel and is bounded by the individual protocols' deadlines.
     pub async fn discover(&self) -> Vec<Device> {
+        let sendspin = self.settings().sendspin_experimental;
         // Headless proof profiles must stay off the LAN.
         if cfg!(debug_assertions) && std::env::var("PP_HEADLESS").as_deref() == Ok("1") {
             let socket = |name| {
@@ -181,11 +207,13 @@ impl CastApi<'_> {
                     }),
                 );
             }
+            devices.retain(|device| sendspin || device.protocol != Protocol::Sendspin);
             return devices;
         }
         let tasks: Vec<_> = DISCOVERY
             .iter()
-            .map(|&discover| {
+            .filter(|(protocol, _)| sendspin || *protocol != Protocol::Sendspin)
+            .map(|&(_, discover)| {
                 tokio::task::spawn_blocking(move || discover(Duration::from_millis(1200)))
             })
             .collect();
@@ -216,6 +244,11 @@ impl CastApi<'_> {
         }
     }
 
+    pub fn requires_google_standard(&self) -> bool {
+        let address = self.0.core.accounts.active_server_address();
+        tv_screen_for_server(TvScreen::Patina, address.as_deref()) == TvScreen::Google
+    }
+
     pub async fn set_tv_screen(&self, screen: TvScreen) -> Result<(), Failure> {
         let value = match screen {
             TvScreen::Patina => "patina",
@@ -227,6 +260,7 @@ impl CastApi<'_> {
 
     pub async fn select(&self, device: Device) -> Result<(), Failure> {
         let _selection = self.0.core.cast_selection.lock().await;
+        self.allow_protocol(device.protocol)?;
         if self.0.core.accounts.is_local() {
             return Err(local_cast_unavailable());
         }
@@ -244,7 +278,12 @@ impl CastApi<'_> {
         };
         let profile = self.0.core.settings.directory().to_owned();
         let remembered = device.clone();
-        let screen = self.tv_screen();
+        let preferred_screen = self.tv_screen();
+        let address = self.0.core.accounts.active_server_address();
+        let screen = tv_screen_for_server(preferred_screen, address.as_deref());
+        if device.protocol == Protocol::GoogleCast && screen != preferred_screen {
+            tracing::info!("Using Google standard because the music server is not on HTTPS");
+        }
         let app = Arc::downgrade(&self.0.core);
         let runtime = self.0.core.runtime.clone();
         let session = tokio::task::spawn_blocking(move || {
@@ -298,6 +337,11 @@ impl CastApi<'_> {
         self.0.core.control.route(None).await
     }
 
+    pub async fn stop_casting(&self) -> Result<(), Failure> {
+        let _selection = self.0.core.cast_selection.lock().await;
+        self.0.core.control.stop_casting().await
+    }
+
     pub fn current(&self) -> Option<Device> {
         self.0.core.control.view().borrow().state.renderer.clone()
     }
@@ -317,7 +361,7 @@ pub(crate) enum Command {
     Stop,
     Volume(f32),
     Mute(bool),
-    Disconnect(mpsc::Sender<bool>),
+    Disconnect(mpsc::Sender<pp_cast::Result<Option<Duration>>>),
 }
 
 impl Command {
@@ -409,7 +453,7 @@ impl Remote {
         screen: Option<CastScreen>,
     ) -> Result<Self, Failure> {
         let patina_screen = screen.is_some();
-        let debounce_loads = device.protocol == Protocol::GoogleCast;
+        let cast_v2 = device.protocol == Protocol::GoogleCast;
         let input = renderer.input();
         let waiting = renderer.waiting_for_approval();
         let pairing = renderer.pairing();
@@ -434,22 +478,38 @@ impl Remote {
                 let mut failed_route = false;
                 let mut reported_loss = false;
                 let mut pending_load: Option<(std::time::Instant, Command)> = None;
+                let execute = |command: Command, renderer: &mut dyn Renderer| {
+                    match command.execute(renderer, screen.as_ref()) {
+                        Err(error) if cast_v2 => {
+                            // The command deadline and the transport heartbeat
+                            // are independent. Let polling decide reachability.
+                            tracing::warn!(%error, "Cast command did not complete");
+                            Ok(())
+                        }
+                        result => result,
+                    }
+                };
                 loop {
                     let action = requests.recv_timeout(Duration::from_millis(5));
                     let result = match action {
                         Ok((_, _, Command::Disconnect(done))) => {
-                            pending_load = None;
-                            if !stopped {
-                                stopped = renderer.disconnect().is_ok();
-                            }
-                            let _ = done.send(stopped);
+                            let pending = pending_load.take().is_some();
+                            let outcome = if stopped {
+                                Ok(None)
+                            } else {
+                                renderer
+                                    .disconnect_with_position()
+                                    .map(|position| if pending { None } else { position })
+                            };
+                            stopped = outcome.is_ok();
+                            let _ = done.send(outcome);
                             continue;
                         }
                         Ok((revision, epoch, command)) if !stopped && !failed_route => {
                             serial = revision;
                             pcm_epoch = epoch;
                             match command {
-                                Command::Load { .. } if debounce_loads => {
+                                Command::Load { .. } if cast_v2 => {
                                     pending_load = Some((
                                         std::time::Instant::now() + CAST_LOAD_DELAY,
                                         command,
@@ -482,7 +542,7 @@ impl Remote {
                                     _ => {}
                                 }
                             }
-                            command.execute(&mut *renderer, screen.as_ref())
+                            execute(command, &mut *renderer)
                         }
                         Ok(_) => continue,
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -493,7 +553,7 @@ impl Remote {
                                 .is_some_and(|(when, _)| std::time::Instant::now() >= *when)
                             {
                                 let (_, load) = pending_load.take().expect("pending Cast load");
-                                load.execute(&mut *renderer, screen.as_ref())
+                                execute(load, &mut *renderer)
                             } else {
                                 // The application's selected track is already ahead of the receiver.
                                 continue;
@@ -613,7 +673,7 @@ impl Remote {
         }
     }
 
-    pub fn disconnect(&mut self) -> Result<(), Failure> {
+    pub fn disconnect(&mut self) -> Result<Option<Duration>, Failure> {
         let (done, reply) = mpsc::channel();
         self.send(Command::Disconnect(done))?;
         let timeout = match self.device.protocol {
@@ -621,7 +681,7 @@ impl Remote {
             _ => Duration::from_secs(20),
         };
         match reply.recv_timeout(timeout) {
-            Ok(true) => Ok(()),
+            Ok(Ok(position)) => Ok(position),
             _ => Err(failed(
                 "Could not confirm that the receiver stopped. Try switching output again when it is reachable.",
             )),

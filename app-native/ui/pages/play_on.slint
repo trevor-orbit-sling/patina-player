@@ -21,6 +21,9 @@ export global PlayOnModel {
     in-out property <string> playback-detail;
     in-out property <bool> playing;
     in-out property <bool> waiting;
+    in-out property <bool> needs-reload;
+    in-out property <bool> sendspin-experimental;
+    in-out property <bool> requires-google-standard;
     in-out property <string> pairing-code;
     in-out property <string> pairing-status;
     in-out property <string> default-output;
@@ -45,6 +48,15 @@ export global PlayOnModel {
     callback forget-pairing(string);
     callback open-music-assistant(string);
     callback select(string);
+    callback stop-casting();
+    callback retry-track();
+    callback set-sendspin-experimental(bool);
+    public function request-stop() {
+        root.pending-id = "";
+        root.error = "";
+        root.switching = true;
+        root.stop-casting();
+    }
 }
 
 component OutputRow inherits ActionSurface {
@@ -104,14 +116,19 @@ export component PlayOnControl inherits Rectangle {
     in property <bool> above;
     in property <bool> over-art;
     in property <bool> compact;
-    width: min(270px, trigger.preferred-width);
+    in property <length> available-width: 420px;
+    width: trigger.width + (root.chip-stop ? stop-chip.width + Theme.space-1 : 0px);
     height: Theme.control;
     property <bool> remote: PlayOnModel.selected-id != "";
+    property <bool> chip-stop: root.remote && !root.compact;
+    property <length> trigger-space: root.available-width - (root.chip-stop ? stop-chip.width + Theme.space-1 : 0px);
+    property <bool> icon-trigger: root.compact || root.trigger-space < 128px;
     property <string> trigger-label: !root.remote ? "Play on" : (PlayOnModel.waiting ? "Waiting for " :
         PlayOnModel.playing ? "Playing on " : "Connected to ") + PlayOnModel.selected-name;
     property <length> picker-height: min(min(520px, max(240px, Shell.window-height - 128px)),
         2 * Theme.space-3 + Theme.control + 52px + 2 * Theme.space-1
         + PlayOnModel.devices.length * (52px + Theme.space-1)
+        + (root.remote ? Theme.control + Theme.space-1 : 0px)
         + (PlayOnModel.waiting ? Theme.control + 12px + Theme.space-1 : 0px)
         + (PlayOnModel.searching || PlayOnModel.devices.length == 0 ? Theme.control + Theme.space-1 : 0px)
         + (PlayOnModel.error != "" ? Theme.control + Theme.space-1 : 0px)
@@ -133,9 +150,11 @@ export component PlayOnControl inherits Rectangle {
     }
 
     trigger := Button {
-        kind: root.compact ? icon : text;
+        x: 0px;
+        width: root.icon-trigger ? Theme.control : min(270px, root.trigger-space, self.preferred-width);
+        kind: root.icon-trigger ? icon : text;
         icon: Icons.cast;
-        label: root.compact ? "Play on" : root.trigger-label;
+        label: root.icon-trigger ? "Play on" : root.trigger-label;
         accessible-label: root.trigger-label;
         selected: root.remote;
         ink: root.over-art ? (self.selected ? Theme.art-accent : Theme.art-ink)
@@ -144,6 +163,18 @@ export component PlayOnControl inherits Rectangle {
             if !PlayOnModel.searching && !PlayOnModel.switching { root.refresh(); }
             popup.show();
         }
+    }
+
+    stop-chip := Button {
+        x: trigger.width + Theme.space-1;
+        width: self.preferred-width;
+        visible: root.chip-stop;
+        kind: text;
+        icon: Icons.square;
+        label: "Stop casting";
+        ink: root.over-art && self.enabled ? Theme.art-ink : Theme.roles.on-surface;
+        enabled: root.chip-stop && !PlayOnModel.switching;
+        activated => { PlayOnModel.request-stop(); trigger.focus(); }
     }
 
     popup := PopupWindow {
@@ -176,6 +207,22 @@ export component PlayOnControl inherits Rectangle {
                             activated => { root.refresh(); }
                         }
                         Button { kind: icon; icon: Icons.x; label: "Close Play on"; activated => { root.dismiss(); } }
+                    }
+                    if root.remote: HorizontalLayout {
+                        spacing: Theme.space-1;
+                        Button {
+                            kind: tonal;
+                            icon: Icons.square;
+                            label: "Stop casting";
+                            enabled: !PlayOnModel.switching;
+                            activated => { PlayOnModel.request-stop(); }
+                        }
+                        if PlayOnModel.needs-reload: Button {
+                            kind: text;
+                            label: "Retry track";
+                            enabled: !PlayOnModel.switching;
+                            activated => { PlayOnModel.retry-track(); }
+                        }
                     }
                     local := OutputRow {
                         title: "This computer";

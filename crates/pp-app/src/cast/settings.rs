@@ -35,6 +35,7 @@ impl Default for SnapcastSettings {
 pub struct CastingSettings {
     pub remembered: Vec<Device>,
     pub default_output: String,
+    pub sendspin_experimental: bool,
     pub snapcast: SnapcastSettings,
 }
 
@@ -143,6 +144,28 @@ impl CastApi<'_> {
         .await
     }
 
+    pub async fn set_sendspin_experimental(&self, enabled: bool) -> Result<(), Failure> {
+        let _selection = self.0.core.cast_selection.lock().await;
+        if !enabled
+            && self
+                .current()
+                .is_some_and(|device| device.protocol == Protocol::Sendspin)
+        {
+            self.0.core.control.stop_casting().await?;
+        }
+        self.update(move |config| config.sendspin_experimental = enabled)
+            .await
+    }
+
+    pub(crate) fn allow_protocol(&self, protocol: Protocol) -> Result<(), Failure> {
+        if protocol == Protocol::Sendspin && !self.settings().sendspin_experimental {
+            return Err(failure(
+                "Enable Experimental: Music Assistant source in Casting settings.",
+            ));
+        }
+        Ok(())
+    }
+
     pub async fn remember(&self, device: Device) -> Result<(), Failure> {
         if self
             .settings()
@@ -163,6 +186,7 @@ impl CastApi<'_> {
 
     pub async fn default_output(&self, device: Option<Device>) -> Result<(), Failure> {
         if let Some(device) = &device {
+            self.allow_protocol(device.protocol)?;
             self.remember(device.clone()).await?;
         }
         self.update(move |config| {
@@ -180,6 +204,9 @@ impl CastApi<'_> {
         else {
             return Ok(());
         };
+        if device.protocol == Protocol::Sendspin && !config.sendspin_experimental {
+            return Ok(());
+        }
         let devices = self.discover().await;
         let device = devices
             .into_iter()
@@ -189,6 +216,7 @@ impl CastApi<'_> {
     }
 
     pub async fn add_manual(&self, protocol: Protocol, value: &str) -> Result<Device, Failure> {
+        self.allow_protocol(protocol)?;
         let (port, kind) = match protocol {
             Protocol::GoogleCast => (8009, DeviceKind::Tv),
             Protocol::Sendspin => (8927, DeviceKind::MusicAssistant),

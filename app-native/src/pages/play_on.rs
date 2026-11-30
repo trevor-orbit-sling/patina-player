@@ -4,7 +4,7 @@ use pp_app::{
     player::Status,
     cast::{Device, DeviceKind, Pairing, Protocol, SnapcastSettings, TvScreen, device_key},
 };
-use pp_ui::{MainWindow, PlayOnModel, ReceiverKind, ReceiverRow};
+use pp_ui::{MainWindow, PlayOnModel, ReceiverKind, ReceiverRow, Shell};
 use slint::ComponentHandle;
 use std::sync::{Arc, Mutex};
 
@@ -18,11 +18,13 @@ pub fn state(view: &View, state: &pp_app::player::PlayerState) {
     let waiting = state.receiver_waiting;
     let status = state.status;
     let buffering = state.receiver_buffering;
+    let needs_reload = state.receiver_needs_reload;
     view.update(move |ui| {
         let model = ui.global::<PlayOnModel>();
         model.set_selected_id(device.as_ref().map(key).unwrap_or_default().into());
         model.set_waiting(waiting);
         model.set_playing(status == Status::Playing);
+        model.set_needs_reload(needs_reload);
         model.set_pairing_status(match &pairing {
             Some(Pairing::Code(_)) => "Waiting for pairing",
             Some(Pairing::Paired) => "Paired · Waiting for input approval",
@@ -33,7 +35,9 @@ pub fn state(view: &View, state: &pp_app::player::PlayerState) {
             Some(Pairing::Code(code)) => code.into(),
             _ => "".into(),
         });
-        model.set_playback_detail(if buffering {
+        model.set_playback_detail(if needs_reload {
+            "Ready to retry"
+        } else if buffering {
             "Buffering…"
         } else {
             match status {
@@ -49,7 +53,11 @@ pub fn state(view: &View, state: &pp_app::player::PlayerState) {
 async fn refresh(app: &pp_app::App, view: &View, cache: &Mutex<Vec<Device>>) {
     let mut found = app.cast().discover().await;
     let settings = app.cast().settings();
+    found.retain(|device| settings.sendspin_experimental || device.protocol != Protocol::Sendspin);
     for device in settings.remembered.iter().cloned().chain(app.cast().current()) {
+        if device.protocol == Protocol::Sendspin && !settings.sendspin_experimental {
+            continue;
+        }
         if !found.iter().any(|known| key(known) == key(&device)) {
             found.push(device);
         }
@@ -83,8 +91,13 @@ async fn refresh(app: &pp_app::App, view: &View, cache: &Mutex<Vec<Device>>) {
     view.update(move |ui| {
         let picker = ui.global::<PlayOnModel>();
         picker.set_devices(model(rows));
+        picker.set_sendspin_experimental(settings.sendspin_experimental);
         picker.set_searching(false);
-        picker.set_default_output(settings.default_output.into());
+        picker.set_default_output(if !settings.sendspin_experimental && settings.default_output.starts_with("Sendspin:") {
+            "".into()
+        } else {
+            settings.default_output.into()
+        });
         picker.set_snapcast_server(settings.snapcast.server.into());
         picker.set_snapcast_source(settings.snapcast.source.into());
         picker.set_snapcast_stream(settings.snapcast.stream.into());
@@ -108,7 +121,12 @@ fn screen_index(screen: TvScreen) -> i32 {
 pub fn install(ui: &MainWindow, ctx: &Context) {
     ctx.submit(|app, view| async move {
         let screen = screen_index(app.cast().tv_screen());
-        view.update(move |ui| ui.global::<PlayOnModel>().set_tv_screen(screen));
+        let sendspin = app.cast().settings().sendspin_experimental;
+        view.update(move |ui| {
+            let model = ui.global::<PlayOnModel>();
+            model.set_tv_screen(screen);
+            model.set_sendspin_experimental(sendspin);
+        });
         Ok(())
     });
     let commands = ctx.clone();
@@ -128,6 +146,16 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         });
     });
     let devices = Arc::new(Mutex::new(Vec::<Device>::new()));
+    let discovered = devices.clone();
+    let commands = ctx.clone();
+    ui.global::<PlayOnModel>().on_set_sendspin_experimental(move |enabled| {
+        let discovered = discovered.clone();
+        commands.submit(move |app, view| async move {
+            let result = app.cast().set_sendspin_experimental(enabled).await;
+            refresh(&app, &view, &discovered).await;
+            result
+        });
+    });
     let discovered = devices.clone();
     let commands = ctx.clone();
     ui.global::<PlayOnModel>().on_discover(move || {
@@ -210,6 +238,32 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         commands.submit(move |app, view| async move {
             app.cast().set_snapcast(settings).await?;
             refresh(&app, &view, &known).await;
+            Ok(())
+        });
+    });
+    let commands = ctx.clone();
+    ui.global::<PlayOnModel>().on_retry_track(move || {
+        commands.submit(|app, _| async move { app.player().play().await });
+    });
+    let commands = ctx.clone();
+    ui.global::<PlayOnModel>().on_stop_casting(move || {
+        commands.submit(|app, view| async move {
+            tokio::spawn(async move {
+                let result = app.cast().stop_casting().await;
+                view.update(move |ui| {
+                    let model = ui.global::<PlayOnModel>();
+                    model.set_switching(false);
+                    match result {
+                        Ok(()) => model.set_completed(model.get_completed().wrapping_add(1)),
+                        Err(error) => {
+                            let message = slint::SharedString::from(error.message);
+                            ui.global::<Shell>().set_notice(message.clone());
+                            model.set_error(message);
+                        }
+
+                    }
+                });
+            });
             Ok(())
         });
     });

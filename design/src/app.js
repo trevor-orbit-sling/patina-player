@@ -645,15 +645,16 @@ function gallery() {
       <div class="pp-transport__seek"><span class="pp-time pp-time--end">0:00</span><div class="pp-wave is-loading" role="img" aria-label="Waveform loading"><div class="pp-wave__bars"></div></div><span class="pp-time">9:34</span></div></div>`, 'A real slider: arrows seek 5 s, Page keys 30 s, and it announces "1:43 of 6:39". Until the waveform is analysed it is a plain bar, never a spinner.'),
     spec('Play on', `<div class="pp-stack">
       <div class="pp-cluster"><button class="pp-icon-btn pp-play-on-active" aria-label="Playing on Living Room TV">${icon('cast')}</button>
-        <button class="pp-btn pp-play-on-active">${icon('cast')}Playing on Living Room TV</button></div>
+        <button class="pp-btn pp-play-on-active">${icon('cast')}Playing on Living Room TV</button>
+        <button class="pp-btn pp-btn--text">${icon('square')}Stop casting</button></div>
       <div class="pp-menu pp-play-on-picker" aria-label="Play on">
         <div class="pp-play-on-heading"><strong>Play on</strong><button class="pp-icon-btn" aria-label="Refresh devices">${icon('refresh-cw')}</button><button class="pp-icon-btn" aria-label="Close Play on">${icon('x')}</button></div>
+        <button class="pp-btn pp-btn--tonal">${icon('square')}Stop casting</button>
         ${[
           ['laptop', 'This computer', 'Local output'],
           ['tv', 'Living Room TV', 'Google Cast · TV · Playing', 'check'],
           ['speaker', 'Office Speaker', 'Google Cast · Speaker'],
           ['speaker-group', 'Downstairs', 'Google Cast · Speaker group'],
-          ['speaker', 'Music Assistant', 'Sendspin · Music Assistant · Experimental'],
           ['multiroom', 'Whole home', 'Snapcast · Multiroom'],
         ].map(([glyph, name, detail, state]) => `<button class="pp-menu__item pp-play-on-row" aria-pressed="${state === 'check'}">
           <span class="pp-play-on-glyph">${icon(glyph)}</span><span class="pp-qrow__text"><span class="pp-qrow__title">${name}</span><span class="pp-qrow__sub">${detail}</span></span>${state ? icon(state) : ''}
