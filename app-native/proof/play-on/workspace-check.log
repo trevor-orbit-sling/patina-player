@@ -1,19 +1,36 @@
-$ flock "${XDG_RUNTIME_DIR:-/tmp}/patina-player-heavy.lock" app/proof/tools/headless.sh env CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 just check
+$ just quick pp-cast
+13 passed, 0 failed, 1 ignored (including doctests)
 
-cargo fmt --check and workspace Clippy (-D warnings) passed.
-Workspace tests: 151 passed, 0 failed, 13 ignored.
+$ just quick pp-app (isolated headless session)
+57 passed, 0 failed, 1 ignored (including doctests)
+test cast::settings::retired_receiver_settings_preserve_valid_devices_and_defaults ... ok
 
-test player::network::tests::url_receiver_uses_normal_transport_intents_and_advances_the_application_queue ... ok
-test sound::network_sink_uses_the_dsp_output_and_leaves_volume_to_the_receiver ... ok
-test google::tests::discovery_parses_isolated_service_records ... ok
-test google::tests::transport_loss_is_reported ... ok
-test google::tests::dns_parser_rejects_pointer_loop_and_malformed_frame ... ok
-test snapcast::tests::rpc_ignores_notifications_and_reports_server_errors ... ok
-test snapcast::tests::pcm_stays_connected_across_track_metadata_and_is_little_endian ... ok
-test snapcast::tests::pause_and_seek_replace_the_source_connection ... ok
-test google::tests::mock_tls_receiver_commands_and_end ... ok
+$ just native-interactions --phase play-on
+Play on transport: keyboard open, Escape focus return, Tab and Enter select receiver
+MPRIS on Snapcast: pause, seek, volume, play and next passed
+Play on popover Stop casting paused local playback
+Snapcast receiver loss returned to This computer during playback
 
+$ just native-interactions --phase settings --replay <private profile>
+PASS server switcher, server editor and confirmation, settings tabs, toggles and toast
+PASS Library card, home-relative path entry and display, relative scan status, 10,000 tracks
+
+$ app/proof/tools/headless.sh /usr/bin/python3 app-native/proof/interactions.py --phase casting-settings --replay <private profile>
+Casting settings: saved default routed PCM to the same receiver on next launch
+Casting settings: HTTP library shows Google standard while preserving the Patina preference
+Casting settings Stop casting paused locally
+
+$ just check (isolated headless session)
+Formatting and workspace Clippy passed.
+Workspace tests: 148 passed, 0 failed, 14 ignored (including doctests)
 advisories ok, bans ok, licenses ok, sources ok
 svelte-check found 0 errors and 0 warnings
-Wrote site to "build"
-Exit 0. Private headless session closed.
+Vite wrote the static site to app/build. Exit 0.
+
+Tracked-tree search outside roadmap.md: no references.
+Cargo.lock: 1004 → 985 packages.
+
+Screenshots:
+../play-on-polish/play-on-transport.png
+../play-on-polish/play-on-now-playing.png
+../casting/casting-settings.png
