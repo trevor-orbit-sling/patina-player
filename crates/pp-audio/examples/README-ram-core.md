@@ -22,7 +22,7 @@ export XDG_CACHE_HOME="$PWD/target/ram-core/cache"
 export XDG_STATE_HOME="$PWD/target/ram-core/state"
 PP_HEADLESS_AUDIO=1 tools/proof/headless.sh bash -c \
   'target/debug/examples/ram_core > target/ram-core/samples.csv 2> target/ram-core/probe.log'
-python app/proof/tools/ram_core_summary.py target/ram-core/samples.csv
+python tools/proof/ram_core_summary.py target/ram-core/samples.csv
 ```
 
 Start only when load is below 8; the summary excludes samples taken at load 8 or higher. The

@@ -9,7 +9,7 @@ try:
     s.prepare()
     s.env.pop("PATINA_BUTTON_LAYOUT", None)
     s.env.update(PP_FAKE_LAYOUT="close:minimize,maximize", XDG_CURRENT_DESKTOP="GNOME")
-    s.start(["/usr/bin/python3", ROOT / "spikes/native-risk/fake-portal.py"], "portal")
+    s.start(["/usr/bin/python3", ROOT / "tools/proof/fake-portal.py"], "portal")
     time.sleep(0.4)
 
     def controls():

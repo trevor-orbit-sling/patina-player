@@ -4,7 +4,7 @@ Each cover is one of eight flat patterns in three colours taken from the album's
 recipe as the stand-in tiles on design/master.html. The PNGs are bundled with the mock API only;
 real covers come from the server.
 
-Run:  uv run --with pillow --with numpy python app/src/lib/api/mock/covers/gen_covers.py
+Run:  uv run --with pillow --with numpy python tools/proof/covers/gen_covers.py
 """
 import math
 from pathlib import Path
