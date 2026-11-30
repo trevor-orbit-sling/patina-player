@@ -10,6 +10,8 @@ A native Linux music player for Navidrome and other Subsonic servers. Browse you
 
 Patina Player is part of PATINA, Trevor Anderson’s Rust firmware project for the iPod. [Symfonium](https://symfonium.app/), the Android music player, inspired its album browsing, playback controls and artwork colours. The two projects are independent.
 
+**Written in safe Rust.** All of Patina Player's own code, about 45,000 lines of Rust, forbids `unsafe`. The workspace sets `unsafe_code = "forbid"`, so the compiler rejects any unsafe block we might add. The one exception is the code the Slint compiler generates from our interface files, which is fenced into a single module in [`pp-ui`](crates/pp-ui/src/lib.rs). As in any Rust program, some libraries we depend on, such as audio output and windowing, use `unsafe` internally.
+
 After the first sync, you can browse and search your music from a local index. Your password stays in the desktop’s Secret Service keyring. Server writes start off. You can turn on play reporting and still keep your favourites local. Choose the permissions for each server in **Settings → Server**.
 
 ## Listening
@@ -112,6 +114,7 @@ The other crates in [crates/](crates/) include `pp-theme` for Material 3 colours
 
 ### Engineering evidence
 
+- **Safety.** No hand-written `unsafe` anywhere in the workspace: `unsafe_code = "forbid"` in [Cargo.toml](Cargo.toml), and `#![forbid(unsafe_code)]` at the top of each crate. Only the generated Slint bindings are allowed it.
 - **Memory.** With the album grid open and idle, the Slint prototype used 75.7 MiB of proportional set size (system load 1.30). The Tauri/WebKit prototype used 404.6 MiB (load 1.10). Both tests used the same headless session setup and an album grid with about 8,000 albums. [Measurements and test conditions](design/plans/2026-11-24-native-bakeoff.md)
 - **Playback.** The audio tests compare the decoded 24-bit FLAC album against the source PCM, sample by sample, across track boundaries. [Playback integration tests](crates/pp-audio/tests/playback.rs)
 - **Packaging.** The release workflow installs and launches the Debian and RPM packages on Ubuntu, Debian and Fedora on x86_64 and aarch64. It also tests the binary AUR recipe on x86_64. [Release workflow](.github/workflows/release.yml)
