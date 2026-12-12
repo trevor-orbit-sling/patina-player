@@ -1,4 +1,5 @@
 import { Theme, Icons, ButtonKind, Button, Caption, Label, Slider, Glyph, EmptyState, WrappedTooltip, ActionSurface, Cover, PopoverAnchor } from "../../../crates/pp-ui/ui/patina.slint";
+import { PointerInput } from "../../../crates/pp-ui/ui/base.slint";
 import { CoverFlight } from "cover_flight.slint";
 import { LocalMusic } from "library_settings.slint";
 import { Connection } from "onboarding.slint";
@@ -35,13 +36,43 @@ component PlayerArt inherits Rectangle {
     in property <bool> panel;
     property <bool> flying: Shell.player-flight == "open" && Shell.player-flight-id == Playback.queue-id && Shell.player-flight-account == Connection.active-id && Playback.queue-id != "";
     property <image> displayed-art: NowPlayingModel.cover.width > 0 ? NowPlayingModel.cover : Playback.cover;
+    // Bridge the gap between queue changes and asynchronous thumbnail arrival.
+    // Never hold artwork across accounts or leave the last album on a missing cover.
+    property <string> account: Connection.active-id;
+    property <string> item: Playback.queue-id;
+    property <string> painted-item;
+    property <image> painted;
+    property <image> outgoing;
+    property <bool> blending;
+    changed account => { self.blending = false; self.painted = self.displayed-art; self.outgoing = self.painted; self.painted-item = self.item; }
+    init => { self.painted = self.displayed-art; self.painted-item = self.item; if self.flying { start-flight.start(); finish-flight.start(); } }
+    changed displayed-art => {
+        if self.displayed-art.width > 0 {
+            fallback.stop();
+            if self.painted-item != self.item && !self.flying && !PointerInput.keyboard && !Theme.reduced-motion {
+                self.outgoing = self.painted;
+                self.blending = true;
+                finish.restart();
+            }
+            self.painted = self.displayed-art;
+            self.painted-item = self.item;
+        } else if self.painted.width > 0 {
+            fallback.restart();
+        }
+    }
+    fallback := Timer { running: false; interval: 240ms; triggered => {
+        self.stop(); root.painted = root.displayed-art; root.painted-item = root.item; root.blending = false;
+    } }
+    finish := Timer { running: false; interval: 330ms; triggered => {
+        self.stop(); root.blending = false; root.outgoing = root.painted;
+    } }
     property <bool> arrived;
     changed flying => { if self.flying { self.arrived = false; start-flight.start(); finish-flight.start(); } else { Shell.player-pose = art-box.settled-pose; if Shell.player-flight == "open" { Shell.clear-player-flight(); } } }
-    init => { if self.flying { start-flight.start(); finish-flight.start(); } }
+
     start-flight := Timer { interval: 1ms; running: false; triggered => { self.stop(); root.arrived = true; } }
     finish-flight := Timer { interval: 260ms; running: false; triggered => { self.stop(); if root.flying { Shell.clear-player-flight(); } } }
     art-box := Rectangle {
-        property <float> ratio: root.displayed-art.height > 0 ? root.displayed-art.width / root.displayed-art.height : 1;
+        property <float> ratio: root.painted.height > 0 ? root.painted.width / root.painted.height : 1;
         width: parent.width * min(1, self.ratio);
         height: parent.height * min(1, 1 / max(0.001,self.ratio));
         border-radius: root.panel ? Theme.radius-s : Theme.radius-l;
@@ -51,7 +82,13 @@ component PlayerArt inherits Rectangle {
         property <CoverPose> settled-pose: { x: self.absolute-position.x, y: self.absolute-position.y, width: self.width, height: self.height };
         changed settled-pose => { if !root.flying { Shell.player-pose = self.settled-pose; } }
         init => { if !root.flying { Shell.player-pose = self.settled-pose; } }
-        if !root.flying: Cover { width: parent.width; height: parent.height; border-radius: parent.border-radius; art: root.displayed-art; }
+        if !root.flying: Cover { width: parent.width; height: parent.height; border-radius: parent.border-radius; art: root.painted; }
+        if root.blending && !root.flying && !Theme.reduced-motion: Cover {
+            border-radius: art-box.border-radius; art: root.outgoing;
+            opacity: 1;
+            init => { self.opacity = 0; }
+            animate opacity { duration: Theme.dur-theme; easing: ease-in-out; }
+        }
         if root.flying: CoverFlight {
             art: Shell.player-flight-art; radius: art-box.border-radius;
             source-x: Shell.player-source-x; source-y: Shell.player-source-y;
@@ -103,6 +140,12 @@ component RatingControl inherits Rectangle {
 }
 
 component TrackDetails inherits VerticalLayout {
+    property <string> item: Playback.queue-id;
+    property <bool> settling;
+    changed item => {
+        if !PointerInput.keyboard && !Theme.reduced-motion { self.settling = true; settle.restart(); }
+    }
+    settle := Timer { interval: 1ms; running: false; triggered => { self.stop(); root.settling = false; } }
     in property <bool> panel;
     alignment: start;
     spacing: Theme.space-1;
@@ -111,6 +154,8 @@ component TrackDetails inherits VerticalLayout {
         clip: true;
         title := Label {
             x: 0px; y: 0px; width: parent.width; height: self.preferred-height;
+            opacity: root.settling ? 0.72 : 1;
+            animate opacity { duration: root.settling ? 0ms : Theme.dur-pop; easing: ease-out; }
             text: Playback.title; color: root.panel ? Theme.roles.on-surface : Theme.art-ink; font-size: root.panel ? Theme.text-xl : Theme.text-2xl; font-weight: 700;
             vertical-alignment: top; wrap: root.panel ? no-wrap : word-wrap; overflow: root.panel ? elide : clip;
         }
@@ -247,7 +292,12 @@ export component NowPlayingPage inherits Rectangle {
     changed next-id => { NowPlayingModel.load-next(self.next-id); }
     property <string> lyric-state: LyricsModel.id == self.current-id ? LyricsModel.state : "loading";
 
-    property <int> layout: LyricsModel.open ? LyricsModel.layout : -1;
+    // While the next track loads, retain the previous arrangement. An empty
+    // result frees the reading column without changing the lyrics preference.
+    property <bool> empty-lyrics;
+    changed lyric-state => { if self.lyric-state != "loading" { self.empty-lyrics = self.lyric-state == "empty"; } }
+    property <bool> compact-lyrics: LyricsModel.open && self.empty-lyrics;
+    property <int> layout: LyricsModel.open && !self.empty-lyrics ? LyricsModel.layout : -1;
     property <bool> has-colour: self.layout == 1;
     property <bool> queue-docked: Shell.queue-docked;
 
@@ -258,7 +308,7 @@ export component NowPlayingPage inherits Rectangle {
         }
     }
     changed current-id => { self.load-track(); }
-    init => { self.load-track(); NowPlayingModel.load-next(self.next-id); }
+    init => { self.empty-lyrics = self.lyric-state == "empty"; self.load-track(); NowPlayingModel.load-next(self.next-id); }
 
     if Playback.queue-id == "": EmptyState { title: "Nothing is playing"; message: "Go back to the library and play an album or a track."; icon: Icons.disc-album; }
     if Playback.queue-id == "": PlayOnControl {
@@ -272,26 +322,31 @@ export component NowPlayingPage inherits Rectangle {
         property <int> shown-layout: root.layout;
         changed shown-layout => {
             self.viewport-y = 0px;
-            if self.shown-layout < 0 { controls.focus-lyrics(); }
+            if !LyricsModel.open { controls.focus-lyrics(); }
         }
         scene := Rectangle {
             x: (scroll.width - self.width) / 2;
             y: max(Theme.space-5, (scroll.viewport-height - self.height) / 2);
             width: root.has-colour ? min(scroll.width * 0.90, 1480px) : min(scroll.width * (self.narrow ? 0.92 : 0.87), root.layout == 2 ? 1320px : 1410px);
+            property <length> footer: root.compact-lyrics ? Theme.control + Theme.space-2 : 0px;
             height: root.has-colour ? self.deck-top + self.deck-height
-                : self.narrow ? self.cover-edge + Theme.space-5 + meta.height + Theme.space-3 + controls.height
+                : self.narrow ? self.cover-edge + Theme.space-5 + meta.height + Theme.space-3 + controls.height + self.footer
                 : root.layout == 2 ? max(self.cover-edge, meta.height + 2 * Theme.space-5 + self.reading-height + controls.height)
-                : max(self.reading-height, self.cover-edge + (root.layout == 0 ? meta.height + controls.height + 2 * Theme.space-4 : 0px), meta.height + controls.height + Theme.space-5);
-            property <bool> narrow: root.layout < 0 && scroll.width < 1100px;
+                : max(self.reading-height, self.cover-edge + (root.layout == 0 ? meta.height + controls.height + 2 * Theme.space-4 : 0px), meta.height + controls.height + self.footer + Theme.space-5);
+            property <bool> narrow: root.layout < 0 && scroll.width < 840px;
             property <length> gap: root.layout == 0 ? clamp(scroll.width * 0.08, 36px, 152px)
                 : root.layout == 2 ? clamp(scroll.width * 0.06, 36px, 104px) : Theme.space-7;
             property <length> deck-width: clamp(scroll.width * 0.21, 264px, 352px);
-            property <length> cover-edge: root.layout == 0 ? min(self.deck-width, scroll.height * (scroll.height < 715px ? 0.40 : 0.60))
-                : root.has-colour ? 68px
+            // In the lyrics column, reserve the actual control and title height
+            // before sizing the art. Keep horizontal sizing independent of it.
+            property <length> cover-edge: root.layout == 0
+                ? min(self.deck-width, max(96px, scroll.height - meta.height - controls.height - 2 * Theme.space-4 - 2 * Theme.space-5))
+                : self.side-edge;
+            property <length> side-edge: root.has-colour ? 68px
                 : root.layout == 2 ? min(self.width * 0.40, 490px, scroll.height * 0.56)
                 : self.narrow ? min(self.width, scroll.height * 0.31, 380px)
-                : min(self.width * 0.45, scroll.height * 0.82, 620px);
-            property <length> right-x: self.cover-edge + self.gap;
+                : min(self.width * 0.45, self.width - self.gap - 340px, scroll.height * 0.82, 620px);
+            property <length> right-x: self.side-edge + self.gap;
             property <length> right-width: self.width - self.right-x;
             property <length> reading-window: root.layout == 0 ? clamp(scroll.height * 0.55, 265px, 495px)
                 : root.has-colour ? clamp(scroll.height * 0.42, 230px, 390px)
@@ -299,7 +354,7 @@ export component NowPlayingPage inherits Rectangle {
             property <length> reading-height: root.layout >= 0 ? self.reading-window + 2 * Theme.control + 2 * Theme.space-2 : 0px;
             property <length> deck-height: max(self.cover-edge, meta.height, controls.height) + 2 * Theme.space-4;
             property <length> deck-top: max(self.reading-height + Theme.space-4, scroll.height - self.deck-height - 2 * Theme.space-5);
-            property <length> deck-meta-x: self.cover-edge + 2 * Theme.space-4;
+            property <length> deck-meta-x: self.side-edge + 2 * Theme.space-4;
             property <length> deck-meta-width: clamp(self.width * 0.22, 184px, 315px);
             property <length> player-x: root.layout == 0 ? self.width - self.deck-width : self.narrow ? (self.width - min(self.width, 640px)) / 2 : self.right-x;
             property <length> player-width: root.layout == 0 ? self.deck-width : self.narrow ? min(self.width, 640px) : self.right-width;
@@ -321,7 +376,7 @@ export component NowPlayingPage inherits Rectangle {
                 y: root.layout == 0 ? (scene.height + scene.cover-edge - self.height - controls.height) / 2
                     : root.has-colour ? scene.deck-top + (scene.deck-height - self.height) / 2
                     : root.layout == 2 ? (scene.height - self.height - scene.reading-height - controls.height - 2 * Theme.space-5) / 2
-                    : scene.narrow ? scene.cover-edge + Theme.space-5 : (scene.height - self.height - controls.height - Theme.space-5) / 2;
+                    : scene.narrow ? scene.cover-edge + Theme.space-5 : (scene.height - self.height - controls.height - scene.footer - Theme.space-5) / 2;
                 width: root.has-colour ? scene.deck-meta-width : scene.player-width; height: self.preferred-height;
                 panel: root.has-colour;
             }
@@ -331,7 +386,13 @@ export component NowPlayingPage inherits Rectangle {
                     : meta.y + meta.height + (root.layout == 2 ? scene.reading-height + 2 * Theme.space-5 : root.layout == 0 ? Theme.space-4 : Theme.space-3);
                 width: root.has-colour ? scene.width - self.x - Theme.space-4 : scene.player-width;
                 height: self.preferred-height; layout: root.layout; panel: root.has-colour;
-                progress-height: root.layout < 0 && NowPlayingModel.waveform ? clamp(scene.cover-edge * 0.14, 48px, 88px) : 36px;
+                progress-height: root.layout < 0 && NowPlayingModel.waveform ? clamp(scene.side-edge * 0.14, 48px, 88px) : 36px;
+            }
+            if root.compact-lyrics: LyricsView {
+                compact: true; x: scene.player-x; y: controls.y + controls.height + Theme.space-2;
+                width: scene.player-width; height: Theme.control;
+                lyric-state: root.lyric-state;
+                ink: Theme.art-quiet; quiet: Theme.art-quiet;
             }
             if root.layout >= 0: LyricsView {
                 x: root.layout == 2 ? scene.right-x : 0px;

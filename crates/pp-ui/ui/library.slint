@@ -68,8 +68,8 @@ export component AlbumTile inherits ActionSurface {
         art := Cover {
             y: 0px; height: self.width; art: root.art; fallback: root.fallback;
             border-radius: root.rounded-art ? self.width / 2 : Theme.radius-m;
-            transform-scale: root.hot && !Theme.reduced-motion ? 102% : 100%;
-            animate transform-scale { duration: Theme.dur-press; easing: Motion.ease-out; }
+            transform-scale: root.down && !Theme.reduced-motion ? 99% : root.hot && !Theme.reduced-motion ? 102% : 100%;
+            animate transform-scale { duration: root.hot && !root.down ? Theme.dur-press : Theme.dur-press / 2; easing: Motion.ease-out; }
         }
         if root.on: Rectangle {
             x: -3px; y: -3px; width: art.width + 6px; height: self.width;
@@ -93,7 +93,7 @@ export component AlbumTile inherits ActionSurface {
             visible: root.playback-action;
             debug-model: root.debug-model;
             opacity: (root.focused || self.focused || self.hover-ready) ? 1 : 0;
-            animate opacity { duration: 120ms; easing: ease; }
+            animate opacity { duration: root.focused || self.focused ? 0ms : self.hover-ready ? Theme.dur-press : Theme.dur-press / 2; easing: Motion.ease-out; }
             // Flickable can defer delivering a press for 100ms. The badge
             // appears after a deliberate hover, so an arrival click still
             // belongs to the tile when that deferred press is delivered.

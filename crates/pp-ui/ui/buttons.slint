@@ -21,7 +21,7 @@ export component Button inherits ActionSurface {
     private property <bool> play-expected;
     private property <bool> animate-play-update;
     private property <float> play-progress;
-    animate play-progress { duration: root.animate-play-update ? Theme.dur-fade : 0ms; easing: Motion.ease-in-out; }
+    animate play-progress { duration: root.animate-play-update ? Theme.dur-press : 0ms; easing: Motion.ease-in-out; }
     init => { root.play-progress = root.playing ? 1 : 0; }
     changed playing => {
         if root.play-motion {
@@ -86,17 +86,17 @@ export component Button inherits ActionSurface {
             alignment: root.inline-label ? start : center; spacing: Theme.space-2;
             visible: !root.working;
             if root.face-icon.width > 0 && !root.play-motion: Glyph { y: (parent.height - self.height) / 2; source: root.face-icon; ink: root.ink; width: root.icon-size;
-                transform-scale: root.icon-popped ? 120% : 100%;
-                animate transform-scale { duration: Theme.dur-press; easing: Motion.ease-out; }
+                transform-scale: root.icon-popped && !Theme.reduced-motion ? 114% : 100%;
+                animate transform-scale { duration: root.icon-popped ? Theme.dur-press * 0.75 : Theme.dur-press; easing: Motion.ease-out; }
             }
             if !root.icon-only: Label { text: root.label; color: root.ink; font-size: root.label-size; font-weight: root.label-weight; }
         }
         if root.play-motion && !root.working: Rectangle {
             width: root.icon-size; height: self.width;
             Glyph { source: Icons.play; ink: root.ink; width: parent.width; opacity: 1 - root.play-progress;
-                transform-scale: Theme.reduced-motion ? 100% : 100% - root.play-progress * 20%; }
+                transform-scale: Theme.reduced-motion ? 100% : 100% - root.play-progress * 14%; }
             Glyph { source: Icons.pause; ink: root.ink; width: parent.width; opacity: root.play-progress;
-                transform-scale: Theme.reduced-motion ? 100% : 80% + root.play-progress * 20%; }
+                transform-scale: Theme.reduced-motion ? 100% : 86% + root.play-progress * 14%; }
         }
         if root.working: Glyph {
             source: Icons.refresh-cw; ink: root.ink;

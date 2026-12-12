@@ -1,5 +1,5 @@
 import { FocusAfterMount, TraceFocus, TraceTouch } from "../../../crates/pp-ui/ui/input-debug.slint";
-import { Theme, Icons, ActionSurface, Button, Caption, Glyph, Label, Segmented, FocusRing } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Motion, Icons, ActionSurface, Button, Caption, Glyph, Label, Segmented, FocusRing } from "../../../crates/pp-ui/ui/patina.slint";
 import { PlayingPreferences } from "playing_model.slint";
 import { Playback } from "../state.slint";
 
@@ -23,6 +23,7 @@ import { PointerInput } from "../../../crates/pp-ui/ui/base.slint";
 
 export component LyricsView inherits Rectangle {
     in property <string> lyric-state;
+    in property <bool> compact;
     property <bool> ready: lyric-state == "ready" && LyricsModel.lines.length > 0;
     property <string> track: Playback.queue-id;
     changed track => { self.follow-current(); }
@@ -68,16 +69,17 @@ export component LyricsView inherits Rectangle {
                 height: Theme.control; spacing: Theme.space-2;
                 if root.centered: Rectangle { horizontal-stretch: 1; }
                 Glyph { source: Icons.mic-vocal; ink: root.quiet; }
-                Label { text: root.ready && LyricsModel.synced ? "Synced lyrics" : "Lyrics"; color: root.ink; font-weight: 600; }
+                Label { text: root.compact ? (root.lyric-state == "loading" ? "Loading lyrics…" : "No lyrics yet for this one")
+                    : root.ready && LyricsModel.synced ? "Synced lyrics" : "Lyrics"; color: root.ink; font-weight: 600; }
                 Rectangle { horizontal-stretch: 1; }
                 cog := Button {
                     kind: icon; icon: Icons.settings; label: "Lyrics options"; ink: Theme.roles.on-surface;
-                    opacity: hover.has-hover || self.hot || self.focused || keys.has-focus || menu.is-open ? 1 : 0;
+                    opacity: root.compact || hover.has-hover || self.hot || self.focused || keys.has-focus || menu.is-open ? 1 : 0;
                     background: Theme.lyrics-glass; border-width: 1px; border-color: Theme.glass-edge;
                     drop-shadow-blur: Theme.shadow-float.blur; drop-shadow-offset-y: Theme.shadow-float.y; drop-shadow-color: Theme.shadow-float.ink;
                     activated => { menu.show(); }
                     menu := PopupWindow {
-                        x: cog.width - self.width; y: cog.height + Theme.space-1;
+                        x: cog.width - self.width; y: root.compact ? -self.height - Theme.space-1 : cog.height + Theme.space-1;
                         width: 326px; height: options.preferred-height + 2 * Theme.space-2;
                         close-policy: close-on-click-outside; forward-focus: menu-keys;
                         menu-keys := TraceFocus {
@@ -114,6 +116,8 @@ export component LyricsView inherits Rectangle {
                 }
             }
             keys := TraceFocus {
+                visible: !root.compact;
+                enabled: !root.compact;
                 debug-name: "Lyrics shortcuts";
                 height: root.window-height;
                 accessible-role: list; accessible-label: "Lyrics lines";
@@ -126,13 +130,26 @@ export component LyricsView inherits Rectangle {
                     else { return reject; }
                     return accept;
                 }
-                if !root.ready: VerticalLayout {
+                if !root.ready && !root.compact: VerticalLayout {
                     alignment: center; spacing: Theme.space-2;
                     Caption { text: root.lyric-state == "loading" ? "Loading lyrics…" : root.lyric-state == "error" ? "Couldn’t load lyrics" : "No lyrics yet for this one"; color: root.quiet;
                         horizontal-alignment: root.centered ? center : left; }
                     if root.lyric-state == "error": Button { horizontal-stretch: 0; label: "Retry lyrics"; activated => { LyricsModel.load(Playback.queue-id); } }
                 }
                 if root.ready: words := Flickable {
+                    // Only adjacent cues during automatic playback glide. Manual
+                    // browsing, jumping, track changes and seeks remain immediate.
+                    property <int> last-line: -2;
+                    property <string> last-seek;
+                    property <bool> advance;
+                    function center-cue(index: int, top: length, extent: length) {
+                        words.advance = root.following && Playback.playing && words.last-line + 1 == index
+                            && words.last-seek == Playback.seek-generation;
+                        words.last-line = index;
+                        words.last-seek = Playback.seek-generation;
+                        words.viewport-y = clamp(max(0px, words.height * 0.45 - extent / 2) - top, words.height - words.viewport-height, 0px);
+                    }
+                    animate viewport-y { duration: self.advance && root.following ? Theme.dur-lyric : 0ms; easing: Motion.ease-out; }
                     interactive: false;
                     viewport-width: self.width; viewport-height: max(self.height, content.preferred-height);
                     flicked => { root.pause-follow(); }
@@ -144,16 +161,24 @@ export component LyricsView inherits Rectangle {
                             property <int> request: i == root.focus-line ? root.reveal : -1;
                             function center-line() {
                                 if self.request >= 0 {
-                                    words.viewport-y = clamp(max(0px, words.height * 0.45 - self.height / 2) - self.y, words.height - words.viewport-height, 0px);
+                                    words.center-cue(i, self.y, self.height);
                                 }
                             }
                             init => { self.center-line(); }
                             changed request => { self.center-line(); }
                             activated => { keys.focus(); root.choose(i); }
+                            // Keep wrap points and hit areas fixed when a cue changes.
+                            property <length> top-in-view: self.y + words.viewport-y;
+                            property <length> visible-edge: min(self.top-in-view + self.height, words.height - self.top-in-view);
                             text := Label { x: 0px; width: parent.width; y: Theme.space-3 / 2; height: self.preferred-height; text: row.label; wrap: word-wrap; overflow: clip;
                                 horizontal-alignment: root.centered ? center : left;
-                                font-size: root.active == i ? root.quiet-size * 1.25 : root.quiet-size * 0.82;
-                                font-weight: root.active == i ? 700 : 500;
+                                font-size: root.quiet-size * (LyricsModel.synced ? 1.16 : 0.9);
+                                font-weight: LyricsModel.synced ? 650 : 500;
+                                transform-origin: { x: root.centered ? self.width / 2 : 0px, y: self.height / 2 };
+                                transform-scale: !LyricsModel.synced || root.active == i ? 100% : 78%;
+                                animate transform-scale { duration: words.advance && root.following ? Theme.dur-lyric : 0ms; easing: Motion.ease-out; }
+                                opacity: !root.following || !LyricsModel.synced || root.active == i ? 1
+                                    : clamp((row.visible-edge - Theme.space-3) / max(1px, self.font-size), 0, 1);
                                 color: root.active == i || !LyricsModel.synced ? root.ink : root.quiet;
                             }
                         }
@@ -162,7 +187,7 @@ export component LyricsView inherits Rectangle {
                 if keys.has-focus && PointerInput.keyboard: FocusRing { gap: -2px; }
             }
             HorizontalLayout {
-                height: Theme.control; alignment: root.centered ? center : start; spacing: Theme.space-2;
+                visible: !root.compact; height: Theme.control; alignment: root.centered ? center : start; spacing: Theme.space-2;
                 if root.ready && LyricsModel.synced: Caption { text: "Line \{root.focus-line + 1} of \{root.count}"; color: root.quiet; font-family: Theme.font-mono; }
                 if root.ready && !root.following && LyricsModel.synced: Button { label: "Back to current line"; activated => { root.follow-current(); keys.focus(); } }
             }
