@@ -147,6 +147,21 @@ def main() -> int:
         wave = page.locator('[data-win="home"] [data-wave]')
         wave.focus(); v0 = wave.get_attribute("aria-valuetext"); page.keyboard.press("ArrowRight")
         check("waveform is a keyboard slider with a time label", wave.get_attribute("aria-valuetext") != v0 and " of " in v0, v0)
+        toggle = page.locator('[data-win="home"] [data-act="toggle"]')
+        if toggle.get_attribute("aria-label") == "Play":
+            toggle.click()
+        wave.scroll_into_view_if_needed()
+        box = wave.bounding_box()
+        y = box["y"] + box["height"] / 2
+        page.mouse.move(box["x"] + box["width"] * .3, y)
+        page.mouse.down()
+        page.mouse.move(box["x"] + box["width"] * .8, y)
+        page.wait_for_timeout(1100)  # Cross a playback update with the pointer held.
+        preview = wave.evaluate("e => Number(e.style.getPropertyValue('--pp-progress'))")
+        check("scrub preview survives a playback update", abs(preview - .8) < .02
+              and int(wave.get_attribute("aria-valuenow")) < 75 and wave.locator(".pp-wave__time").is_visible())
+        page.mouse.up()
+        check("release commits the preview", abs(int(wave.get_attribute("aria-valuenow")) - 80) < 2)
 
         # Queue panel toggle, wide (docked) and narrow (slides over)
         q = page.locator('[data-win="home"] [data-act="queue"]'); q.click()

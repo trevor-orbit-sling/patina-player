@@ -1567,7 +1567,7 @@ function wave(cls = '') {
 function syncProgress() {
   const t = QUEUE[state.track], secs = state.pos * t.secs;
   $$('[data-wave]').forEach((el) => {
-    el.style.setProperty('--pp-progress', state.pos.toFixed(4));
+    if (!el.hasAttribute('data-scrubbing')) el.style.setProperty('--pp-progress', state.pos.toFixed(4));
     el.setAttribute('aria-valuenow', Math.round(state.pos * 100));
     el.setAttribute('aria-valuetext', `${fmt(secs)} of ${fmt(t.secs)}`);
   });
@@ -2007,11 +2007,19 @@ function boot() {
     if (w.hasPointerCapture(e.pointerId)) w.style.setProperty('--pp-progress', pos);
   });
   document.addEventListener('pointerdown', (e) => {
-    const w = e.target.closest('[data-wave][role="slider"]'); if (!w || e.button !== 0) return;
+    const w = e.target.closest('[data-wave][role="slider"]'); if (!w || e.button !== 0 || !e.isPrimary) return;
     w.setPointerCapture(e.pointerId);
+    w.dataset.scrubbing = '';
     w.style.setProperty('--pp-progress', waveAt(w, e));
-    w.onpointerup = (ev) => { state.pos = waveAt(w, ev); syncProgress(); };
-    w.onpointercancel = syncProgress;
+    w.onpointerup = (ev) => {
+      if (ev.pointerId === e.pointerId) state.pos = waveAt(w, ev);
+    };
+    w.onlostpointercapture = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      delete w.dataset.scrubbing;
+      w.onpointerup = w.onlostpointercapture = null;
+      syncProgress();
+    };
   });
   document.addEventListener('contextmenu', (e) => {
     const t = e.target.closest('[data-ctx]'); if (!t) return;
