@@ -39,6 +39,10 @@ export component LyricsView inherits Rectangle {
     property <bool> following: true;
     property <int> focus-line: following ? max(0, active) : cursor;
     property <int> reveal: 0;
+    // Even a seek within the same line must consume its generation now.
+    // Otherwise the next automatic advance would be mistaken for a seek.
+    property <string> seek: Playback.seek-generation;
+    changed seek => { if self.following { self.reveal += 1; } }
     property <length> quiet-size: layout == 2 ? clamp(stage-width * 0.0143, 17px, 25px)
         : centered ? clamp(stage-width * 0.022, 21px, 40px) : clamp(stage-width * 0.021, 20px, 36px);
 
@@ -139,6 +143,9 @@ export component LyricsView inherits Rectangle {
                 if root.ready: words := Flickable {
                     // Only adjacent cues during automatic playback glide. Manual
                     // browsing, jumping, track changes and seeks remain immediate.
+                    // Row init can precede the first measured column layout.
+                    changed viewport-height => { if root.following { root.reveal += 1; } }
+                    changed height => { if root.following { root.reveal += 1; } }
                     property <int> last-line: -2;
                     property <string> last-seek;
                     property <bool> advance;

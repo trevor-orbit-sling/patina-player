@@ -195,7 +195,7 @@ export component Slider inherits Rectangle {
         moved => { if self.pressed && !root.commit-on-release { root.adjust(self.pointer-value); } }
     }
     // This layer is outside the layout and accepts no pointer input.
-    if root.available && ((root.show-time && root.hot) || (root.show-percent && (root.hot || root.adjusting))): Rectangle {
+    if root.available && ((root.show-time && root.hot) || (root.show-percent && (root.hot || (root.adjusting && keys.has-focus)))): Rectangle {
         property <length> anchor: root.show-time ? clamp(area.mouse-x, 0px, root.width) : root.width * root.fraction;
         width: max(48px, hint.preferred-width + Theme.space-4);
         height: Theme.text-xs + Theme.space-3;
