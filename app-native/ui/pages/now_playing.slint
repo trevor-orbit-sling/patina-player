@@ -348,7 +348,10 @@ export component NowPlayingPage inherits Rectangle {
                 : min(self.width * 0.45, self.width - self.gap - 340px, scroll.height * 0.82, 620px);
             property <length> right-x: self.side-edge + self.gap;
             property <length> right-width: self.width - self.right-x;
-            property <length> reading-window: root.layout == 0 ? clamp(scroll.height * 0.55, 265px, 495px)
+            // Synced rows reserve their full wrap height even when quiet.
+            // Give wider type room for the lines above and below the active cue.
+            property <length> reading-window: root.layout == 0
+                ? clamp(max(scroll.height * 0.55, min(scroll.width * 0.31, scroll.height * 0.65)), 265px, 540px)
                 : root.has-colour ? clamp(scroll.height * 0.42, 230px, 390px)
                 : root.layout == 2 ? clamp(scroll.height * 0.27, 180px, 300px) : 0px;
             property <length> reading-height: root.layout >= 0 ? self.reading-window + 2 * Theme.control + 2 * Theme.space-2 : 0px;
