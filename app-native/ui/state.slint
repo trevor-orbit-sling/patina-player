@@ -69,6 +69,8 @@ export global Playback {
     in-out property <bool> playing;
     in-out property <bool> shuffle;
     in-out property <string> repeat-mode;
+    out property <string> repeat-hint: repeat-mode == "one" ? "Repeat one · Turn off repeat"
+        : repeat-mode == "all" ? "Repeat all · Repeat one track" : "Repeat off · Repeat all tracks";
     in-out property <bool> waveform: true;
     in-out property <[float]> peaks;
     in-out property <[Entry]> queue;

@@ -109,8 +109,8 @@ fn ignore_bitrate_change(codec: &str, before: f32, after: f32) -> bool {
     lossless || position_bucket(before, false) == position_bucket(after, false)
 }
 
-fn position_bucket(value: f32, lyrics_open: bool) -> i64 {
-    (value.max(0.) * if lyrics_open { 4. } else { 1. }).floor() as i64
+fn position_bucket(value: f32, fine: bool) -> i64 {
+    (value.max(0.) * if fine { 4. } else { 1. }).floor() as i64
 }
 
 fn tint_signature(
@@ -271,11 +271,12 @@ pub async fn listen(app: App, view: View, mut receiver: Receiver<Event>, mut the
                         let playback = ui.global::<Playback>();
                         let position = pos.position_secs as f32;
                         let lyrics = ui.global::<pp_ui::LyricsModel>();
-                        let lyrics_open = lyrics.get_open() && lyrics.get_state() == "ready";
+                        let fine = !ui.global::<pp_ui::Theme>().get_reduced_motion()
+                            || (lyrics.get_open() && lyrics.get_state() == "ready");
                         let now_playing = ui.global::<Shell>().get_page() == "Now Playing";
                         if !now_playing
-                            || position_bucket(playback.get_position(), lyrics_open)
-                                != position_bucket(position, lyrics_open)
+                            || position_bucket(playback.get_position(), fine)
+                                != position_bucket(position, fine)
                         {
                             playback.set_position(position);
                         }
@@ -355,7 +356,7 @@ mod position_tests {
         assert!(!ignore_bitrate_change("opus", 1.9, 2.0));
     }
     #[test]
-    fn positions_are_bucketed_for_closed_and_open_lyrics() {
+    fn positions_are_bucketed_for_coarse_and_smooth_display() {
         assert_eq!(position_bucket(1.24, false), position_bucket(1.99, false));
         assert_ne!(position_bucket(1.24, true), position_bucket(1.26, true));
         assert_eq!(position_bucket(-1., false), 0);

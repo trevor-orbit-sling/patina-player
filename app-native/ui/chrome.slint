@@ -160,9 +160,11 @@ export component Transport inherits Rectangle {
             y: (parent.height - self.height)/2; kind: i == 2 ? play : icon; large: true;
             play-motion: i == 2;
             playing: i == 2 && Playback.playing;
-            icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Icons.repeat;
+            icon: i == 0 ? Icons.shuffle : i == 1 ? Icons.skip-back : i == 2 ? (Playback.playing ? Icons.pause : Icons.play) : i == 3 ? Icons.skip-forward : Playback.repeat-mode == "one" ? Icons.repeat-one : Icons.repeat;
             label: i == 2 && Playback.playing ? "Pause" : action; enabled: Playback.queue-id != "";
             selected: (i == 0 && Playback.shuffle) || (i == 4 && Playback.repeat-mode != "off");
+            accessible-description: i == 4 ? Playback.repeat-hint : "";
+            Tooltip { WrappedTooltip { message: i == 4 ? Playback.repeat-hint : i == 0 ? (Playback.shuffle ? "Turn shuffle off" : "Turn shuffle on") : action == "Play" && Playback.playing ? "Pause" : action; } }
             activated => { Playback.command(action); }
         }
         // Position ticks repaint the clock without invalidating the shell's
@@ -174,6 +176,7 @@ export component Transport inherits Rectangle {
         Slider { y: (parent.height - self.height)/2; horizontal-stretch: 1; label: "Playback position"; value-description: root.clock(Playback.position) + " of " + root.clock(Playback.duration);
             value: Playback.position; maximum: Playback.duration; step: 5; page-step: 30;
             waveform: Playback.waveform; peaks: Playback.peaks; enabled: Playback.duration > 0; commit-on-release: true;
+            show-time: true; playing: Playback.playing && WindowChrome.shown; seek-generation: Playback.seek-generation;
             target-id: Playback.queue-id;
             changed(v) => { Playback.seek(v,Playback.queue-id); }
         }
@@ -182,7 +185,7 @@ export component Transport inherits Rectangle {
             Caption { font-size: Theme.text-xs; font-family: Theme.font-mono; text: root.clock(Playback.duration); }
         }
         Button { y: (parent.height - self.height)/2; kind: icon; icon: Playback.muted ? Icons.volume-x : Icons.volume-2; label: Playback.muted ? "Unmute" : "Mute"; activated => { Playback.command("Mute"); } }
-        if Shell.window-width >= 1100px: Slider { y: (parent.height - self.height)/2; width: 78px; wheel-enabled: true; maximum: 1; step: 0.05; label: "Volume"; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
+        Slider { y: (parent.height - self.height)/2; width: Shell.window-width < 1100px ? 68px : 78px; wheel-enabled: true; show-percent: true; maximum: 1; step: 0.05; label: "Volume"; value: Playback.volume; changed(v) => { Playback.set-volume(v); } }
         if Shell.window-width >= 1100px: Button { y: (parent.height - self.height)/2; kind: icon; icon: Icons.mic-vocal; label: "Lyrics"; activated => { Shell.navigate("Now Playing", ""); LyricsModel.open = true; } }
         QualityControl { y: (parent.height - self.height)/2; above: true; }
         PlayOnControl { y: (parent.height - self.height)/2; above: true; compact: true; }

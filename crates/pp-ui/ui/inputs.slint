@@ -77,6 +77,37 @@ export component Slider inherits Rectangle {
     in property <bool> waveform;
     in property <bool> wheel-enabled;
     in property <bool> commit-on-release;
+    in property <bool> show-time;
+    in property <bool> show-percent;
+    in property <bool> playing;
+    in property <string> seek-generation;
+    // Only the playhead interpolates. The clock, accessibility and seek
+    // commands always refer to the last confirmed playback position.
+    private property <float> previous;
+    private property <string> sample-id;
+    private property <string> sample-seek;
+    private property <float> head;
+    private property <duration> glide;
+    animate head { duration: root.glide; easing: linear; }
+    init => { root.sample(); }
+    changed value => { root.sample(); }
+    changed playing => { root.sample(); }
+    function sample() {
+        let delta = root.value - root.previous;
+        root.glide = root.show-time && root.playing && !Theme.reduced-motion && !area.pressed
+            && root.sample-id == root.target-id && root.sample-seek == root.seek-generation
+            && delta > 0 && delta <= 0.5 ? delta * 1s : 0ms;
+        root.previous = root.value;
+        root.sample-id = root.target-id;
+        root.sample-seek = root.seek-generation;
+        root.head = root.value;
+    }
+    private property <float> painted: root.show-time && root.playing && !Theme.reduced-motion ? root.head : root.value;
+    pure function clock(s: float) -> string {
+        return "\{floor(s / 60)}:" + (mod(floor(s),60) < 10 ? "0" : "") + "\{mod(floor(s),60)}";
+    }
+    private property <bool> adjusting;
+    feedback := Timer { interval: 900ms; running: false; triggered => { self.stop(); root.adjusting = false; } }
     in property <string> target-id;
     // Normalised peak magnitudes. Empty peaks show the master page's plain loading bar.
     in property <[float]> peaks;
@@ -86,7 +117,7 @@ export component Slider inherits Rectangle {
     changed(next) => { root.value = next; }
     private property <bool> available: enabled && preview != PreviewState.disabled;
     private property <bool> has-bars: waveform && peaks.length > 0 && preview != PreviewState.busy;
-    private property <float> fraction: maximum > 0 ? clamp((area.pressed ? area.pointer-value : value) / maximum, 0, 1) : 0;
+    private property <float> fraction: maximum > 0 ? clamp((area.pressed ? area.pointer-value : painted) / maximum, 0, 1) : 0;
     private property <color> active: available ? (over-art ? Theme.art-accent : Theme.roles.primary) : Theme.ink-disabled;
     private property <bool> hot: area.has-hover || area.pressed || preview == PreviewState.hover || preview == PreviewState.pressed;
     height: Theme.control;
@@ -98,6 +129,7 @@ export component Slider inherits Rectangle {
     accessible-action-set-value(v) => { if v.is-float() { root.adjust(v.to-float()); } }
     function adjust(next: float) {
         if available {
+            if root.show-percent { root.adjusting = true; feedback.restart(); }
             root.changed(clamp(next, 0, max(0, maximum)));
         }
     }
@@ -115,9 +147,10 @@ export component Slider inherits Rectangle {
         for i in self.bars: Rectangle {
             x: i * 4px; width: 2px; border-radius: 1px;
             height: max(2px, (parent.height - 4px) * clamp(root.peaks[floor(i * root.peaks.length / parent.bars)], 0, 1));
-            background: i < root.fraction * parent.bars ? root.active : (root.over-art ? Theme.art-quiet.with-alpha(0.52) : Theme.wave-rest);
+            // Keep the peak model off the animation clock.
+            background: i * root.maximum < (area.pressed ? area.pointer-value : root.value) * parent.bars ? root.active : (root.over-art ? Theme.art-quiet.with-alpha(0.52) : Theme.wave-rest);
         }
-        Rectangle { opacity: root.hot ? 1 : 0; x: (parent.width - 2px) * root.fraction; width: 2px; background: root.active; }
+        Rectangle { opacity: root.hot || root.playing ? 1 : 0; x: (parent.width - 2px) * root.fraction; width: 2px; background: root.active; }
     }
     forward-focus: keys;
     keys := TraceFocus {
@@ -160,6 +193,20 @@ export component Slider inherits Rectangle {
             if e.kind == PointerEventKind.cancel { self.scrubbing = false; }
         }
         moved => { if self.pressed && !root.commit-on-release { root.adjust(self.pointer-value); } }
+    }
+    // This layer is outside the layout and accepts no pointer input.
+    if root.available && ((root.show-time && root.hot) || (root.show-percent && (root.hot || root.adjusting))): Rectangle {
+        property <length> anchor: root.show-time ? clamp(area.mouse-x, 0px, root.width) : root.width * root.fraction;
+        width: max(48px, hint.preferred-width + Theme.space-4);
+        height: Theme.text-xs + Theme.space-3;
+        x: clamp(self.anchor - self.width / 2, 0px, max(0px, root.width - self.width));
+        y: -self.height - Theme.space-1;
+        background: Theme.roles.inverse-surface; border-radius: Theme.radius-xs;
+        hint := Caption {
+            color: Theme.roles.inverse-on-surface; font-size: Theme.text-xs; font-family: Theme.font-mono;
+            horizontal-alignment: center;
+            text: root.show-time ? root.clock(area.pointer-value) : "\{round(root.fraction * 100)}%";
+        }
     }
     if keys.has-focus || preview == PreviewState.focus: FocusRing { gap: 0px; }
 }
