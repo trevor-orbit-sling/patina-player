@@ -662,7 +662,7 @@ def now_playing(w, baseline=False):
     if not baseline:
         w.node("No lyrics yet for this one")
         w.node("Lyrics options")
-        print("PASS empty lyrics keep the lyrics layout", flush=True)
+        print("PASS empty lyrics keep a compact status and options", flush=True)
 
     def collapse():
         if not w.lookup("Back to library"):
@@ -1750,11 +1750,15 @@ def synced_lyrics(w):
     for title, state in (("After the Rain", "No lyrics yet for this one"), ("Field Notes", "Synced lyrics")):
         seek = w.rect(w.node("Playback position", ("slider",)))
         w.click(lambda n: n.startswith("Next up · " + title))
-        for status in ("Loading lyrics…", state):
-            w.node(status)
+        w.node("Loading lyrics…")
+        assert abs(w.rect(w.node("Playback position", ("slider",))).x - seek.x) < 2
+        w.node(state)
+        w.node("Lyrics options")
+        if state == "Synced lyrics":
             w.node("Lyrics lines")
-            assert abs(w.rect(w.node("Playback position", ("slider",))).x - seek.x) < 2
-    print("PASS Next up keeps the reading layout through loading, empty and synced states", flush=True)
+        else:
+            w.absent("Lyrics lines")
+    print("PASS Next up holds the layout during loading, folds empty lyrics and restores synced lines", flush=True)
 
     # Exercise the long-title and CJK data independently of the mockup fixture.
     w.app.terminate()
@@ -1846,7 +1850,7 @@ def main():
     )
     parser.add_argument(
         "--phase",
-        choices=("all", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit",
+        choices=("all", "listening", "narrow", "library", "jump", "settings", "lyrics", "now-playing-exit",
                  "next-pointer", "credit-exits", "input", "input-fuzz", "input-replacement",
                  "input-badge", "input-focus", "input-cover", "playback-clicks", "refocus", "titlebar", "topbar", "for-you", "server-activity", "play-on", "casting-settings"),
         default="all",
@@ -1895,6 +1899,10 @@ def main():
         if not args.replay:
             onboard(walk)
         replay = bool(args.replay)
+        if args.phase == "listening":
+            from listening import exercise
+            exercise(walk, config, replay)
+            return
         if args.phase in ("all", "topbar") and not args.baseline:
             from topbar import exercise
             prepare_queue(walk, config, size=(1744, 921), replay=replay, long_first=True, topbar_art=True)

@@ -14,7 +14,7 @@ The default run covers:
 - The Next up preview plays its displayed track. The server switcher shows recent dev-server traffic and updates as the requests expire. Run `just native-interactions --phase server-activity`.
 - Onboarding, the title bar's drag and window menu, maximise and restore, and the navigation history.
 - Playback regression on the short Sine Suite and four-minute Shared Voices fixtures. Sidebar, album tile, track row, transport, Now Playing, lyrics cog and Settings clicks run while Shared Voices is playing and again while paused. The checks use 80, 110 and 150 ms holds, verify the visible action and reject unintended seeks or playback restarts. A Settings tab keeps its press while history changes the panel below it.
-- An empty lyrics column on tracks without lyrics, and the balanced cover view when lyrics are hidden. Now Playing and compact transport playback, shuffle, repeat, mute, volume and seek, popover selection and dismissal, collapse, Escape and the "Next up" action.
+- A balanced cover view with a compact status and settings button on tracks without lyrics. Now Playing and compact transport playback, shuffle, repeat, mute, volume and seek, popover selection and dismissal, collapse, Escape and the "Next up" action.
 - Next up and Next accept clicks, double-clicks and drags off. Replacing or removing the pressed model during the gesture leaves the transport, waveform and navigation interactive. Album and artist actions in the info popover accept the first subsequent track selection, keyboard move, context click and double-click. The album proof compares keyboard and pointer selection pixels and checks the actual cached row art.
 - The docked queue alongside an operable waveform, narrow outside dismissal, queue reordering and a track drop into the queue.
 - Jump result activation and dismissal, Home, grid and list browsing, filter controls, track table selection and context actions, album, artist, genre and playlist routes.
@@ -22,6 +22,24 @@ The default run covers:
 - A synced fixture based on the approved mockup. It selects Lyrics left, Over colour and Under cover from Settings, seeks from the waveform and the next lyric cue, opens the floating menu by keyboard and pointer, changes layout, scrolls and resumes follow, adjusts the offset, and exits with Escape and Collapse. It also exercises automatic cue advancement and keyboard seeking, plus a 400-line CJK fixture at 900×600 with reduced motion.
 
 For a local retest after the initial mirror sync, run `just native-interactions --replay <printed-profile-basename>`. Replay is restricted to this proof's directories under `target/native-proof` and verifies the saved server address. For development, `--phase narrow`, `--phase library` and `--phase settings` limit the walk. `just native-interactions --phase lyrics` runs the synced fixtures in the private compositor without syncing the library. The default command uses a fresh profile and runs all phases.
+
+## Listening controls and motion
+
+Run the focused checks with the seeded local library. After building once, use the same debug binaries for the remaining checks. The visual scripts write captures and strips to the proof directory by default.
+
+```sh
+just native-interactions --phase listening
+export PP_HEADLESS_SIZE=1744x921 OPENBLAS_NUM_THREADS=1
+tools/proof/headless.sh /usr/bin/python3 app-native/proof/interactions.py --phase lyrics
+tools/proof/headless.sh /usr/bin/python3 app-native/proof/np3/listening.py
+tools/proof/headless.sh /usr/bin/python3 app-native/proof/np3/visual.py wrap
+tools/proof/headless.sh /usr/bin/python3 app-native/proof/np3/visual.py changes
+```
+
+- The [queue walkthrough](listening/undo.webp) removes one upcoming track, presses Ctrl+Z in the queue, clears the queue and clicks Undo. MPRIS confirms the paused state and saved position. The playback worker tests cover duplicate recordings, removing the current track, preserving the decoder and rejecting stale edits.
+- At 900×600 the [compact transport](listening/compact-seek.webp) and [Now Playing](listening/volume.webp) report volume through MPRIS. The pointer moves along the waveform while held. Its time label changes before the first seek signal, which arrives on release.
+- The [synced fixture](listening/follow.webp) seeks twice within the same cue and samples the same row during automatic playback. Its height stays constant. The run showed intermediate positions with motion enabled and only the start and end positions with reduced motion. The test does not measure display refresh rate.
+- The wrap test checks [Latin and Japanese text](listening/wrapped.webp) at 1744×921 and 1000×700. The transition test follows the play glyph in every captured frame. The waveform stays in place while lyrics load, then the player [folds the empty column](listening/track-change-1.webp) or [restores the reading view](listening/track-change-2.webp) when the result arrives.
 
 ## Now Playing v2 captures
 
