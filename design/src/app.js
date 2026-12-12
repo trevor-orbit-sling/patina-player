@@ -170,7 +170,7 @@ function drawWave(el) {
 const waveObserver = new ResizeObserver((entries) => entries.forEach((e) => drawWave(e.target)));
 function wave(cls = '') {
   return `<div class="pp-wave ${cls}" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" data-wave>
-    <div class="pp-wave__bars"></div><div class="pp-wave__head"></div></div>`;
+    <div class="pp-wave__bars"></div><div class="pp-wave__head"></div><span class="pp-wave__time" aria-hidden="true"></span></div>`;
 }
 function syncProgress() {
   const t = QUEUE[state.track], secs = state.pos * t.secs;
@@ -259,7 +259,7 @@ const transport = () => `<footer class="pp-transport" aria-label="Player">
       <button class="pp-icon-btn pp-hide-narrow" aria-label="Repeat" aria-pressed="true">${icon('repeat')}</button></div>
     <div class="pp-transport__seek"><span class="pp-time pp-time--end" data-np="pos"></span>${wave()}<span class="pp-time" data-np="dur"></span></div>
     <div class="pp-transport__tools">
-      <button class="pp-icon-btn" aria-label="Mute">${icon('volume-2')}</button><input class="pp-slider pp-hide-narrow" type="range" min="0" max="100" value="70" aria-label="Volume" style="--pp-fill:70%">
+      <button class="pp-icon-btn" aria-label="Mute">${icon('volume-2')}</button><input class="pp-slider" type="range" min="0" max="100" value="70" aria-label="Volume" style="--pp-fill:70%">
       <button class="pp-icon-btn pp-hide-narrow" aria-label="Lyrics" aria-pressed="false">${icon('mic-vocal')}</button>
       <button class="pp-icon-btn pp-hide-narrow" aria-label="Output: Scarlett 2i2 USB" title="Output: Scarlett 2i2 USB">${icon('speaker')}</button>
       <button class="pp-icon-btn" aria-label="Open Now Playing" title="Now Playing (Ctrl+L)">${icon('maximize-2')}</button></div>
@@ -601,11 +601,25 @@ function boot() {
       if (n) { all.forEach((r) => (r.tabIndex = -1)); n.tabIndex = 0; n.focus(); }
     }
   });
+  const waveAt = (w, e) => {
+    const r = w.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  };
+  document.addEventListener('pointermove', (e) => {
+    const w = e.target.closest('[data-wave][role="slider"]');
+    if (!w) return;
+    const pos = waveAt(w, e);
+    const tip = w.querySelector('.pp-wave__time');
+    tip.textContent = fmt(pos * QUEUE[state.track].secs);
+    tip.style.left = `clamp(26px, ${pos * 100}%, 100% - 26px)`;
+    if (w.hasPointerCapture(e.pointerId)) w.style.setProperty('--pp-progress', pos);
+  });
   document.addEventListener('pointerdown', (e) => {
     const w = e.target.closest('[data-wave][role="slider"]'); if (!w || e.button !== 0) return;
-    const seek = (ev) => { const r = w.getBoundingClientRect(); state.pos = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)); syncProgress(); };
-    seek(e); w.setPointerCapture(e.pointerId);
-    w.onpointermove = seek; w.onpointerup = () => { w.onpointermove = w.onpointerup = null; };
+    w.setPointerCapture(e.pointerId);
+    w.style.setProperty('--pp-progress', waveAt(w, e));
+    w.onpointerup = (ev) => { state.pos = waveAt(w, ev); syncProgress(); };
+    w.onpointercancel = syncProgress;
   });
   document.addEventListener('contextmenu', (e) => {
     const t = e.target.closest('[data-ctx]'); if (!t) return;

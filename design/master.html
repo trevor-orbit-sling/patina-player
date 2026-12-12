@@ -560,6 +560,13 @@
   }
   .pp-wave__head { position: absolute; inset-block: 0; inset-inline-start: calc(var(--pp-progress) * 100%); inline-size: 2px; margin-inline-start: -1px; border-radius: var(--pp-radius-full); background: var(--md-sys-color-on-surface); opacity: 0; }
   .pp-wave:is(:hover, :focus-visible, .is-hover) .pp-wave__head { opacity: 1; }
+  .pp-wave__time {
+    position: absolute; bottom: calc(100% + var(--pp-space-1)); transform: translateX(-50%);
+    background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface);
+    font-size: var(--pp-text-xs); padding: var(--pp-space-1) var(--pp-space-2);
+    border-radius: var(--pp-radius-xs); pointer-events: none; display: none;
+  }
+  .pp-wave:hover .pp-wave__time:not(:empty) { display: block; }
   .pp-wave--xl { block-size: 72px; flex: none; inline-size: 100%; }
   .pp-wave.is-loading .pp-wave__bars { background: var(--pp-wave-rest); -webkit-mask: none; mask: none; block-size: 4px; inset-block-start: calc(50% - 2px); border-radius: var(--pp-radius-full); }
 
@@ -1055,7 +1062,7 @@
     <div class="mp-win"><div data-win="nowplaying"></div></div>
   </section>
   <section class="mp-section" id="transport" data-section="transport">
-    <div class="mp-head"><h2>Compact transport bar</h2><p>At full width, then at the 900 px minimum window width, where shuffle, repeat, lyrics and the volume slider fold away.</p></div>
+    <div class="mp-head"><h2>Compact transport bar</h2><p>At full width, then at the 900 px minimum window width, where volume stays visible and shuffle, repeat, lyrics and output fold away.</p></div>
     <div class="mp-barwin pp-app" data-transport></div>
     <div class="mp-barwin pp-app" data-transport style="max-inline-size:900px"></div>
   </section>
@@ -1555,7 +1562,7 @@ function drawWave(el) {
 const waveObserver = new ResizeObserver((entries) => entries.forEach((e) => drawWave(e.target)));
 function wave(cls = '') {
   return `<div class="pp-wave ${cls}" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" data-wave>
-    <div class="pp-wave__bars"></div><div class="pp-wave__head"></div></div>`;
+    <div class="pp-wave__bars"></div><div class="pp-wave__head"></div><span class="pp-wave__time" aria-hidden="true"></span></div>`;
 }
 function syncProgress() {
   const t = QUEUE[state.track], secs = state.pos * t.secs;
@@ -1644,7 +1651,7 @@ const transport = () => `<footer class="pp-transport" aria-label="Player">
       <button class="pp-icon-btn pp-hide-narrow" aria-label="Repeat" aria-pressed="true">${icon('repeat')}</button></div>
     <div class="pp-transport__seek"><span class="pp-time pp-time--end" data-np="pos"></span>${wave()}<span class="pp-time" data-np="dur"></span></div>
     <div class="pp-transport__tools">
-      <button class="pp-icon-btn" aria-label="Mute">${icon('volume-2')}</button><input class="pp-slider pp-hide-narrow" type="range" min="0" max="100" value="70" aria-label="Volume" style="--pp-fill:70%">
+      <button class="pp-icon-btn" aria-label="Mute">${icon('volume-2')}</button><input class="pp-slider" type="range" min="0" max="100" value="70" aria-label="Volume" style="--pp-fill:70%">
       <button class="pp-icon-btn pp-hide-narrow" aria-label="Lyrics" aria-pressed="false">${icon('mic-vocal')}</button>
       <button class="pp-icon-btn pp-hide-narrow" aria-label="Output: Scarlett 2i2 USB" title="Output: Scarlett 2i2 USB">${icon('speaker')}</button>
       <button class="pp-icon-btn" aria-label="Open Now Playing" title="Now Playing (Ctrl+L)">${icon('maximize-2')}</button></div>
@@ -1986,11 +1993,25 @@ function boot() {
       if (n) { all.forEach((r) => (r.tabIndex = -1)); n.tabIndex = 0; n.focus(); }
     }
   });
+  const waveAt = (w, e) => {
+    const r = w.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  };
+  document.addEventListener('pointermove', (e) => {
+    const w = e.target.closest('[data-wave][role="slider"]');
+    if (!w) return;
+    const pos = waveAt(w, e);
+    const tip = w.querySelector('.pp-wave__time');
+    tip.textContent = fmt(pos * QUEUE[state.track].secs);
+    tip.style.left = `clamp(26px, ${pos * 100}%, 100% - 26px)`;
+    if (w.hasPointerCapture(e.pointerId)) w.style.setProperty('--pp-progress', pos);
+  });
   document.addEventListener('pointerdown', (e) => {
     const w = e.target.closest('[data-wave][role="slider"]'); if (!w || e.button !== 0) return;
-    const seek = (ev) => { const r = w.getBoundingClientRect(); state.pos = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)); syncProgress(); };
-    seek(e); w.setPointerCapture(e.pointerId);
-    w.onpointermove = seek; w.onpointerup = () => { w.onpointermove = w.onpointerup = null; };
+    w.setPointerCapture(e.pointerId);
+    w.style.setProperty('--pp-progress', waveAt(w, e));
+    w.onpointerup = (ev) => { state.pos = waveAt(w, ev); syncProgress(); };
+    w.onpointercancel = syncProgress;
   });
   document.addEventListener('contextmenu', (e) => {
     const t = e.target.closest('[data-ctx]'); if (!t) return;

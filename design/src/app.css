@@ -421,6 +421,13 @@
   }
   .pp-wave__head { position: absolute; inset-block: 0; inset-inline-start: calc(var(--pp-progress) * 100%); inline-size: 2px; margin-inline-start: -1px; border-radius: var(--pp-radius-full); background: var(--md-sys-color-on-surface); opacity: 0; }
   .pp-wave:is(:hover, :focus-visible, .is-hover) .pp-wave__head { opacity: 1; }
+  .pp-wave__time {
+    position: absolute; bottom: calc(100% + var(--pp-space-1)); transform: translateX(-50%);
+    background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface);
+    font-size: var(--pp-text-xs); padding: var(--pp-space-1) var(--pp-space-2);
+    border-radius: var(--pp-radius-xs); pointer-events: none; display: none;
+  }
+  .pp-wave:hover .pp-wave__time:not(:empty) { display: block; }
   .pp-wave--xl { block-size: 72px; flex: none; inline-size: 100%; }
   .pp-wave.is-loading .pp-wave__bars { background: var(--pp-wave-rest); -webkit-mask: none; mask: none; block-size: 4px; inset-block-start: calc(50% - 2px); border-radius: var(--pp-radius-full); }
 
