@@ -93,6 +93,12 @@ pub fn state(app: &App, view: &View, state: &PlayerState, current: &mut Option<S
         .and_then(|i| i.track.cover_id.clone());
     view.update(move |ui| {
         let p = ui.global::<Playback>();
+        let queue = ui.global::<pp_ui::QueueModel>();
+        if let Ok(revision) = queue.get_undo_revision().parse::<u64>()
+            && state.queue_revision > revision
+        {
+            queue.set_undo_revision("".into());
+        }
         p.set_playing(state.status == Status::Playing);
         p.set_queue_index(state.index.clamp(-1, i32::MAX as i64) as i32);
         p.set_shuffle(state.shuffle);

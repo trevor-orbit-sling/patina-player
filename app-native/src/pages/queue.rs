@@ -169,14 +169,43 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         if cmd == "move" && id == before {
             return;
         }
-        ctx.submit(move |app, _| async move {
+        if cmd == "undo" {
+            ui.global::<QueueModel>().set_undo_revision("".into());
+        }
+        ctx.submit(move |app, view| async move {
             if !super::albums::active(&app, &account) {
                 return Ok(());
             }
             match cmd.as_str() {
-                "clear" => app.queue().clear().await,
+                "clear" | "remove" => {
+                    let clear = cmd == "clear";
+                    let revision = app
+                        .queue()
+                        .edit_with_undo((!clear).then(|| id.to_string()))
+                        .await?;
+                    view.update(move |ui| {
+                        if ui.global::<Connection>().get_active_id() == account {
+                            let queue = ui.global::<QueueModel>();
+                            queue.set_undo_message(
+                                if clear {
+                                    "Queue cleared"
+                                } else {
+                                    "Track removed from queue"
+                                }
+                                .into(),
+                            );
+                            queue.set_undo_revision(revision.to_string().into());
+                        }
+                    });
+                    Ok(())
+                }
+                "undo" => {
+                    if let Ok(revision) = id.parse() {
+                        app.queue().undo_edit(revision).await?;
+                    }
+                    Ok(())
+                }
                 "play" => app.queue().play_item(id.to_string()).await,
-                "remove" => app.queue().remove_item(id.to_string()).await,
                 "move" => {
                     app.queue()
                         .move_item(

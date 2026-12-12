@@ -15,6 +15,8 @@ export global QueueModel {
     in-out property <string> summary;
     in-out property <string> error;
     in-out property <bool> loading;
+    in-out property <string> undo-revision;
+    in-out property <string> undo-message;
     callback refresh();
     callback command(string, string, string);
 }
@@ -32,6 +34,8 @@ export component QueuePanel inherits Rectangle {
     private property <int> drop-index;
     private property <bool> show-drop: drop.has-drag;
     changed revision => { QueueModel.refresh(); }
+    property <int> next-count: QueueModel.next.length;
+    changed next-count => { root.active = min(root.active, max(-1, self.next-count - 1)); }
     changed current-id => { QueueModel.refresh(); }
     changed account => { QueueModel.refresh(); }
     init => { QueueModel.refresh(); }

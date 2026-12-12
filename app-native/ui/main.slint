@@ -10,9 +10,9 @@ import { NowPlayingModel } from "pages/now_playing.slint";
 import { SpectrumModel } from "pages/spectrum.slint";
 import { Developer } from "pages/developer.slint";
 import { LyricsModel } from "pages/lyrics.slint";
-import { QueueDrawer } from "pages/queue.slint";
+import { QueueDrawer, QueueModel } from "pages/queue.slint";
 import { Jump } from "pages/jump.slint";
-import { Onboarding } from "pages/onboarding.slint";
+import { Onboarding, Connection } from "pages/onboarding.slint";
 
 
 export component ShellWindow inherits PatinaWindow {
@@ -21,6 +21,14 @@ export component ShellWindow inherits PatinaWindow {
     min-width: 900px; min-height: 600px;
     changed width => { Shell.window-width = self.width; }
     changed height => { Shell.window-height = self.height; }
+    property <string> active-source: Connection.active-id;
+    changed active-source => { QueueModel.undo-revision = ""; }
+    property <string> undo-revision: QueueModel.undo-revision;
+    changed undo-revision => { if self.undo-revision != "" { expire-undo.restart(); } }
+    expire-undo := Timer {
+        running: false; interval: 10s;
+        triggered => { self.stop(); QueueModel.undo-revision = ""; }
+    }
     property <bool> expanded-player: Shell.page == "Now Playing";
     property <bool> over-art: root.expanded-player && Playback.queue-id != "";
     public function reveal-top-bar() {
@@ -68,6 +76,9 @@ export component ShellWindow inherits PatinaWindow {
             return reject;
         }
         key-down(e) => {
+            if Shell.step < 0 && Shell.queue-open && root.undo-revision != "" && e.modifiers.control && e.text.to-lowercase() == "z" {
+                QueueModel.command("undo", root.undo-revision, ""); return accept;
+            }
             if Shell.step < 0 && Shell.ready && e.text.to-lowercase() == "l" {
                 if Shell.page == "Now Playing" { LyricsModel.open = !LyricsModel.open; }
                 else { Shell.navigate("Now Playing", ""); LyricsModel.open = true; }
@@ -168,6 +179,14 @@ export component ShellWindow inherits PatinaWindow {
             if !Shell.ready: EmptyState { title: "Opening your library…"; icon: Icons.disc-album; }
             }
             if Shell.ready && Shell.step < 0 && Shell.page != "Now Playing": Transport {}
+        }
+        if Shell.notice == "" && root.undo-revision != "" && Shell.step < 0: Toast {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - (root.expanded-player ? 0px : Theme.transport) - self.height - Theme.space-3;
+            width: min(parent.width - 40px, 540px, self.preferred-width);
+            message: QueueModel.undo-message; action: "Undo";
+            accessible-role: groupbox; accessible-live-region: polite; accessible-label: self.message;
+            action-invoked => { QueueModel.command("undo", root.undo-revision, ""); }
         }
         if Shell.notice != "": Toast {
             x: (parent.width - self.width)/2; y: parent.height - Theme.transport - self.height - Theme.space-3;

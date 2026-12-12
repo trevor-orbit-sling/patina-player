@@ -24,6 +24,7 @@ use std::{
 use tokio::sync::{oneshot, watch};
 
 mod network;
+mod undo;
 
 const BUFFER_FRAMES: usize = 8192;
 const MAX_SESSION_TRACKS: usize = 5_000;
@@ -307,6 +308,8 @@ pub(crate) enum Intent {
     GoTo(String),
     Move(String, Option<String>),
     Remove(String),
+    QueueEdit(Option<String>, u64),
+    UndoQueueEdit(u64),
     Clear,
     Output(DeviceSelection),
     Favourite(String, bool),
@@ -385,6 +388,7 @@ impl Control {
                 loop {
                     match rx.recv_timeout(Duration::from_millis(5)) {
                         Ok(Request::Route(remote, reply)) => {
+                            player.undo = None;
                             let result = if remote.is_some()
                                 && player.engine.as_ref().is_some_and(|engine| {
                                     engine
@@ -424,6 +428,7 @@ impl Control {
                             }
                         }
                         Ok(Request::StopCasting(reply)) => {
+                            player.undo = None;
                             let result = player.restore_local(true);
                             player.publish(&settings, &events, &view);
                             let _ = reply.send(result);
@@ -495,6 +500,7 @@ impl Control {
             Intent::ReplaceTracks(..)
                 | Intent::Restore(..)
                 | Intent::Clear
+                | Intent::QueueEdit(None, _)
                 | Intent::Shuffle(..)
                 | Intent::ApplyShuffle(..)
         ) {
@@ -688,6 +694,7 @@ struct Playback {
     order: Vec<String>,
     // Kept only during shuffle so the original order survives a manual track jump.
     unshuffled: Option<Vec<String>>,
+    undo: Option<undo::QueueEdit>,
     serial: u64,
     dirty: bool,
     stopped: bool,
@@ -994,6 +1001,8 @@ impl Playback {
                     insert_before(original, [queue_id], before);
                 }
             }
+            QueueEdit(id, revision) => self.edit_queue(id, revision)?,
+            UndoQueueEdit(revision) => self.undo_queue_edit(revision)?,
             Remove(queue_id) => {
                 let Some(engine) = &mut self.engine else {
                     return Err(missing());
@@ -1006,6 +1015,7 @@ impl Playback {
                 }
             }
             Clear => {
+                self.undo = None;
                 self.remote_status = Status::Stopped;
                 self.view.position_secs = 0.0;
                 if let Some(engine) = &mut self.engine {
@@ -1412,6 +1422,9 @@ impl Playback {
     }
 
     fn pump(&mut self) -> Option<Failure> {
+        if self.undo.as_ref().is_some_and(undo::QueueEdit::expired) {
+            self.undo = None;
+        }
         if self.remote.is_some() {
             if let Err(error) = self.pump_remote() {
                 return Some(self.recover_local(error));
@@ -1464,6 +1477,13 @@ impl Playback {
                 .collect();
             if order != self.order {
                 self.view.queue_revision += 1;
+                if self
+                    .undo
+                    .as_ref()
+                    .is_some_and(|edit| edit.revision != self.view.queue_revision)
+                {
+                    self.undo = None;
+                }
                 self.order = order;
             }
             self.view.index = queue
