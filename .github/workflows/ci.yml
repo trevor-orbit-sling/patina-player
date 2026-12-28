@@ -40,3 +40,45 @@ jobs:
           cargo deny --locked check
       - name: Validate AppStream metadata
         run: appstreamcli validate --pedantic --no-net --override=cid-contains-uppercase-letter=info packaging/*.metainfo.xml
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Keep Unix line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Install the encoder used by the audio tests
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cd "$RUNNER_TEMP"
+            curl --fail --location --retry 3 --output ffmpeg.7z \
+              https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.7z
+            echo '835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c  ffmpeg.7z' | sha256sum -c -
+            7z x ffmpeg.7z
+            printf '%s\n' "$RUNNER_TEMP/ffmpeg-9.1-essentials_build/bin" >> "$GITHUB_PATH"
+          else
+            # Homebrew's plain ffmpeg has no libvorbis.
+            brew install ffmpeg-full
+            echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Check the encoders
+        run: |
+          encoders="$(ffmpeg -hide_banner -encoders)"
+          for name in libmp3lame libvorbis libopus; do
+            [[ "$encoders" == *" $name "* ]] || { echo "ffmpeg has no $name encoder" >&2; exit 1; }
+          done
+      - name: Install repository Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Lint native app and crates
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test native app and crates
+        run: cargo test --locked --workspace
