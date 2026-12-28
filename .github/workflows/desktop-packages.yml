@@ -9,7 +9,7 @@ name: Windows and macOS packages
 
 on:
   push:
-    branches: ['packages/**']
+    branches: ['packages/**', work/mac-windows]
   workflow_dispatch:
     inputs:
       sign:
