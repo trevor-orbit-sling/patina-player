@@ -1,0 +1,268 @@
+# Builds the Windows installer and the macOS disk image, then installs, starts and removes each one.
+#
+# release.yml calls this for a tag. To try packages from a branch without creating a release, either
+#   - push the commit to a branch named packages/<anything>, or
+#   - run it by hand: gh workflow run desktop-packages.yml --ref <branch>
+#     (GitHub offers this only once the file is on the default branch).
+# Branch packages are attached to the run. They leave out the Last.fm keys, and are unsigned unless "sign" is ticked.
+name: Windows and macOS packages
+
+on:
+  push:
+    branches: ['packages/**']
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign with the configured certificates
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      sign:
+        type: boolean
+        default: true
+      lastfm:
+        type: boolean
+        default: true
+    secrets:
+      LASTFM_API_KEY: { required: false }
+      LASTFM_SHARED_SECRET: { required: false }
+      AZURE_TENANT_ID: { required: false }
+      AZURE_CLIENT_ID: { required: false }
+      AZURE_CLIENT_SECRET: { required: false }
+      AZURE_SIGNING_ENDPOINT: { required: false }
+      AZURE_SIGNING_ACCOUNT: { required: false }
+      AZURE_SIGNING_PROFILE: { required: false }
+      APPLE_CERTIFICATE: { required: false }
+      APPLE_CERTIFICATE_PASSWORD: { required: false }
+      APPLE_API_KEY: { required: false }
+      APPLE_API_KEY_ID: { required: false }
+      APPLE_API_ISSUER: { required: false }
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choose the package version
+        id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version="$REQUESTED"
+          if [[ -z "$version" ]]; then
+            base="$(sed -n 's/^version = "\([^"-]*\).*"$/\1/p' Cargo.toml | head -n1)"
+            version="$base-dev.$GITHUB_RUN_NUMBER"
+          fi
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      SIGN: ${{ inputs.sign == true && secrets.AZURE_CLIENT_SECRET != '' }}
+      INNO_VERSION: 7.1.1
+      INNO_SHA256: 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0
+      # Python on Windows would otherwise read our UTF-8 files in the system's own encoding.
+      PYTHONUTF8: 1
+    steps:
+      - name: Keep Unix line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install repository Rust toolchain
+        run: rustup toolchain install
+      - name: Set the version
+        run: python scripts/release.py "$VERSION" --prepare-only
+      - name: Build
+        env:
+          LASTFM_API_KEY: ${{ inputs.lastfm == true && secrets.LASTFM_API_KEY || '' }}
+          LASTFM_SHARED_SECRET: ${{ inputs.lastfm == true && secrets.LASTFM_SHARED_SECRET || '' }}
+          # Any 64-bit Intel or AMD processor can run the target's default instruction set, so no target-cpu here.
+          # The static C runtime means nobody has to install the Visual C++ redistributable.
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc -p patina-player-native
+      - name: Collect the program
+        run: |
+          mkdir -p staging dist
+          cp target/x86_64-pc-windows-msvc/release/patina-player-native.exe staging/
+      - name: Sign the program
+        if: env.SIGN == 'true'
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\staging
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP "innosetup.exe"
+          $tag = "is-" + $env:INNO_VERSION.Replace(".", "_")
+          curl.exe --fail --location --retry 3 --output $setup `
+            "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$env:INNO_VERSION-x64.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne $env:INNO_SHA256) { throw "Inno Setup checksum mismatch" }
+          $folder = Join-Path $env:RUNNER_TEMP "inno"
+          $run = Start-Process $setup -Wait -PassThru -ArgumentList `
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=`"$folder`""
+          if ($run.ExitCode) { throw "Inno Setup installer failed with $($run.ExitCode)" }
+          "ISCC=$folder\ISCC.exe" >> $env:GITHUB_ENV
+      - name: Check the program and build the installer
+        run: python scripts/package-windows.py "$VERSION" staging/patina-player-native.exe dist
+      - name: Sign the installer
+        if: env.SIGN == 'true'
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundles-windows-x86_64
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  windows-smoke:
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: 1
+      MESA_VERSION: 26.3.3
+      MESA_SHA256: 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundles-windows-x86_64
+          path: dist
+      - name: Fetch a software OpenGL driver for the test only
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 --output mesa.7z \
+            "https://github.com/pal1000/mesa-dist-win/releases/download/$MESA_VERSION/mesa3d-$MESA_VERSION-release-msvc.7z"
+          echo "$MESA_SHA256  mesa.7z" | sha256sum -c -
+          7z e mesa.7z -omesa x64/opengl32.dll x64/libgallium_wgl.dll
+      - name: Install, start, capture and uninstall
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: python scripts/smoke-desktop.py windows dist/*-setup.exe proof --mesa "$RUNNER_TEMP/mesa"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: proof-windows
+          path: proof
+          if-no-files-found: ignore
+
+  macos:
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      # The hosted ARM Mac has 7 GB of memory, too little for fat LTO.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install repository Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Set the version
+        run: python3 scripts/release.py "$VERSION" --prepare-only
+      - name: Build for Apple silicon and Intel
+        env:
+          LASTFM_API_KEY: ${{ inputs.lastfm == true && secrets.LASTFM_API_KEY || '' }}
+          LASTFM_SHARED_SECRET: ${{ inputs.lastfm == true && secrets.LASTFM_SHARED_SECRET || '' }}
+        run: |
+          source packaging/macos/minimum-version.env
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target "$target" -p patina-player-native
+          done
+      - name: Build the app and disk image
+        env:
+          APPLE_CERTIFICATE: ${{ inputs.sign == true && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ inputs.sign == true && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_API_KEY: ${{ inputs.sign == true && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ inputs.sign == true && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ inputs.sign == true && secrets.APPLE_API_ISSUER || '' }}
+        run: |
+          scripts/package-macos.sh "$VERSION" target/aarch64-apple-darwin/release/patina-player-native \
+            target/x86_64-apple-darwin/release/patina-player-native dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundles-macos-universal
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  macos-smoke:
+    needs: macos
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundles-macos-universal
+          path: dist
+      - name: Mount, start and capture
+        run: python3 scripts/smoke-desktop.py macos dist/*.dmg proof
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: proof-macos-${{ matrix.arch }}
+          path: proof
+          if-no-files-found: ignore

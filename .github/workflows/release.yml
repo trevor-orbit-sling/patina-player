@@ -127,8 +127,28 @@ jobs:
             -v "$PWD/scripts:/patina/scripts:ro" -v "$PWD/LICENSE:/patina/LICENSE:ro" \
             "$DISTRO" bash /patina/scripts/smoke-package.sh "$FORMAT"
 
+  desktop:
+    needs: tag
+    uses: ./.github/workflows/desktop-packages.yml
+    with:
+      version: ${{ needs.tag.outputs.version }}
+    secrets:
+      LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+      LASTFM_SHARED_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+      AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+      AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+
   draft:
-    needs: [tag, smoke]
+    needs: [tag, smoke, desktop]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -151,11 +171,11 @@ jobs:
           echo '9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  minisign.tgz' | sha256sum -c -
           tar xzf minisign.tgz minisign-linux/x86_64/minisign
           echo "$RUNNER_TEMP/minisign-linux/x86_64" >> "$GITHUB_PATH"
-      - name: Sign and verify both architectures
+      - name: Sign and verify every package
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
-        run: python3 scripts/release.py "$VERSION" --sign-only --arch x86_64 --arch aarch64
+        run: python3 scripts/release.py "$VERSION" --sign-only --arch x86_64 --arch aarch64 --desktop
       - name: Create draft with verified assets
         env:
           GH_TOKEN: ${{ github.token }}

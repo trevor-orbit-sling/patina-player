@@ -52,7 +52,20 @@ Download the latest packages for x86_64 and aarch64 Linux from the [GitHub Relea
 | Fedora | `sudo dnf install ./patina-player-*.x86_64.rpm` |
 | Arch / Omarchy | The AUR packages are coming shortly after this release. `patina-player-bin` uses the release binary and `patina-player` builds from source. |
 
-On **aarch64**, use the `aarch64` AppImage or RPM, or the `arm64` Debian package. The player runs on an M1 Mac under Arch Linux ARM. Windows and macOS are not supported yet.
+On **aarch64**, use the `aarch64` AppImage or RPM, or the `arm64` Debian package. The player runs on an M1 Mac under Arch Linux ARM. 
+### Windows and macOS (beta)
+
+Releases that offer Windows and macOS list the two files below next to the Linux packages. If the latest release does not have them, they are not out yet. They are an early beta and are **not signed**, so your system warns you the first time. Check that the file came from this repository's Releases page before you go past the warning.
+
+| System | File | Install |
+| --- | --- | --- |
+| Windows 10 or 11, 64-bit Intel or AMD | `patina-player-*-windows-x86_64-setup.exe` | Run it. It installs for your account only and needs no administrator password. |
+| macOS 14.2 or later, Apple silicon or Intel | `patina-player-*-macos-universal.dmg` | Open it and drag Patina Player to Applications. |
+
+- **Windows** says "Windows protected your PC". Choose **More info**, then **Run anyway**. If Smart App Control is on, Windows 11 blocks unsigned apps and offers no way past.
+- **macOS** says it could not verify Patina Player. Close that message, open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** and confirm. macOS then asks whether Patina may find devices on your local network. Allow it if your music server or speakers are on your home network. After an update, macOS can ask for these permissions again because the app is unsigned.
+- Patina needs a graphics driver with OpenGL. Windows on a virtual machine or without its graphics driver may not have one.
+- To uninstall on Windows, use **Settings → Apps → Installed apps**. On macOS, move Patina Player from Applications to the Bin. Your settings stay on the computer.
 
 ## Build from source
 
@@ -117,7 +130,7 @@ The other crates in [crates/](crates/) include `pp-theme` for Material 3 colours
 - **Safety.** No hand-written `unsafe` anywhere in the workspace: every crate inherits `unsafe_code = "forbid"` from [Cargo.toml](Cargo.toml). The interface crate relaxes it to `deny` only so the generated Slint bindings can be fenced off with one `allow`.
 - **Memory.** With the album grid open and idle, the Slint prototype used 75.7 MiB of proportional set size (system load 1.30). The Tauri/WebKit prototype used 404.6 MiB (load 1.10). Both tests used the same headless session setup and an album grid with about 8,000 albums. [Measurements and test conditions](design/plans/2026-11-24-native-bakeoff.md)
 - **Playback.** The audio tests compare the decoded 24-bit FLAC album against the source PCM, sample by sample, across track boundaries. [Playback integration tests](crates/pp-audio/tests/playback.rs)
-- **Packaging.** The release workflow installs and launches the Debian and RPM packages on Ubuntu, Debian and Fedora on x86_64 and aarch64. It also tests the binary AUR recipe on x86_64. [Release workflow](.github/workflows/release.yml)
+- **Packaging.** The release workflow installs and launches the Debian and RPM packages on Ubuntu, Debian and Fedora on x86_64 and aarch64. It also tests the binary AUR recipe on x86_64. A [second workflow](.github/workflows/desktop-packages.yml) installs and starts the Windows and macOS packages before a release can be drafted. [Release workflow](.github/workflows/release.yml)
 
 ## Development
 
@@ -127,6 +140,7 @@ Use the [local Navidrome fixture](dev/navidrome/README.md) for development. `jus
 | --- | --- |
 | `just quick pp-audio` | Run Clippy and tests for one crate. |
 | `just native-interactions` | Exercise the native player against the seeded server in a private headless session. |
+| `scripts/check-windows.sh pp-audio` | Type-check crates for Windows in a Podman container. |
 | `just check` | Check formatting, lint and test the workspace, and audit dependencies. Requires `cargo-deny`. |
 
 On a shared machine, use the locked `just` recipes. They run one Cargo build at a time across worktrees, with four compiler jobs. Keep hand-written Rust free of `unsafe`. Use a separate profile, session bus and audio sink for UI tests. Leave personal servers and desktop sessions out of proofs. For a bug report, include the version and the steps to reproduce it. [Contributor rules](AGENTS.md) · [Logs and input tracing](docs/DEBUGGING.md)
