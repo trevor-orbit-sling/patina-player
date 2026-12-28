@@ -10,7 +10,6 @@ publish = false
 [dependencies]
 fastrand = "2"
 notify = "8"
-rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 pp-theme = { path = "../pp-theme" }
@@ -29,6 +28,17 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 tempfile = "3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+# pp-subsonic keeps passwords through keyring. Without a store for the system, keyring only
+# remembers them until Patina closes, so these turn on Credential Manager and Keychain.
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread"] }

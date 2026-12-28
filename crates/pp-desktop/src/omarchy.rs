@@ -134,7 +134,11 @@ fn read_alacritty(current: &Path) -> Option<OmarchyPalette> {
     })
 }
 
+/// Omarchy is a Linux distribution, so other systems have none of these directories.
 fn base(var: &str, fallback: &str) -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
     std::env::var_os(var)
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())

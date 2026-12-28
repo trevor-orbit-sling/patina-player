@@ -326,11 +326,7 @@ fn open_external(url: String) -> Result<(), Failure> {
             "This link is not an allowed reference site.",
         ));
     }
-    std::process::Command::new("xdg-open")
-        .arg(url)
-        .spawn()
-        .map_err(|_| Failure::new("external-url", "Could not open the link."))?;
-    Ok(())
+    pp_desktop::open(url).map_err(|_| Failure::new("external-url", "Could not open the link."))
 }
 
 impl crate::InfoApi<'_> {

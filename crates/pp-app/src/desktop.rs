@@ -1,12 +1,15 @@
-//! Linux desktop services. D-Bus callbacks post intents to the same owner as the shell.
+//! Desktop services. The system's callbacks post intents to the same owner as the shell.
 use crate::{App, Core, Event};
 use crate::{
     covers,
     player::{Intent, Repeat, Snapshot, Status},
     server::{Failure, blocking},
 };
-pub use pp_desktop::WindowState;
 use pp_desktop::{ColorScheme, Command, Desktop, DesktopSettings, PlayerControl};
+pub use pp_desktop::{
+    TRACK_NOTIFICATIONS, WindowState, cache_dir, config_dir, home_dir, reduced_motion, report_dir,
+    show_error,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -35,7 +38,7 @@ impl Default for DesktopHints {
                 std::env::var("PATINA_BUTTON_LAYOUT")
                     .ok()
                     .filter(|layout| layout.contains(':'))
-                    .unwrap_or_else(|| "appmenu:close".into())
+                    .unwrap_or_else(|| pp_desktop::default_button_layout().into())
             },
             accent: None,
             prefers_dark: None,
@@ -196,7 +199,7 @@ impl PlayerControl for Bridge {
                 Intent::Seek(current + micros as f64 / 1_000_000.0)
             }
             Command::SetPosition(path, micros) => {
-                let Some(id) = path.as_str().strip_prefix(TRACK_PATH) else {
+                let Some(id) = path.strip_prefix(TRACK_PATH) else {
                     return;
                 };
                 Intent::SetPosition(id.into(), micros as f64 / 1_000_000.0)
@@ -255,9 +258,7 @@ fn mpris(snapshot: &Snapshot, cover: Option<PathBuf>) -> pp_desktop::PlayerState
         ..Default::default()
     };
     if let Some(row) = &state.current {
-        desktop.track_id = format!("{TRACK_PATH}{}", row.queue_id)
-            .try_into()
-            .expect("queue IDs are numeric");
+        desktop.track_id = format!("{TRACK_PATH}{}", row.queue_id);
         desktop.title.clone_from(&row.track.title);
         desktop.album.clone_from(&row.track.album);
         desktop.artists = vec![row.track.artist.clone()];
@@ -358,7 +359,9 @@ pub(crate) fn observe(app: &App) {
                 }
                 let desktop = desktop.clone();
                 let _ = blocking(move || {
-                    let _ = desktop.update(media);
+                    if let Err(error) = desktop.update(media) {
+                        tracing::debug!(%error, "system media controls");
+                    }
                     if seeked {
                         let _ = desktop.seeked(position);
                     }

@@ -47,6 +47,7 @@ async fn refresh(app: &App, view: &View) {
         ));
         g.set_restore(p.restore_queue);
         g.set_background(p.close_to_background);
+        g.set_can_notify(pp_app::desktop::TRACK_NOTIFICATIONS);
         g.set_notify(notify);
         g.set_usage(usage.into());
         g.set_loaded(true);

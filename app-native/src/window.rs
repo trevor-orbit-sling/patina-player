@@ -24,6 +24,22 @@ pub fn buttons(ui: &MainWindow, layout: &str) {
     ui.global::<WindowChrome>().set_left_buttons(side(left));
     ui.global::<WindowChrome>().set_right_buttons(side(right));
 }
+#[cfg(not(target_os = "linux"))]
+mod desktop;
+#[cfg(any(not(target_os = "linux"), test))]
+mod fit;
+#[cfg(not(target_os = "linux"))]
+pub use desktop::Watcher;
+
+/// Slint's `control` modifier already means Command on a Mac. This is the same for winit's.
+fn command_key(modifiers: slint::winit_030::winit::keyboard::ModifiersState) -> bool {
+    if cfg!(target_os = "macos") {
+        modifiers.super_key()
+    } else {
+        modifiers.control_key()
+    }
+}
+
 pub fn install(
     ui: &MainWindow,
     ctx: &Context,
@@ -34,11 +50,12 @@ pub fn install(
     buttons(ui, layout);
     ui.global::<Theme>().set_sidebar(state.sidebar_width as f32);
     ui.global::<Theme>().set_queue(state.queue_width as f32);
-    ui.window().set_size(LogicalSize::new(
-        state.width.max(900) as f32,
-        state.height.max(600) as f32,
-    ));
-    if let (Some(x), Some(y)) = (state.x, state.y) {
+    let size = LogicalSize::new(state.width.max(900) as f32, state.height.max(600) as f32);
+    let position = state.x.zip(state.y);
+    #[cfg(not(target_os = "linux"))]
+    let (size, position) = desktop::fit(ui, size, position);
+    ui.window().set_size(size);
+    if let Some((x, y)) = position {
         ui.window()
             .set_position(LogicalPosition::new(x as f32, y as f32));
     }
@@ -130,6 +147,7 @@ pub fn install(
             let chrome = ui.global::<WindowChrome>();
             // Observe activity without putting a second input surface over the player.
             match event {
+                WindowEvent::RedrawRequested => crate::renderer::redraw(),
                 WindowEvent::CursorMoved { position, .. } => {
                     let y = position.y as f32 / window.scale_factor();
                     chrome.set_pointer_over_bar(y >= 0. && y < chrome.get_bar_height());
@@ -190,7 +208,7 @@ pub fn install(
                 }
             }
             WindowEvent::KeyboardInput { event, .. }
-                if modifiers.control_key()
+                if command_key(modifiers)
                     && modifiers.shift_key()
                     && !modifiers.alt_key()
                     && event.state.is_pressed()
@@ -210,7 +228,7 @@ pub fn install(
                 }
             }
             WindowEvent::KeyboardInput { event, .. }
-                if modifiers.control_key()
+                if command_key(modifiers)
                     && event.state.is_pressed()
                     && event
                         .logical_key
@@ -234,6 +252,17 @@ pub fn install(
         }
         if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
             window.with_winit_window(|w| {
+                // Windows parks a minimised window off screen with no size. It also never
+                // reports a window as covered, so this is where drawing pauses and resumes.
+                if cfg!(windows) {
+                    let minimised = w.is_minimized() == Some(true);
+                    if let Some(ui) = weak.upgrade() {
+                        ui.global::<WindowChrome>().set_shown(!minimised);
+                    }
+                    if minimised {
+                        return;
+                    }
+                }
                 let scale = w.scale_factor();
                 let size = w.inner_size().to_logical::<u32>(scale);
                 let pos = w
@@ -241,7 +270,12 @@ pub fn install(
                     .ok()
                     .map(|p| p.to_logical::<i32>(scale))
                     .map(|p| (p.x, p.y));
-                let max = w.is_maximized();
+                // Asking winit on macOS changes the window for a moment, which sends more events.
+                let max = if cfg!(target_os = "macos") {
+                    window.is_maximized()
+                } else {
+                    w.is_maximized()
+                };
                 if let Some(ui) = weak.upgrade() {
                     ui.global::<WindowChrome>().set_maximised(max);
                 }
@@ -261,7 +295,12 @@ pub fn install(
             view.update(move |ui| {
                 if hide {
                     ui.global::<WindowChrome>().set_shown(false);
-                    let _ = ui.hide();
+                    // The Dock can bring back a minimised window, but not a hidden one.
+                    if cfg!(target_os = "macos") {
+                        ui.window().set_minimized(true);
+                    } else {
+                        let _ = ui.hide();
+                    }
                 } else {
                     let _ = slint::quit_event_loop();
                 }

@@ -1,6 +1,6 @@
 import { TraceFocus } from "../../../crates/pp-ui/ui/input-debug.slint";
 import { PointerInput } from "../../../crates/pp-ui/ui/base.slint";
-import { Theme, Icons, Label, Caption, Button, Banner, EmptyState, ContextMenu, Skeleton } from "../../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, Label, Caption, Button, Banner, EmptyState, ContextMenu, Skeleton, Keys } from "../../../crates/pp-ui/ui/patina.slint";
 import { VirtualViewport } from "../../../crates/pp-ui/ui/viewport.slint";
 import { TableHeading, TableTrack, TableColumn, TrackLine } from "../../../crates/pp-ui/ui/table.slint";
 import { QueueDrop } from "queue_drop.slint";
@@ -216,11 +216,11 @@ export component TrackTable inherits Rectangle {
         actions: [
             { title: "Sort ascending", icon: Icons.arrow-up, hint: "", disabled: !root.column-sortable, divider-before: false },
             { title: "Sort descending", icon: Icons.arrow-down, hint: "", disabled: !root.column-sortable, divider-before: false },
-            { title: "Make narrower", icon: Icons.chevron-left, hint: "Shift ←", disabled: false, divider-before: true },
-            { title: "Make wider", icon: Icons.chevron-right, hint: "Shift →", disabled: false, divider-before: false },
+            { title: "Make narrower", icon: Icons.chevron-left, hint: Keys.shift + " ←", disabled: false, divider-before: true },
+            { title: "Make wider", icon: Icons.chevron-right, hint: Keys.shift + " →", disabled: false, divider-before: false },
             { title: "Reset width", icon: Icons.rotate-ccw, hint: "", disabled: false, divider-before: false },
-            { title: "Move left", icon: Icons.chevron-left, hint: "Alt ←", disabled: false, divider-before: true },
-            { title: "Move right", icon: Icons.chevron-right, hint: "Alt →", disabled: false, divider-before: false }
+            { title: "Move left", icon: Icons.chevron-left, hint: Keys.alt + " ←", disabled: false, divider-before: true },
+            { title: "Move right", icon: Icons.chevron-right, hint: Keys.alt + " →", disabled: false, divider-before: false }
         ];
         invoked(i) => {
             if i < 2 { TracksModel.order(root.column-key, i); }

@@ -19,7 +19,6 @@ use std::{
     collections::VecDeque,
     fs,
     io::{self, Write},
-    os::unix::fs::DirBuilderExt,
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -946,14 +945,14 @@ pub(crate) fn install(ui: &MainWindow, ctx: &Context) -> Monitor {
 }
 
 fn save(trace: &str, pixels: SharedPixelBuffer<Rgba8Pixel>) -> io::Result<PathBuf> {
-    let state = pp_app::diagnostics::log_directory()
-        .and_then(|path| path.parent())
+    let dir = pp_app::desktop::report_dir()
         .ok_or_else(|| io::Error::other("Patina's state directory is unavailable"))?;
-    let dir = state.join("bug-reports");
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir)?;
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    // Reports can show private details. Windows profiles are already private to the user.
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir)?;
     let stamp = time::OffsetDateTime::now_utc().unix_timestamp();
     let mut file = tempfile::Builder::new()
         .prefix(&format!("patina-input-{stamp}-"))

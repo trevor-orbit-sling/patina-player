@@ -110,24 +110,15 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
         });
         Ok(())
     });
-    // GNOME exposes this preference through GSettings. Poll off the UI thread so
-    // a desktop preference change also stops the visualizer in an open window.
+    // Poll the desktop's motion preference off the UI thread so a change also stops
+    // the visualizer in an open window.
     let weak = ui.as_weak();
     let _ = std::thread::Builder::new()
         .name("patina-motion-preference".into())
         .spawn(move || {
             let mut previous = None;
             loop {
-                let reduced = std::process::Command::new("gsettings")
-                    .args(["get", "org.gnome.desktop.interface", "enable-animations"])
-                    .output()
-                    .ok()
-                    .filter(|out| out.status.success())
-                    .and_then(|out| match out.stdout.trim_ascii() {
-                        b"true" => Some(false),
-                        b"false" => Some(true),
-                        _ => None,
-                    });
+                let reduced = pp_app::desktop::reduced_motion();
                 if let Some(reduced) = reduced
                     && previous != Some(reduced)
                 {

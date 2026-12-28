@@ -81,6 +81,8 @@ export global Playback {
 import { Theme } from "../../crates/pp-ui/ui/patina.slint";
 export global WindowChrome {
     out property <length> bar-height: Theme.control + 2 * Theme.space-1;
+    in-out property <length> min-width: 900px;
+    in-out property <length> min-height: 600px;
     in-out property <bool> pointer-over-bar;
     in-out property <bool> idle;
     callback keep-bar-visible() -> bool;

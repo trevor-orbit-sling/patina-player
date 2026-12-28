@@ -1,8 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::{
-    io,
-    path::{Path, PathBuf},
-};
+use std::{io, path::Path};
 
 /// Coordinates are optional because Wayland compositors generally do not permit restoring them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -29,14 +26,6 @@ impl Default for WindowState {
     }
 }
 impl WindowState {
-    pub fn config_path() -> io::Result<PathBuf> {
-        let dir = std::env::var_os("XDG_CONFIG_HOME")
-            .filter(|p| Path::new(p).is_absolute())
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No XDG config directory"))?;
-        Ok(dir.join("patina-player/window.json"))
-    }
     pub fn load(path: &Path) -> io::Result<Self> {
         let data = std::fs::read(path)?;
         serde_json::from_slice(&data).map_err(io::Error::other)

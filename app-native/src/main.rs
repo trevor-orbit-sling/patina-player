@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
+// Release builds on Windows are not console programs. Debug builds keep their console for logs.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod events;
 mod input_debug;
 mod navigation;
+mod renderer;
 mod transport;
 mod window;
 mod pages {
@@ -10,11 +13,19 @@ mod pages {
 
 use pp_app::{App, BuildInfo, Failure, desktop::StartupCommand};
 use pp_ui::{MainWindow, Shell};
+use renderer::Renderer;
 use slint::{ComponentHandle, ModelRc, VecModel};
-use std::{env, future::Future, path::PathBuf, pin::Pin, time::Duration};
+use std::{env, future::Future, path::PathBuf, pin::Pin, sync::Mutex, time::Duration};
 use tokio::{runtime::Handle, sync::mpsc};
 
-const ID: &str = "io.github.trevororbitsling.PatinaPlayer";
+/// Why the window could not be shown, for systems where nobody sees standard error.
+static WINDOW_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn window_failed(error: &str) {
+    *WINDOW_ERROR.lock().unwrap() = Some(error.to_owned());
+    let _ = slint::quit_event_loop();
+}
+
 type Job =
     Box<dyn FnOnce(App, View) -> Pin<Box<dyn Future<Output = Result<(), Failure>> + Send>> + Send>;
 #[derive(Clone)]
@@ -60,24 +71,17 @@ fn raster(pixels: pp_app::covers::RgbaImage) -> slint::Image {
 }
 
 fn directories() -> Result<(PathBuf, PathBuf), Failure> {
-    if let Some(dir) = env::var_os("PATINA_CONFIG_DIR").map(PathBuf::from) {
-        return Ok((dir.clone(), dir.join("cache")));
-    }
-    let xdg = |var, fallback: &str| {
-        env::var_os(var)
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(fallback)))
-            .map(|dir| dir.join(ID))
-            .ok_or_else(|| Failure::new("profile", "No profile directory available."))
-    };
-    Ok((
-        xdg("XDG_CONFIG_HOME", ".config")?,
-        xdg("XDG_CACHE_HOME", ".cache")?,
-    ))
+    use pp_app::desktop::{cache_dir, config_dir};
+    config_dir()
+        .zip(cache_dir())
+        .ok_or_else(|| Failure::new("profile", "No profile directory available."))
 }
 
-async fn bootstrap(view: View) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+async fn bootstrap(
+    view: View,
+    renderer: Renderer,
+    #[cfg(not(target_os = "linux"))] opened_app: std::sync::Arc<std::sync::OnceLock<App>>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let runtime = Handle::current();
     let opened = tokio::task::spawn_blocking(move || -> Result<_, Failure> {
         let startup = StartupCommand::from_args(env::args().skip(1));
@@ -85,7 +89,7 @@ async fn bootstrap(view: View) -> Result<(), Box<dyn std::error::Error + Send + 
             return Ok(None);
         }
         let build = BuildInfo {
-            components: &[("slint", Some("1.17.1"))],
+            components: renderer.components(),
             ..Default::default()
         };
         pp_app::diagnostics::init_logging(build);
@@ -99,6 +103,8 @@ async fn bootstrap(view: View) -> Result<(), Box<dyn std::error::Error + Send + 
         let _ = slint::quit_event_loop();
         return Ok(());
     };
+    #[cfg(not(target_os = "linux"))]
+    let _ = opened_app.set(app.clone());
     let theme = app.theme().get(None).await?;
     let geometry = app.desktop().window_state();
     let layout = app.desktop().button_layout();
@@ -139,9 +145,10 @@ async fn bootstrap(view: View) -> Result<(), Box<dyn std::error::Error + Send + 
             -1
         });
         ui.global::<Shell>().set_ready(true);
+        renderer::opening(&ui);
         if let Err(error) = ui.show() {
             eprintln!("Window: {error}");
-            let _ = slint::quit_event_loop();
+            window_failed(&error.to_string());
         }
     });
     pages::onboarding::accounts(&app, &view).await;
@@ -160,35 +167,66 @@ async fn bootstrap(view: View) -> Result<(), Box<dyn std::error::Error + Send + 
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use slint::winit_030::winit::platform::wayland::WindowAttributesExtWayland;
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .renderer_name("femtovg".into())
-        .with_winit_window_attributes_hook(|a| a.with_name(ID, "Patina Player"))
-        .select()?;
-    let ui = MainWindow::new()?;
-    if env::var_os("PATINA_FRAME_PROBE").is_some() {
-        let mut first = true;
-        ui.window().set_rendering_notifier(move |state, _| {
-            if first && matches!(state, slint::RenderingState::AfterRendering) {
-                first = false;
-                eprintln!("PATINA_FIRST_FRAME");
-            }
-        })?;
+    let renderer = renderer::choose();
+    let result = run(renderer);
+    if let Err(error) = &result {
+        renderer::recover(&error.to_string());
+        #[cfg(not(target_os = "linux"))]
+        pp_app::desktop::show_error("Patina Player has to close", &error.to_string());
     }
+    result
+}
+
+fn backend(renderer: Renderer) -> slint::BackendSelector {
+    let selector = slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name(renderer.slint_name().into());
+    #[cfg(target_os = "linux")]
+    let selector = selector.with_winit_window_attributes_hook(|attributes| {
+        use slint::winit_030::winit::platform::wayland::WindowAttributesExtWayland;
+        attributes.with_name("io.github.trevororbitsling.PatinaPlayer", "Patina Player")
+    });
+    // Slint takes the system title bar away after making the window, and then macOS will not
+    // minimise it. Never having one keeps that working.
+    #[cfg(target_os = "macos")]
+    let selector =
+        selector.with_winit_window_attributes_hook(|attributes| attributes.with_decorations(false));
+    selector
+}
+
+fn run(renderer: Renderer) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let selector = backend(renderer);
+    #[cfg(not(target_os = "linux"))]
+    let quit_app = std::sync::Arc::new(std::sync::OnceLock::new());
+    #[cfg(not(target_os = "linux"))]
+    let selector =
+        selector.with_winit_custom_application_handler(window::Watcher::new(quit_app.clone()));
+    selector.select()?;
+    let ui = MainWindow::new()?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()?;
     let view = View(ui.as_weak());
     let task = rt.spawn(async move {
-        let result = bootstrap(view).await;
+        let result = bootstrap(
+            view,
+            renderer,
+            #[cfg(not(target_os = "linux"))]
+            quit_app,
+        )
+        .await;
         if result.is_err() {
             let _ = slint::quit_event_loop();
         }
         result
     });
     slint::run_event_loop_until_quit()?;
+    if cfg!(any(not(target_os = "linux"), feature = "software-renderer"))
+        && let Some(error) = WINDOW_ERROR.lock().unwrap().take()
+    {
+        return Err(error.into());
+    }
     rt.block_on(task)??;
     rt.shutdown_timeout(Duration::from_secs(1));
     Ok(())

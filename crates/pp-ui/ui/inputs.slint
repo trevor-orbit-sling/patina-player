@@ -3,6 +3,13 @@ import { Theme } from "theme.slint";
 import { Glyph, Caption, FocusRing, PreviewState } from "base.slint";
 import { Icons } from "icons.slint";
 
+/// Names of the modifier keys as printed on this system's keyboards.
+export global Keys {
+    out property <bool> mac: Platform.os == OperatingSystemType.macos;
+    out property <string> command: mac ? "⌘" : "Ctrl";
+    out property <string> alt: mac ? "⌥" : "Alt";
+    out property <string> shift: mac ? "⇧" : "Shift";
+}
 export component Keycap inherits Rectangle {
     in property <string> keys;
     in property <color> ink: Theme.roles.on-surface-variant;
@@ -59,7 +66,7 @@ export component Field inherits Rectangle {
                 }
             }
         }
-        if root.search: Keycap { y: (parent.height - self.height) / 2; keys: "Ctrl"; }
+        if root.search: Keycap { y: (parent.height - self.height) / 2; keys: Keys.command; }
         if root.search: Keycap { y: (parent.height - self.height) / 2; keys: "K"; }
     }
 }

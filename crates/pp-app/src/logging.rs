@@ -16,14 +16,10 @@ pub fn directory() -> Option<&'static PathBuf> {
 }
 
 pub fn init(build: crate::BuildInfo) {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")));
-    if let Some(base) = base {
-        let dir = base.join("patina-player/logs");
-        if fs::create_dir_all(&dir).is_ok() {
-            let _ = DIR.set(dir);
-        }
+    if let Some(dir) = pp_desktop::log_dir()
+        && fs::create_dir_all(&dir).is_ok()
+    {
+        let _ = DIR.set(dir);
     }
     let default = if cfg!(debug_assertions) {
         "debug"
