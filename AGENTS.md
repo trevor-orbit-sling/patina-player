@@ -11,7 +11,7 @@ Read `roadmap.md` first. For any UI work also read `design/DESIGN.md` and match 
 - Rust owns network, database, audio, and colour maths. The UI renders state and sends intents.
 - No colour literals in UI code outside the theme token layer.
 - Never contact Trevor's real music server. Use the local Navidrome container (`dev/navidrome/`).
-- Linux only. Fedora 45 is the dev machine.
+- Linux, Windows and macOS (`design/plans/2026-12-28-mac-windows.md`). Fedora 45 is the dev machine.
 - Never run `rm -rf` (or any recursive delete) on a directory you did not create in this task, and never on a runtime/session directory (XDG_RUNTIME_DIR, private D-Bus/compositor dirs): the document portal and other FUSE mounts there point at Trevor's real files. Unmount (`fusermount -u`) and delete only named files you created. Never delete anything outside your worktree.
 - Stay inside the files/crates your task owns. Other agents work in parallel in other worktrees.
 - Commit each working slice on your branch with a clear message. Do not push.

@@ -793,7 +793,7 @@ Design guidance:
 ## Decisions (2026-11-24)
 
 1. **Decoder:** use an existing safe decoder library (Symphonia) for playback. PATINA codecs are not required.
-2. **Platforms:** Linux only.
+2. **Platforms:** Linux first; Mac and Windows releases added by Trevor on 2026-12-28 (`design/plans/2026-12-28-mac-windows.md`).
 3. **Real server writes:** off until Trevor enables them per server. Development uses the local Navidrome container.
 4. **Design:** DESIGN.md + master.html approved by Trevor (2026-11-24). Integrated, themed title bar.
 6. **Omarchy:** supported release target with an "Omarchy theme" colour source (Trevor, 2026-11-24). Trevor will get an Omarchy machine for the final hands-on check.
