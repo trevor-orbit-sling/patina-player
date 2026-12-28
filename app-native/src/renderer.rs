@@ -19,7 +19,7 @@ use std::{
     process::{Child, Command, Stdio, exit},
     rc::Rc,
     sync::{
-        OnceLock,
+        Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -46,7 +46,8 @@ const OPENING: &str = "opening";
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 static CHOSEN: OnceLock<Renderer> = OnceLock::new();
-static OPENED: AtomicBool = AtomicBool::new(false);
+/// The note before this start, while a failure to open the window can still be OpenGL's fault.
+static BEFORE: Mutex<Option<Option<String>>> = Mutex::new(None);
 static DRAWN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,10 +202,16 @@ pub fn opening(ui: &MainWindow) {
     if cfg!(any(not(target_os = "linux"), feature = "software-renderer")) {
         end_without_window(ui);
     }
+}
+
+/// Call on the main thread just before the event loop. Slint makes the window, still hidden, as
+/// soon as the loop starts. That can be long before the profile is open and `opening` is called.
+pub fn starting() {
     if !FALLBACK {
         return;
     }
-    OPENED.store(true, Ordering::Relaxed);
+    let before = note().and_then(|path| fs::read_to_string(path).ok());
+    *BEFORE.lock().unwrap() = Some(before);
     if CHOSEN.get() == Some(&Renderer::OpenGl) {
         write_note(OPENING);
     }
@@ -218,6 +225,21 @@ pub fn opening(ui: &MainWindow) {
             recover(&info.to_string());
         }
     }));
+}
+
+/// Call when the event loop ended without a window failure. A start that never drew, because it
+/// handed its command to a running Patina or could not open the profile, says nothing about OpenGL.
+pub fn ended() {
+    let before = BEFORE.lock().unwrap().take();
+    if DRAWN.load(Ordering::Relaxed) || CHOSEN.get() != Some(&Renderer::OpenGl) {
+        return;
+    }
+    if let (Some(before), Some(path)) = (before, note()) {
+        let _ = match before {
+            Some(text) => fs::write(path, text),
+            None => fs::remove_file(path),
+        };
+    }
 }
 
 /// Call for each redraw request. The first one that completes proves the renderer works.
@@ -243,7 +265,8 @@ pub fn redraw() {
 /// Handle a failure that stopped the window from opening. Does not return if another process
 /// takes over. Later failures, and failures before the window, are left to the caller.
 pub fn recover(error: &str) {
-    if !FALLBACK || !OPENED.load(Ordering::Relaxed) || DRAWN.load(Ordering::Relaxed) {
+    let armed = BEFORE.try_lock().is_ok_and(|before| before.is_some());
+    if !FALLBACK || !armed || DRAWN.load(Ordering::Relaxed) {
         return;
     }
     if CHOSEN.get() == Some(&Renderer::OpenGl) {

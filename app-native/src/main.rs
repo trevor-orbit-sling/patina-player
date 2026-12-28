@@ -221,12 +221,14 @@ fn run(renderer: Renderer) -> Result<(), Box<dyn std::error::Error + Send + Sync
         }
         result
     });
+    renderer::starting();
     slint::run_event_loop_until_quit()?;
     if cfg!(any(not(target_os = "linux"), feature = "software-renderer"))
         && let Some(error) = WINDOW_ERROR.lock().unwrap().take()
     {
         return Err(error.into());
     }
+    renderer::ended();
     rt.block_on(task)??;
     rt.shutdown_timeout(Duration::from_secs(1));
     Ok(())

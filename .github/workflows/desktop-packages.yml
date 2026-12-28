@@ -101,6 +101,9 @@ jobs:
           # Any 64-bit Intel or AMD processor can run the target's default instruction set, so no target-cpu here.
           # The static C runtime means nobody has to install the Visual C++ redistributable.
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+          # Releases keep the full optimisation in Cargo.toml. Branch packages build sooner without it.
+          CARGO_PROFILE_RELEASE_LTO: ${{ inputs.version && 'true' || 'thin' }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ inputs.version && 1 || 16 }}
         run: cargo build --release --locked --target x86_64-pc-windows-msvc -p patina-player-native
       - name: Collect the program
         run: |

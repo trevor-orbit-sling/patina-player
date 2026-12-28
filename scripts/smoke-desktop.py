@@ -91,6 +91,8 @@ def launch(exe: Path, proof: Path, name: str, **extra: str) -> None:
                     if app.poll() is not None:
                         raise SmokeFailure(f"The app exited early with status {app.returncode}")
                     if time.monotonic() > deadline:
+                        # An error message on the screen explains more than a missing frame.
+                        capture(proof / f"{name}-failed.png")
                         raise SmokeFailure(problem)
                     time.sleep(0.5)
 
@@ -103,11 +105,15 @@ def launch(exe: Path, proof: Path, name: str, **extra: str) -> None:
                 raise SmokeFailure(f"The app exited after its first frame with status {app.returncode}")
         finally:
             if app.poll() is None:
-                app.kill()
+                if os.name == "nt":
+                    # The first start runs the app in a second process.
+                    subprocess.run(["taskkill", "/PID", str(app.pid), "/T", "/F"], check=False, timeout=30)
+                else:
+                    app.kill()
             app.wait(timeout=30)
-            if os.name == "nt":
-                wait_until_unused(exe)
             print(f"--- {name}: output of the app ---\n{log.read_text(errors='replace')}--- end ---", flush=True)
+    if os.name == "nt":
+        wait_until_unused(exe)
     print(f"{name}: first frame drawn and window painted", flush=True)
 
 
