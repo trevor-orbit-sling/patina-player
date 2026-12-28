@@ -188,8 +188,17 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
     };
     let index = FONTS.iter().position(|&f| f == font).unwrap_or(0);
     theme.set_font_ui(if index == 0 {
-        // Slint's own default on Windows is Arial.
-        if cfg!(windows) { "Segoe UI" } else { "" }.into()
+        // Slint's own defaults are Arial on Windows and Helvetica on macOS. Helvetica loses the
+        // dots of its letters at small sizes there, and Slint cannot draw Apple's system font
+        // well, so the bundled Inter stands in for it.
+        if cfg!(windows) {
+            "Segoe UI"
+        } else if cfg!(target_os = "macos") {
+            "Inter"
+        } else {
+            ""
+        }
+        .into()
     } else {
         fonts.get_names().row_data(index).unwrap_or_default()
     });
