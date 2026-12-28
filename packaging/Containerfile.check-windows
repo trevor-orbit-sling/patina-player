@@ -1,0 +1,20 @@
+# Type-checks the player for Windows on a Linux machine. Used by scripts/check-windows.sh only;
+# release builds use MSVC on a Windows runner.
+FROM docker.io/library/debian:trixie-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    RUSTUP_HOME=/opt/rustup \
+    PATH=/opt/cargo/bin:$PATH
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl gcc libc6-dev make \
+      gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+ARG RUST_TOOLCHAIN
+RUN test -n "$RUST_TOOLCHAIN" \
+    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | CARGO_HOME=/opt/cargo sh -s -- \
+      -y --no-modify-path --profile minimal --component clippy \
+      --default-toolchain "$RUST_TOOLCHAIN" --target x86_64-pc-windows-gnu
+
+WORKDIR /work
