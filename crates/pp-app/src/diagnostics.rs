@@ -28,7 +28,12 @@ impl Default for BuildInfo {
 pub use crate::logging::directory as log_directory;
 pub use crate::logging::init as init_logging;
 
+/// Memory per process, from Linux's process files. Other systems report nothing, which the
+/// shell shows as "Not reported", rather than a number that means something else.
 fn process_memory() -> Vec<Value> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
     let mut pending = vec![std::process::id()];
     let mut result = Vec::new();
     while let Some(pid) = pending.pop() {
@@ -76,11 +81,7 @@ fn log_tail(lines: usize) -> Result<Vec<String>, String> {
 
 fn log_open_folder() -> Result<(), String> {
     let dir = crate::logging::directory().ok_or("No state directory")?;
-    std::process::Command::new("xdg-open")
-        .arg(dir)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    pp_desktop::open(dir).map_err(|e| e.to_string())
 }
 
 pub fn frontend_log(level: String, message: String) {

@@ -206,6 +206,8 @@ async fn scan(app: &App, id: i64, paths: Vec<PathBuf>) {
     let task = std::thread::Builder::new()
         .name("patina-folder-scan".into())
         .spawn(move || {
+            // macOS and Windows have no safe way to lower one thread's priority.
+            #[cfg(target_os = "linux")]
             let _ = rustix::process::nice(10);
             let library = &worker.core.accounts.library;
             let result = (|| {
@@ -296,7 +298,13 @@ impl LocalApi<'_> {
         if !path.is_absolute() {
             return Err(Failure::new(
                 "folder",
-                "Enter an absolute folder path, such as /home/user/Music.",
+                if cfg!(windows) {
+                    r"Enter an absolute folder path, such as C:\Users\user\Music."
+                } else if cfg!(target_os = "macos") {
+                    "Enter an absolute folder path, such as /Users/user/Music."
+                } else {
+                    "Enter an absolute folder path, such as /home/user/Music."
+                },
             ));
         }
         let app = self.0;
