@@ -103,6 +103,9 @@ def launch(exe: Path, proof: Path, name: str, **extra: str) -> None:
             time.sleep(3)
             if app.poll() is not None:
                 raise SmokeFailure(f"The app exited after its first frame with status {app.returncode}")
+            # The first capture can catch the window while it is still fading in.
+            if not window_painted(before, capture(proof / f"{name}.png")):
+                raise SmokeFailure("The window was gone 3 seconds after it was painted")
         finally:
             if app.poll() is None:
                 if os.name == "nt":

@@ -70,7 +70,20 @@ impl From<DesktopSettings> for DesktopHints {
     }
 }
 
+fn apply_settings(app: &App, settings: DesktopSettings) {
+    let hints = DesktopHints::from(settings);
+    app.publish(Event::ButtonLayout(hints.button_layout.clone()));
+    app.core.theme.update_hints(app, hints);
+}
+
 fn watch_portal(app: &App) {
+    // Windows and macOS answer at once, so the window can open in the right colours. On Linux
+    // the desktop portal may take a while, or have to start first.
+    if cfg!(not(target_os = "linux"))
+        && let Ok(settings) = pp_desktop::desktop_settings()
+    {
+        apply_settings(app, settings);
+    }
     let app = Arc::downgrade(&app.core);
     std::thread::spawn(move || {
         let changes = pp_desktop::watch_desktop_settings();
@@ -78,9 +91,7 @@ fn watch_portal(app: &App) {
             let Some(app) = app.upgrade().map(|core| App { core }) else {
                 return false;
             };
-            let hints = DesktopHints::from(settings);
-            app.publish(Event::ButtonLayout(hints.button_layout.clone()));
-            app.core.theme.update_hints(&app, hints);
+            apply_settings(&app, settings);
             true
         };
         if let Ok(settings) = pp_desktop::desktop_settings() {
