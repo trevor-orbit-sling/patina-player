@@ -49,3 +49,10 @@ pp-desktop: Desktop::start / update / seeked / forward, choose_music_folder, des
 directories: Linux XDG paths unchanged; Windows %APPDATA% / %LOCALAPPDATA%;
             macOS ~/Library/Application Support, Caches, Logs. PATINA_CONFIG_DIR wins everywhere.
 ```
+
+## Trevor's decisions (2026-12-28)
+- Benchy may push `work/mac-windows` to the public repository so GitHub can build and test it. Tags, releases and
+  merging to `main` are not covered by this approval.
+- The first builds are an unsigned beta. Signing can follow later.
+- Trevor can test on a Mac running macOS. No Windows PC is available, so Windows sound and media keys stay
+  unproven until someone tests them; the release notes must say so.
