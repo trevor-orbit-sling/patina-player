@@ -81,4 +81,4 @@ jobs:
       - name: Lint native app and crates
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test native app and crates
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --no-fail-fast

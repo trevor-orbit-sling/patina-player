@@ -65,6 +65,47 @@ async fn policy_and_authentication() {
             .all(|key| !query.contains_key(*key))
     );
 }
+/// Answers every HTTPS request with a short page. `openssl s_server` closes the connection
+/// differently between systems, which some HTTP clients report as a failed request.
+fn tls_server(cert: Vec<u8>, key: Vec<u8>) -> String {
+    use rustls::{ServerConfig, ServerConnection, Stream, pki_types::PrivatePkcs8KeyDer};
+    use std::{
+        io::{Read, Write},
+        sync::Arc,
+    };
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.into()], PrivatePkcs8KeyDer::from(key).into())
+        .unwrap();
+    let config = Arc::new(config);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut socket in listener.incoming().flatten() {
+            let mut connection = ServerConnection::new(config.clone()).unwrap();
+            let mut tls = Stream::new(&mut connection, &mut socket);
+            let mut request = Vec::new();
+            let mut buffer = [0; 1024];
+            // A client that refuses the certificate ends the handshake, which is an error here.
+            while let Ok(count @ 1..) = tls.read(&mut buffer) {
+                request.extend_from_slice(&buffer[..count]);
+                if request.windows(4).any(|end| end == b"\r\n\r\n") {
+                    let _ = tls.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi",
+                    );
+                    tls.conn.send_close_notify();
+                    let _ = tls.flush();
+                    break;
+                }
+            }
+        }
+    });
+    url
+}
+
 #[tokio::test]
 async fn certificate_failure_reports_leaf_and_accepts_only_exact_pin() {
     let tmp = tempfile::tempdir().unwrap();
@@ -98,34 +139,15 @@ async fn certificate_failure_reports_leaf_and_accepts_only_exact_pin() {
         .unwrap()
         .stdout;
     use sha2::{Digest, Sha256};
-    let expected = format!("{:x}", Sha256::digest(der));
-    let addr = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
-    let mut child = Command::new("openssl")
+    let expected = format!("{:x}", Sha256::digest(&der));
+    let key = Command::new("openssl")
         .current_dir(tmp.path())
-        .args([
-            "s_server",
-            "-accept",
-            &addr.to_string(),
-            "-cert",
-            "cert.pem",
-            "-key",
-            "key.pem",
-            "-www",
-        ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let url = format!("https://{addr}");
-    for _ in 0..100 {
-        if std::net::TcpStream::connect(addr).is_ok() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+        .args(["pkcs8", "-topk8", "-nocrypt", "-in", "key.pem"])
+        .args(["-outform", "DER"])
+        .output()
+        .unwrap()
+        .stdout;
+    let url = tls_server(der, key);
     let rejected = local(&url, "unused", AuthMode::SaltedToken, None)
         .ping()
         .await;
@@ -140,8 +162,6 @@ async fn certificate_failure_reports_leaf_and_accepts_only_exact_pin() {
     let changed = local(&url, "unused", AuthMode::SaltedToken, Some("0".repeat(64)))
         .ping()
         .await;
-    child.kill().ok();
-    child.wait().unwrap();
     for result in [rejected, changed] {
         assert!(
             matches!(&result, Err(Error::Certificate{fingerprint}) if fingerprint==&expected),
