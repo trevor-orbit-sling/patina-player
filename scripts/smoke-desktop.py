@@ -74,13 +74,13 @@ def window_painted(before: tuple[int, int, list[bytes]], after: tuple[int, int, 
     return len(changed) > len(after[2]) // 10 and len(set(changed)) >= 8
 
 
-def launch(exe: Path, proof: Path, name: str) -> None:
+def launch(exe: Path, proof: Path, name: str, **extra: str) -> None:
     """Start the app, wait for its first frame and a painted window, then stop it."""
     log = proof / f"{name}.log"
     before = capture(proof / f"{name}-before.png")
     with tempfile.TemporaryDirectory(prefix="patina-smoke-", ignore_cleanup_errors=True) as profile:
         env = {**os.environ, "PATINA_CONFIG_DIR": str(Path(profile) / "config"), "PATINA_FRAME_PROBE": "1",
-               "RUST_BACKTRACE": "1"}
+               "RUST_BACKTRACE": "1", **extra}
         # A Windows program without a console still writes to a stderr handle it is given.
         with log.open("wb") as stderr:
             app = subprocess.Popen([str(exe)], stdin=subprocess.DEVNULL, stdout=stderr, stderr=stderr, env=env)
@@ -105,6 +105,8 @@ def launch(exe: Path, proof: Path, name: str) -> None:
             if app.poll() is None:
                 app.kill()
             app.wait(timeout=30)
+            if os.name == "nt":
+                wait_until_unused(exe)
             print(f"--- {name}: output of the app ---\n{log.read_text(errors='replace')}--- end ---", flush=True)
     print(f"{name}: first frame drawn and window painted", flush=True)
 
@@ -114,6 +116,20 @@ def note(message: str, level: str = "notice") -> None:
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as file:
             file.write(f"- {message}\n")
+
+
+def wait_until_unused(exe: Path) -> None:
+    """On its first start the app may run in a second process, which closes just after the first."""
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            # Windows refuses to open a running program for writing.
+            exe.open("r+b").close()
+            return
+        except PermissionError:
+            if time.monotonic() > deadline:
+                raise SmokeFailure("The app was still running 30 seconds after it was stopped") from None
+            time.sleep(0.5)
 
 
 def wait_until_gone(path: Path) -> None:
@@ -139,20 +155,16 @@ def smoke_windows(package: Path, proof: Path, mesa: Path | None) -> None:
 
     added = []
     try:
-        try:
-            launch(folder / f"{EXE}.exe", proof, "windows")
-            note("Windows: the installed app drew its first window with the system's own graphics driver.")
-        except SmokeFailure as failure:
-            if mesa is None:
-                raise
-            # Hosted runners have no graphics card, and Windows alone offers only OpenGL 1.1. Say so and
-            # try again with Mesa's software driver beside the installed app. It is never part of the package.
-            note(f"Windows: the app did not start with the runner's own OpenGL ({failure}). "
-                 "Trying again with Mesa's software driver; see windows.log for the first attempt.", "warning")
+        # As installed: OpenGL if this system has it, otherwise the app's own software renderer.
+        launch(folder / f"{EXE}.exe", proof, "windows")
+        note("Windows: the installed app drew its first window, with OpenGL or its software fallback.")
+        if mesa is not None:
+            # Hosted runners have no graphics card, so Mesa stands in for a graphics driver. It is never
+            # part of the package. If OpenGL fails here, the app replaces itself, which counts as an early exit.
             for dll in mesa.glob("*.dll"):
                 added.append(Path(shutil.copy2(dll, folder)))
-            launch(folder / f"{EXE}.exe", proof, "windows-mesa")
-            note("Windows: the installed app drew its first window with Mesa's software OpenGL.")
+            launch(folder / f"{EXE}.exe", proof, "windows-opengl", PATINA_RENDERER="opengl")
+            note("Windows: the installed app drew its first window with OpenGL, using Mesa's software driver.")
     finally:
         for dll in added:
             dll.unlink()
@@ -198,7 +210,7 @@ def main() -> None:
     parser.add_argument("system", choices=("windows", "macos"))
     parser.add_argument("package", type=Path)
     parser.add_argument("proof", type=Path, help="folder for screenshots and logs")
-    parser.add_argument("--mesa", type=Path, help="Windows: folder with Mesa's OpenGL DLLs, tried if the system's fails")
+    parser.add_argument("--mesa", type=Path, help="Windows: folder with Mesa's OpenGL DLLs, used to test OpenGL")
     args = parser.parse_args()
     args.proof.mkdir(parents=True, exist_ok=True)
     proof = args.proof.resolve()

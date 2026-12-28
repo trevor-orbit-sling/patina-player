@@ -207,7 +207,8 @@ def main() -> None:
     modes.add_argument("--sign-only", action="store_true", help="checksum, sign and verify already staged bundles")
     args = parser.parse_args()
     arches = args.arch or [platform.machine()]
-    if len(set(arches)) != len(arches) or any(arch not in DEB_ARCH for arch in arches):
+    # Setting the version also runs on Windows and macOS, which name their processors differently.
+    if not args.prepare_only and (len(set(arches)) != len(arches) or any(arch not in DEB_ARCH for arch in arches)):
         parser.error("unsupported or duplicate architecture")
     if len(arches) != 1 and not args.sign_only:
         parser.error("only --sign-only accepts multiple architectures")
