@@ -1,4 +1,4 @@
-//! Account metadata lives in the mirror. The verified secret only lives in Secret Service.
+//! Account metadata lives in the mirror. The verified secret only lives in the system's password store.
 use crate::{App, Event};
 use pp_library::{CancellationToken, Library, Progress, Server, SyncMode, local::SOURCE_ID};
 use pp_subsonic::{AuthMode, Client, ConnectionOptions, Error, Secret, SecretService, ServerInfo};

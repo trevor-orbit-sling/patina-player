@@ -45,7 +45,7 @@ pub enum Error {
     PlainHttp,
     #[error("Server writes are disabled for this account.")]
     WriteDenied,
-    #[error("Could not access the account in Secret Service.")]
+    #[error("Could not access the account in the system's password store.")]
     Keyring,
     #[error("Enter an API key issued by this server.")]
     ApiKeyRequired,
@@ -597,7 +597,11 @@ impl Client {
                 let container = if format == "opus" { "ogg" } else { format };
                 let profile = serde_json::json!({
                     "name": "Patina Player",
-                    "platform": "Linux",
+                    "platform": match std::env::consts::OS {
+                        "windows" => "Windows",
+                        "macos" => "macOS",
+                        _ => "Linux",
+                    },
                     "maxAudioBitrate": 192000,
                     "maxTranscodingAudioBitrate": 192000,
                     "directPlayProfiles": [],

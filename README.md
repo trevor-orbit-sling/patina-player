@@ -64,7 +64,7 @@ Releases that offer Windows and macOS list the two files below next to the Linux
 
 - **Windows** says "Windows protected your PC". Choose **More info**, then **Run anyway**. If Smart App Control is on, Windows 11 blocks unsigned apps and offers no way past.
 - **macOS** says it could not verify Patina Player. Close that message, open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** and confirm. macOS then asks whether Patina may find devices on your local network. Allow it if your music server or speakers are on your home network. After an update, macOS can ask for these permissions again because the app is unsigned.
-- Patina needs a graphics driver with OpenGL. Windows on a virtual machine or without its graphics driver may not have one.
+- On Windows without a working OpenGL graphics driver, Patina switches to a simpler drawing mode without rounded cover corners, shadows and some animations. To choose yourself, set the environment variable `PATINA_RENDERER` to `opengl` or `software`.
 - To uninstall on Windows, use **Settings → Apps → Installed apps**. On macOS, move Patina Player from Applications to the Bin. Your settings stay on the computer.
 
 ## Build from source

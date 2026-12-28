@@ -32,14 +32,6 @@ tempfile = "3"
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["process"] }
 
-# pp-subsonic keeps passwords through keyring. Without a store for the system, keyring only
-# remembers them until Patina closes, so these turn on Credential Manager and Keychain.
-[target.'cfg(windows)'.dependencies]
-keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
-
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread"] }
 

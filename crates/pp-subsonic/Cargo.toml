@@ -23,6 +23,14 @@ regex = "1"
 html5ever = "0.39"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
+# Without a store for the system, keyring only remembers passwords until Patina closes, so these
+# turn on Credential Manager and Keychain.
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+
 [dev-dependencies]
 tokio = { version = "1", features = ["macros","rt-multi-thread"] }
 tempfile = "3"
