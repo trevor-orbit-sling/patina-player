@@ -52,6 +52,9 @@ impl WaveformCache {
         thread::Builder::new()
             .name("pp-audio-waveform".into())
             .spawn(move || {
+                // Only Linux applies this to one thread. On macOS it would slow the
+                // whole process, audio included.
+                #[cfg(target_os = "linux")]
                 let _ = rustix::process::nice(10);
                 while let Ok(job) = receive.recv() {
                     if !read_entry(&job.path).is_ok_and(|entry| entry.is_some())
@@ -154,10 +157,11 @@ impl Waveform {
                     .flat_map(|bucket| [bucket.peak, bucket.rms]),
             );
             file.write_all(&bytes)?;
-            fs::rename(&temporary, path)
+            drop(file);
+            crate::files::replace(&temporary, path)
         })();
         if result.is_err() {
-            let _ = fs::remove_file(&temporary);
+            let _ = crate::files::remove(&temporary);
         }
         result
     }

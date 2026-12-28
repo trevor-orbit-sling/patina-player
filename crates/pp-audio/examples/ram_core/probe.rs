@@ -1,6 +1,3 @@
-//! Headless Rust-only memory probe. Run against a worktree-local COPY of the dev mirror.
-#![forbid(unsafe_code)]
-
 #[cfg(all(debug_assertions, feature = "ram-instrumentation"))]
 #[global_allocator]
 static ALLOC: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
@@ -57,7 +54,7 @@ fn sample(phase: &str, start: Instant) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+pub fn run() -> Result<(), Box<dyn Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()?;

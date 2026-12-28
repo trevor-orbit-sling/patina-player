@@ -15,7 +15,7 @@ use reqwest::header::{
 use reqwest::{StatusCode, redirect};
 use sha2::{Digest, Sha256};
 
-use crate::{Download, Source, SourceReader, Waveform, WaveformCache};
+use crate::{Download, Source, SourceReader, Waveform, WaveformCache, files};
 
 pub use reqwest::{Url, header};
 
@@ -149,11 +149,7 @@ impl Disk {
             files: HashMap::new(),
             lru: BTreeSet::new(),
         };
-        match fs::remove_file(dir.join(".incoming")) {
-            Ok(()) => (),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => (),
-            Err(err) => return Err(err),
-        }
+        files::remove(&dir.join(".incoming"))?;
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             if !entry.file_type()?.is_file() {
@@ -186,11 +182,7 @@ impl Disk {
         while self.bytes > max {
             let (used, name) = self.lru.first().expect("indexed cache bytes").clone();
             let path = self.dir.join(&name);
-            match fs::remove_file(path) {
-                Ok(()) => (),
-                Err(err) if err.kind() == io::ErrorKind::NotFound => (),
-                Err(err) => return Err(err),
-            }
+            files::remove(&path)?;
             let (_, size) = self.files.remove(&name).expect("indexed LRU entry");
             self.lru.remove(&(used, name));
             self.bytes -= size;
@@ -207,7 +199,7 @@ impl Disk {
         let Some(&(_, size)) = self.files.get(name) else {
             return Ok(None);
         };
-        let mut file = File::open(self.dir.join(name))?;
+        let mut file = files::open_touchable(&self.dir.join(name))?;
         if !(HEADER_SIZE..=PAGE + HEADER_SIZE).contains(&size) || file.metadata()?.len() != size {
             return Err(invalid("invalid cached range size"));
         }
@@ -238,7 +230,8 @@ impl Disk {
             file.write_all(&[u8::from(page.ranged)])?;
             file.write_all(&page.data)?;
             let modified = file.metadata()?.modified()?;
-            fs::rename(&path, self.dir.join(&name))?;
+            drop(file);
+            files::replace(&path, &self.dir.join(&name))?;
             Ok(modified)
         };
         match save() {
@@ -247,7 +240,7 @@ impl Disk {
                 Ok(())
             }
             Err(err) => {
-                let _ = fs::remove_file(path);
+                let _ = files::remove(&path);
                 Err(err)
             }
         }
@@ -305,11 +298,21 @@ impl StreamSource {
     }
 
     fn store(&self, start: u64, page: &Page) -> io::Result<()> {
-        self.cache
+        let stored = self
+            .cache
             .inner
             .lock()
             .unwrap()
-            .store(self.name(start), page)?;
+            .store(self.name(start), page);
+        match stored {
+            Ok(()) => (),
+            // The caller has the bytes, so playback goes on without this cache entry.
+            Err(error) if files::is_busy(&error) => {
+                tracing::debug!(%error, "audio cache file is in use");
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        }
         if let Some(total) = page.total {
             self.request_waveform_if_complete(total);
         }

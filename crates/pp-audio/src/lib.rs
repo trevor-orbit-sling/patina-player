@@ -1,4 +1,4 @@
-//! Streaming decode, gapless queueing, and Linux audio output.
+//! Streaming decode, gapless queueing, and audio output.
 //!
 //! Call [Player::pump] on a worker while [Output::render] runs on the device
 //! thread, or use [DeviceOutput::pump] for cpal playback and device recovery.
@@ -20,15 +20,17 @@
 //! and give the item a stable [QueueItem::waveform_key].
 //!
 //! The playback tests generate fixtures with FFmpeg (including libmp3lame,
-//! libvorbis and libopus). Device builds need the ALSA and PipeWire headers
-//! and libclang for the PipeWire bindings. HTTPS uses native TLS with the
-//! system trust store on Linux.
+//! libvorbis and libopus). Output goes through PipeWire (or ALSA) on Linux, WASAPI
+//! on Windows and CoreAudio on macOS. Linux builds need the ALSA and PipeWire
+//! headers and libclang for the PipeWire bindings. HTTPS uses rustls with the
+//! system trust store.
 #![forbid(unsafe_code)]
 
 mod cache;
 mod decoder;
 mod dsp;
 mod events;
+mod files;
 mod gain;
 mod lyrics;
 mod output;

@@ -15,6 +15,7 @@ use tempfile::TempDir;
 
 #[path = "playback/engine.rs"]
 mod engine;
+#[cfg(target_os = "linux")]
 #[path = "playback/pipewire.rs"]
 mod pipewire;
 #[path = "playback/range.rs"]

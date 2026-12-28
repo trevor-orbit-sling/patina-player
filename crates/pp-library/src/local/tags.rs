@@ -1,4 +1,4 @@
-use super::{Stamp, identity};
+use super::{Stamp, identity, paths::bytes};
 use lofty::{
     config::ParseOptions,
     file::{AudioFile, TaggedFile, TaggedFileExt},
@@ -111,7 +111,7 @@ pub(super) fn track(
             "untitled",
             &[
                 album_ref.id.as_bytes(),
-                path.parent().unwrap_or(path).as_os_str().as_encoded_bytes(),
+                &bytes(path.parent().unwrap_or(path)),
             ],
         ),
     };
@@ -150,7 +150,7 @@ pub(super) fn track(
         .and_then(|value| OffsetDateTime::from(value).format(&Rfc3339).ok());
     TaggedTrack {
         track: Track {
-            id: identity("track", &[path.as_os_str().as_encoded_bytes()]),
+            id: identity("track", &[&bytes(path)]),
             title,
             artist: Some(artist.name.clone()),
             artist_id: Some(artist.id.clone()),

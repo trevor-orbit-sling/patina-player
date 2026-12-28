@@ -49,3 +49,13 @@ pp-desktop: Desktop::start / update / seeked / forward, choose_music_folder, des
 directories: Linux XDG paths unchanged; Windows %APPDATA% / %LOCALAPPDATA%;
             macOS ~/Library/Application Support, Caches, Logs. PATINA_CONFIG_DIR wins everywhere.
 ```
+
+## Trevor's decisions (2026-12-28)
+- Benchy may push `work/mac-windows` to the public repository so GitHub can build and test it. Tags, releases and
+  merging to `main` are not covered by this approval.
+- The first builds are an unsigned beta. Signing can follow later.
+- Trevor tests on a Mac running macOS. A friend of his tests on a Windows PC. Until each has reported back, sound and
+  media keys on that system stay unproven and the release notes must say so.
+- Windows compatibility should be broad: Windows 10 and 11, any 64-bit Intel or AMD processor. No CPU features beyond
+  baseline x86-64 without a runtime check, no separate Visual C++ runtime install, and a usable result (fallback or
+  clear message) when the graphics driver has no suitable OpenGL. ARM Windows is out of scope for the first build.

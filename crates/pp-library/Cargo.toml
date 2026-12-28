@@ -20,9 +20,12 @@ thiserror = "2"
 tracing = "0.1"
 lofty = "0.25.5"
 rayon = "1"
-rustix = { version = "1", features = ["process"] }
+dunce = "1"
 walkdir = "2"
 time = { version = "0.3", features = ["formatting"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
