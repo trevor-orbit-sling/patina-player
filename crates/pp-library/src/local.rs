@@ -1,19 +1,20 @@
 //! Music folders share the offline source namespace and FTS indices with server libraries.
+mod paths;
 mod projection;
 mod tags;
 
 use crate::{CancellationToken, Error, Library, Reader, Result};
+use paths::{bytes, path};
 use rayon::prelude::*;
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeSet, HashMap},
-    ffi::OsString,
     fs::{self, Metadata},
     io::{self, Read},
-    os::unix::{ffi::OsStringExt, fs::MetadataExt},
     path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use walkdir::WalkDir;
 
@@ -52,12 +53,18 @@ struct Stamp {
 impl Stamp {
     fn from(metadata: &Metadata) -> Self {
         Self {
-            mtime: metadata
-                .mtime()
-                .saturating_mul(1_000_000_000)
-                .saturating_add(metadata.mtime_nsec()),
+            mtime: metadata.modified().map_or(0, unix_nanos),
             size: metadata.len() as i64,
         }
+    }
+}
+
+/// Stored in existing libraries, so it must not change.
+fn unix_nanos(time: SystemTime) -> i64 {
+    let nanos = |duration: Duration| i64::try_from(duration.as_nanos()).unwrap_or(i64::MAX);
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(after) => nanos(after),
+        Err(before) => -nanos(before.duration()),
     }
 }
 
@@ -119,14 +126,6 @@ impl Record {
 
 type FolderCover = (String, Vec<u8>);
 
-fn bytes(path: &Path) -> &[u8] {
-    path.as_os_str().as_encoded_bytes()
-}
-
-fn path(raw: Vec<u8>) -> PathBuf {
-    OsString::from_vec(raw).into()
-}
-
 fn identity(kind: &str, parts: &[&[u8]]) -> String {
     let mut hash = Sha256::new();
     for part in parts {
@@ -140,7 +139,7 @@ fn asset_id(path: &Path, stamp: Stamp) -> String {
     identity(
         "cover",
         &[
-            bytes(path),
+            &bytes(path),
             &stamp.mtime.to_le_bytes(),
             &stamp.size.to_le_bytes(),
         ],
@@ -157,7 +156,8 @@ fn check(cancel: &CancellationToken) -> Result<()> {
 
 impl Library {
     pub fn add_local_folder(&self, path: &Path) -> Result<Folder> {
-        let path = path.canonicalize()?;
+        // Without the \\?\ prefix that Windows adds, unless the path needs it.
+        let path = dunce::canonicalize(path)?;
         fs::read_dir(&path)?;
         let mut db = self.writer()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -214,7 +214,7 @@ impl Library {
         cancel: &CancellationToken,
         progress: impl Fn(Progress) + Sync,
     ) -> Result<ScanReport> {
-        let paths = compact_paths(&folder.path, paths);
+        let scopes = compact_paths(&folder.path, paths);
         if !folder.path.is_dir() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -226,12 +226,14 @@ impl Library {
         let mut files = HashMap::new();
         let mut covers = HashMap::new();
         let db = self.reader()?.db;
-        for scope in &paths {
+        for scope in &scopes {
             check(cancel)?;
             old.extend(records(&db, folder.id, scope)?);
             for entry in WalkDir::new(scope)
                 .follow_links(false)
                 .follow_root_links(false)
+                .into_iter()
+                .filter_entry(|entry| !paths::in_system_dir(&folder.path, entry.path()))
             {
                 check(cancel)?;
                 let entry = match entry {
@@ -270,6 +272,9 @@ impl Library {
             .num_threads(3)
             .thread_name(|id| format!("patina-tags-{id}"))
             .start_handler(|_| {
+                // Only Linux applies this to one thread. On macOS it would slow the
+                // whole process, audio included.
+                #[cfg(target_os = "linux")]
                 let _ = rustix::process::nice(10);
             })
             .build()
@@ -341,7 +346,7 @@ impl Library {
                      cover=excluded.cover,art_path=excluded.art_path",
             )?
             .execute(params![
-                identity("track", &[bytes(path)]),
+                identity("track", &[&bytes(path)]),
                 folder.id,
                 bytes(path),
                 record.stamp.mtime,
@@ -400,7 +405,7 @@ fn compact_paths(root: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
     }
     let ordered: BTreeSet<_> = paths
         .iter()
-        .filter(|path| path.starts_with(root))
+        .filter(|path| path.starts_with(root) && !paths::in_system_dir(root, path))
         .map(|path| {
             if path != root && tags::is_cover(path) {
                 path.parent().unwrap_or(root)
@@ -426,18 +431,13 @@ fn records(
     folder: i64,
     scope: &Path,
 ) -> Result<HashMap<PathBuf, Record>> {
-    let mut prefix = bytes(scope).to_vec();
-    if !prefix.ends_with(b"/") {
-        prefix.push(b'/');
-    }
-    let mut upper = prefix.clone();
-    *upper.last_mut().expect("path prefix ends in a slash") = b'0';
+    let (lower, upper) = paths::descendants(scope);
     let mut stmt = db.prepare_cached(
         "SELECT path,mtime,size,album,data,embedded,cover,art_path FROM local_files
          WHERE folder=?1 AND (path=?2 OR (path>=?3 AND path<?4))",
     )?;
     Ok(stmt
-        .query_map(params![folder, bytes(scope), prefix, upper], |r| {
+        .query_map(params![folder, bytes(scope), lower, upper], |r| {
             Ok((
                 path(r.get(0)?),
                 Record {
@@ -484,7 +484,7 @@ fn folder_cover(dir: &Path) -> Result<Option<FolderCover>> {
     covers.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
     Ok(covers
         .first()
-        .map(|(path, stamp)| (asset_id(path, *stamp), bytes(path).to_vec())))
+        .map(|(path, stamp)| (asset_id(path, *stamp), bytes(path).into_owned())))
 }
 
 fn delete_track(tx: &Transaction<'_>, folder: i64, path: &Path) -> Result<()> {
@@ -594,4 +594,45 @@ pub fn read_small(path: &Path, limit: usize) -> Result<Option<Vec<u8>>> {
         .take(limit as u64 + 1)
         .read_to_end(&mut data)?;
     Ok((data.len() <= limit).then_some(data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stored_times_are_signed_unix_nanoseconds() {
+        let offset = Duration::new(1_700_000_000, 123_456_700);
+        assert_eq!(unix_nanos(UNIX_EPOCH + offset), 1_700_000_000_123_456_700);
+        assert_eq!(unix_nanos(UNIX_EPOCH - offset), -1_700_000_000_123_456_700);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let file = tempfile::NamedTempFile::new().unwrap();
+            for time in [UNIX_EPOCH + offset, UNIX_EPOCH - offset] {
+                file.as_file().set_modified(time).unwrap();
+                let metadata = file.as_file().metadata().unwrap();
+                assert_eq!(
+                    Stamp::from(&metadata).mtime,
+                    metadata.mtime() * 1_000_000_000 + metadata.mtime_nsec()
+                );
+            }
+        }
+    }
+
+    /// Existing libraries refer to tracks by these IDs.
+    #[test]
+    #[cfg(unix)]
+    fn track_ids_stay_the_same() {
+        let id = |path: &[u8]| identity("track", &[&bytes(&self::path(path.into()))]);
+        assert_eq!(
+            id(b"/music/a.mp3"),
+            "local:track:129e2a0cdd2717af528d93cfadd95065e4ff8176f18d4be3a0a14deeb95062e9"
+        );
+        assert_eq!(
+            id(b"/music/\xff.mp3"),
+            "local:track:26e1d83b2ac3008e6653d632d706ddbed22af43d5f66569e0f2f7f31e5cff30e"
+        );
+    }
 }

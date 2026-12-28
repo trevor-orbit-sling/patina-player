@@ -1,8 +1,6 @@
 use std::io::Write;
 use std::sync::mpsc;
 
-use rustix::time::{ClockId, clock_gettime};
-
 use super::*;
 use crate::{
     DspSettings, EqBand, FilterKind, LocalFile, Player, QueueItem, ReplayGainMode,
@@ -287,8 +285,11 @@ fn realtime_render_and_ring_pressure_allocate_nothing() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 #[ignore = "timed proof; run by itself at low system load"]
 fn spectrum_thread_cpu_cost() {
+    use rustix::time::{ClockId, clock_gettime};
+
     fn cpu_nanos() -> i64 {
         let time = clock_gettime(ClockId::ThreadCPUTime);
         time.tv_sec * 1_000_000_000 + time.tv_nsec

@@ -10,11 +10,9 @@ publish = false
 ram-instrumentation = ["dep:stats_alloc"]
 
 [dependencies]
-pipewire = "0.10.1"
-rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-cpal = { version = "0.18.2", features = ["pipewire"] }
+cpal = "0.18.2"
 fastrand = "2"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
 rtrb = "0.4.1"
@@ -29,14 +27,25 @@ thiserror = "2"
 tracing = "0.1"
 stats_alloc = { version = "0.1.10", optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18.2", features = ["pipewire"] }
+pipewire = "0.10.1"
+rustix = { version = "1", features = ["process"] }
+
+# WASAPI callbacks run at normal priority without this, so library scans could starve them.
+[target.'cfg(windows)'.dependencies]
+cpal = { version = "0.18.2", features = ["realtime"] }
+
 [dev-dependencies]
 allocation-counter = "0.8"
 pp-library = { path = "../pp-library" }
 rusqlite = { version = "0.41", features = ["bundled"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 md5 = "0.8"
-rustix = { version = "1", features = ["time"] }
 tempfile = "3"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { version = "1", features = ["time"] }
 
 [lints]
 workspace = true

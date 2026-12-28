@@ -42,7 +42,9 @@ fn incrementally_reconciles_local_tracks_without_losing_listening_state() {
     library.record_play(SOURCE_ID, &file_id).unwrap();
 
     tag("Updated track name", "Second album");
-    assert_eq!(scan(std::slice::from_ref(&file)).retagged, 1);
+    // Watchers report paths below the stored folder, which can differ from the given one:
+    // macOS and Windows temporary directories contain links or short names.
+    assert_eq!(scan(&[folder.path.join("test.mp3")]).retagged, 1);
     let updated = reader.track(SOURCE_ID, &file_id).unwrap().unwrap();
     assert_eq!(updated.title, "Updated track name");
     assert_ne!(old.album_id, updated.album_id);

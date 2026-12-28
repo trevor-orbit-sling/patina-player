@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 
-use crate::route::{DefaultRoute, pipewire_outputs};
+use crate::route::{self, DefaultRoute};
 use crate::spectrum::{Input, Tap};
 use crate::{AudioSpec, Error, Output, Player, PlayerEvent, Result, Spectrum};
 
@@ -31,9 +31,12 @@ const ROUTE_CHANGED: u8 = 2;
 const XRUN: u8 = 4;
 const BACKEND_ERROR: u8 = 8;
 const RETRY_DELAY: Duration = Duration::from_millis(250);
+/// A pinned stream that fails sooner than this is not reopened on the same device.
+const STABLE: Duration = Duration::from_secs(1);
 
-/// Owns the Linux output stream. Use pump on the player worker to handle
-/// device routing and decode PCM. PipeWire handles system-default route changes.
+/// Owns the output stream. Use pump on the player worker to handle device routing
+/// and decode PCM. PipeWire and CoreAudio move a system-default stream to the new
+/// default themselves. On Windows, maintain rebuilds it there.
 pub struct DeviceOutput {
     // Drop the metadata watcher before the CPAL stream releases PipeWire.
     default_route: Option<DefaultRoute>,
@@ -44,6 +47,7 @@ pub struct DeviceOutput {
     backend_description: String,
     selection: DeviceSelection,
     started: Cell<bool>,
+    opened: Instant,
     retry_after: Option<Instant>,
     notifications: Arc<AtomicU8>,
     buffer_nanos: Arc<AtomicU64>,
@@ -52,27 +56,7 @@ pub struct DeviceOutput {
 
 impl DeviceOutput {
     pub fn list_devices() -> Result<Vec<OutputDevice>> {
-        let host = cpal::default_host();
-        if host.id() == cpal::HostId::PipeWire {
-            return Ok(unique_outputs(pipewire_outputs()?));
-        }
-        let default = host
-            .default_output_device()
-            .and_then(|device| device.id().ok());
-        let mut outputs = Vec::new();
-        for device in host.output_devices()? {
-            let id = device.id()?;
-            if default.as_ref() == Some(&id) {
-                continue;
-            }
-            let description = device.description()?;
-            let mut name = description.name().to_owned();
-            if let Some(detail) = description.extended().nth(1) {
-                name = format!("{name} — {detail}");
-            }
-            outputs.push(OutputDevice { id, name });
-        }
-        Ok(unique_outputs(outputs))
+        Ok(unique_outputs(route::outputs(&cpal::default_host())?))
     }
 
     pub fn open_default(buffer_frames: usize) -> Result<(Player, Self)> {
@@ -125,7 +109,8 @@ impl DeviceOutput {
         &self.description
     }
 
-    /// The resolved sink, with the PipeWire node name as its stable ID.
+    /// The resolved sink. Its stable ID is the PipeWire node name, WASAPI endpoint
+    /// ID or CoreAudio device UID.
     pub fn active_device(&self) -> &DeviceId {
         &self.active_device
     }
@@ -178,15 +163,27 @@ impl DeviceOutput {
         if notices & REMOVED != 0 {
             self.retry_after = Some(Instant::now());
         }
-        let route = self.default_route.as_ref().and_then(DefaultRoute::latest);
+        // WASAPI ends the stream thread after any error that is not listed in notice().
+        if cfg!(windows) && notices & BACKEND_ERROR != 0 && self.retry_after.is_none() {
+            self.retry_after = Some(Instant::now() + RETRY_DELAY);
+        }
+        let route = self
+            .default_route
+            .as_ref()
+            .and_then(|route| route.latest(notices & ROUTE_CHANGED != 0));
         let mut changed = false;
-        if let Some(route) = route {
-            let id = route.unwrap_or_else(|| self.backend_id.clone());
-            if self.active_device != id {
-                self.description = describe_route(&self.backend_description, &self.backend_id, &id);
-                self.active_device = id;
-                player.bind_device(self.active_device.clone());
-                changed = true;
+        match route {
+            None => (),
+            Some(Err(_)) => self.retry_after = Some(Instant::now()),
+            Some(Ok(id)) => {
+                let id = id.unwrap_or_else(|| self.backend_id.clone());
+                if self.active_device != id {
+                    self.description =
+                        describe_route(&self.backend_description, &self.backend_id, &id);
+                    self.active_device = id;
+                    player.bind_device(self.active_device.clone());
+                    changed = true;
+                }
             }
         }
         if changed || notices & ROUTE_CHANGED != 0 {
@@ -201,11 +198,24 @@ impl DeviceOutput {
         if self
             .retry_after
             .is_some_and(|deadline| Instant::now() >= deadline)
-            && let Err(error) = self.switch(player, DeviceSelection::SystemDefault)
+            && let Err(error) = self.recover(player)
         {
             self.retry_after = Some(Instant::now() + RETRY_DELAY);
             player.emit(PlayerEvent::Error(error.to_string()));
         }
+    }
+
+    fn recover(&mut self, player: &mut Player) -> Result<()> {
+        // WASAPI and CoreAudio also end a stream when its device changes format. Keep
+        // the user's choice then; a device that is really gone fails to open.
+        if cfg!(not(target_os = "linux"))
+            && self.selection != DeviceSelection::SystemDefault
+            && self.opened.elapsed() >= STABLE
+            && self.switch(player, self.selection.clone()).is_ok()
+        {
+            return Ok(());
+        }
+        self.switch(player, DeviceSelection::SystemDefault)
     }
 
     /// Drive hardware recovery, rendering feedback and decoding together.
@@ -280,10 +290,11 @@ impl DeviceOutput {
             SampleFormat::F64 => stream!(f64),
             format => return Err(Error::SampleFormat(format)),
         }?;
-        let default_route = (selection == DeviceSelection::SystemDefault
-            && backend_id.host() == cpal::HostId::PipeWire)
-            .then(DefaultRoute::start)
-            .transpose()?;
+        let default_route = if selection == DeviceSelection::SystemDefault {
+            DefaultRoute::start(backend_id.host())?
+        } else {
+            None
+        };
         let active_device = default_route
             .as_ref()
             .and_then(DefaultRoute::initial)
@@ -299,6 +310,7 @@ impl DeviceOutput {
                 backend_description,
                 selection,
                 started: Cell::new(false),
+                opened: Instant::now(),
                 retry_after: None,
                 notifications,
                 buffer_nanos,
@@ -359,7 +371,7 @@ fn describe_route(description: &str, backend: &DeviceId, active: &DeviceId) -> S
     if active == backend {
         description.to_owned()
     } else {
-        format!("{description} → {}", active.id())
+        format!("{description} → {}", route::label(active))
     }
 }
 
@@ -422,16 +434,21 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
             }
         },
         move |error| {
-            let flag = match error.kind() {
-                ErrorKind::DeviceNotAvailable
-                | ErrorKind::HostUnavailable
-                | ErrorKind::StreamInvalidated => REMOVED,
-                ErrorKind::DeviceChanged => ROUTE_CHANGED,
-                ErrorKind::Xrun => XRUN,
-                _ => BACKEND_ERROR,
-            };
-            notifications.fetch_or(flag, Relaxed);
+            notifications.fetch_or(notice(error.kind()), Relaxed);
         },
         None,
     )
+}
+
+fn notice(error: ErrorKind) -> u8 {
+    match error {
+        ErrorKind::DeviceNotAvailable
+        | ErrorKind::HostUnavailable
+        | ErrorKind::StreamInvalidated => REMOVED,
+        ErrorKind::DeviceChanged => ROUTE_CHANGED,
+        ErrorKind::Xrun => XRUN,
+        // Playback continues at normal thread priority.
+        ErrorKind::RealtimeDenied => 0,
+        _ => BACKEND_ERROR,
+    }
 }
