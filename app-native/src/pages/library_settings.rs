@@ -3,19 +3,34 @@ use pp_app::{App, Failure, local::ScanState};
 use pp_ui::{LocalMusic, MainWindow, MusicFolderRow, Shell};
 use slint::{ComponentHandle, Model, VecModel};
 use std::{
-    path::{Path, PathBuf},
+    borrow::Cow,
+    path::{MAIN_SEPARATOR, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use super::albums::actions::{count, counted};
+use pp_app::desktop::home_dir;
 
-fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|home| home.is_absolute())
+/// Windows stores folders in a long form such as `\\?\UNC\server\share`. Show the usual one.
+fn usual_form(path: &str) -> String {
+    match path.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => path.strip_prefix(r"\\?\").unwrap_or(path).to_owned(),
+    }
+}
+
+/// For display only. Scans and settings need the folder exactly as it is stored.
+fn shown_path(path: &Path) -> Cow<'_, Path> {
+    if cfg!(windows) {
+        PathBuf::from(usual_form(&path.to_string_lossy())).into()
+    } else {
+        path.into()
+    }
 }
 
 fn display_path(path: &Path, home: Option<&Path>) -> (String, String) {
+    let path = shown_path(path);
+    let path = path.as_ref();
     let short;
     let shown = if let Some(relative) = home.and_then(|home| path.strip_prefix(home).ok()) {
         short = Path::new("~").join(relative);
@@ -27,8 +42,8 @@ fn display_path(path: &Path, home: Option<&Path>) -> (String, String) {
         return (String::new(), shown.to_string_lossy().into_owned());
     };
     let mut parent = shown.parent().unwrap_or(Path::new("")).to_string_lossy().into_owned();
-    if !parent.is_empty() && !parent.ends_with('/') {
-        parent.push('/');
+    if !parent.is_empty() && !parent.ends_with(MAIN_SEPARATOR) {
+        parent.push(MAIN_SEPARATOR);
     }
     (parent, name.to_string_lossy().into_owned())
 }
@@ -100,7 +115,7 @@ pub fn refresh(app: &App, view: &View) {
         let (parent, name) = display_path(&folder.path, home.as_deref());
         MusicFolderRow {
             id: folder.id.to_string().into(),
-            path: folder.path.to_string_lossy().as_ref().into(),
+            path: shown_path(&folder.path).to_string_lossy().as_ref().into(),
             parent: parent.into(),
             name: name.into(),
             status: status.into(),
@@ -245,6 +260,23 @@ mod tests {
         assert_eq!(scanned_ago(0, 172_800), "Scanned 2 days ago");
     }
 
+    #[test]
+    fn shows_windows_folders_in_their_usual_form() {
+        assert_eq!(usual_form(r"\\?\UNC\nas\music"), r"\\nas\music");
+        assert_eq!(usual_form(r"\\?\D:\Music"), r"D:\Music");
+        assert_eq!(usual_form(r"D:\Music"), r"D:\Music");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn abbreviates_windows_folders_inside_home() {
+        let home = Some(Path::new(r"C:\Users\listener"));
+        assert_eq!(display_path(Path::new(r"C:\Users\listener\Music"), home), (r"~\".into(), "Music".into()));
+        assert_eq!(display_path(Path::new(r"D:\Music\Live"), home), (r"D:\Music\".into(), "Live".into()));
+        assert_eq!(input_path(Path::new(r"~\Music"), home), Path::new(r"C:\Users\listener\Music"));
+    }
+
+    #[cfg(unix)]
     #[test]
     fn abbreviates_only_paths_inside_home_and_accepts_them_in_the_path_form() {
         let home = Some(Path::new("/home/listener"));

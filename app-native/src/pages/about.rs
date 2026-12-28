@@ -26,8 +26,8 @@ fn rows(data: Vec<(&str, String)>) -> slint::ModelRc<DiagnosticRow> {
 pub(super) fn destination(path: &str) -> Result<PathBuf, Failure> {
     let path = path.trim();
     if let Some(rest) = path.strip_prefix("~/") {
-        return std::env::var_os("HOME")
-            .map(|h| PathBuf::from(h).join(rest))
+        return pp_app::desktop::home_dir()
+            .map(|home| home.join(rest))
             .ok_or_else(|| fail("No home directory available."));
     }
     let p = Path::new(path);
@@ -135,6 +135,9 @@ pub fn install(ui: &MainWindow, ctx: &Context) {
                 ("Slint", word(&snap["slint"])),
                 ("Server", server),
             ];
+            if let Some(renderer) = snap["renderer"].as_str() {
+                facts.insert(2, ("Graphics", renderer.to_owned()));
+            }
             if let Some(s) = active {
                 facts.push((
                     "Subsonic API",

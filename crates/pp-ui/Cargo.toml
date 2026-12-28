@@ -10,7 +10,13 @@ license = "GPL-3.0-only"
 [dependencies]
 pp-theme = { path = "../pp-theme" }
 color = "0.3"
-slint = { version = "=1.17.1", default-features = false, features = ["std", "backend-winit-wayland", "renderer-femtovg", "accessibility", "compat-1-2"] }
+slint = { version = "=1.17.1", default-features = false, features = ["std", "renderer-femtovg", "accessibility", "compat-1-2"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+slint = { version = "=1.17.1", default-features = false, features = ["backend-winit-wayland"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+slint = { version = "=1.17.1", default-features = false, features = ["backend-winit"] }
 
 [build-dependencies]
 slint-build = "=1.17.1"

@@ -1,4 +1,4 @@
-import { Theme, Icons, ActionSurface, Button, Caption, Cover, Glyph, Keycap, Label, Popover, Switch, Segmented, WrappedTooltip } from "../../crates/pp-ui/ui/patina.slint";
+import { Theme, Icons, ActionSurface, Button, Caption, Cover, Glyph, Keycap, Keys, Label, Popover, Switch, Segmented, WrappedTooltip } from "../../crates/pp-ui/ui/patina.slint";
 import { FocusAfterMount, TraceFocus } from "../../crates/pp-ui/ui/input-debug.slint";
 import { Shell, Playback, WindowChrome } from "state.slint";
 
@@ -55,7 +55,7 @@ export component LibraryBar inherits HorizontalLayout {
                 HorizontalLayout { padding-left: 10px; padding-right: 8px; spacing: 6px;
                     Glyph { y: (parent.height - self.height)/2; source: Icons.search; }
                     Caption { horizontal-stretch: 1; text: "Jump to…"; }
-                    Keycap { y: (parent.height - self.height)/2; keys: "Ctrl"; }
+                    Keycap { y: (parent.height - self.height)/2; keys: Keys.command; }
                     Keycap { y: (parent.height - self.height)/2; keys: "K"; }
                 }
             }
@@ -156,7 +156,7 @@ export component TopBarEditor inherits Rectangle {
                             changed(i) => { TopBar.edit("jump", i == 1 ? "icon" : "field"); } }
                     }
                     HorizontalLayout {
-                        if TopBar.anchor >= 0px: Button { kind: text; label: "Window menu…"; activated => {
+                        if TopBar.anchor >= 0px && !Keys.mac: Button { kind: text; label: "Window menu…"; activated => {
                             popup.close(); WindowChrome.window-menu(TopBar.anchor / 1px, WindowChrome.bar-height / 1px);
                         } }
                         Rectangle { horizontal-stretch: 1; }

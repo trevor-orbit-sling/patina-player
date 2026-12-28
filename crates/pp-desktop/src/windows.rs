@@ -49,7 +49,10 @@ fn span(micros: i64) -> TimeSpan {
 impl Panel {
     pub fn new(control: Arc<dyn PlayerControl>) -> Result<Self> {
         let player = MediaPlayer::new()?;
-        player.CommandManager()?.SetIsEnabled(false)?;
+        // Windows 10 before version 1607 has no command manager, and so nothing to turn off.
+        if let Ok(manager) = player.CommandManager() {
+            manager.SetIsEnabled(false)?;
+        }
         let controls = player.SystemMediaTransportControls()?;
         controls.SetIsEnabled(false)?;
         let track = Arc::new(Mutex::new(NO_TRACK.to_owned()));
