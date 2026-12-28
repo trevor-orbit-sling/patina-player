@@ -26,4 +26,33 @@ fn main() {
         ),
     )
     .unwrap();
+    #[cfg(windows)]
+    windows_resources();
+}
+
+/// Icon, version details and manifest for the Windows executable. Only runs when building on Windows, so the
+/// cross type check in scripts/check-windows.sh needs no resource compiler.
+#[cfg(windows)]
+fn windows_resources() {
+    const ICON: &str = "../packaging/icons/icon.ico";
+    const MANIFEST: &str = "../packaging/windows/app.manifest";
+    println!("cargo:rerun-if-changed={ICON}");
+    println!("cargo:rerun-if-changed={MANIFEST}");
+    winresource::WindowsResource::new()
+        .set_icon(ICON)
+        .set_manifest_file(MANIFEST)
+        .set("ProductName", "Patina Player")
+        .set("FileDescription", "Patina Player")
+        .set("CompanyName", "Patina Player contributors")
+        .set(
+            "LegalCopyright",
+            "2026, Patina Player contributors. GPL-3.0-only.",
+        )
+        .set("OriginalFilename", "patina-player-native.exe")
+        .compile()
+        .expect("compile Windows resources");
+    // Slint's desktop guide: the 1 MB default main-thread stack on Windows can overflow. Match Linux's 8 MB.
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+    }
 }

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Patina Player</string>
+	<key>CFBundleExecutable</key>
+	<string>patina-player-native</string>
+	<key>CFBundleIconFile</key>
+	<string>icon</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.trevororbitsling.PatinaPlayer</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Patina Player</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.music</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>@MINIMUM_MACOS@</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Patina Player contributors. GPL-3.0-only.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Patina Player connects to music servers on your network and finds speakers and TVs to play on.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_googlecast._tcp</string>
+		<string>_snapcast._tcp</string>
+	</array>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Patina Player reads music from the folders you add in Settings.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Patina Player reads music from the folders you add in Settings.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Patina Player reads music from the folders you add in Settings.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Patina Player reads music from the folders you add in Settings.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Patina Player reads music from the folders you add in Settings.</string>
+</dict>
+</plist>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Version and stage a Patina Player Linux release."""
+"""Version, stage and sign a Patina Player release."""
 
 from __future__ import annotations
 
@@ -143,6 +143,18 @@ def binary_names(version: str, arch: str) -> tuple[str, str, str, str]:
     )
 
 
+WINDOWS_ARCH = "windows-x86_64"
+MACOS_ARCH = "macos-universal"
+
+
+def desktop_names(version: str) -> dict[str, str]:
+    """Windows and macOS packages, built by .github/workflows/desktop-packages.yml."""
+    return {
+        WINDOWS_ARCH: f"patina-player-{version}-{WINDOWS_ARCH}-setup.exe",
+        MACOS_ARCH: f"patina-player-{version}-{MACOS_ARCH}.dmg",
+    }
+
+
 def stage_packages(version: str, arch: str, stage: Path, include_source: bool) -> None:
     appimage, deb, rpm, binary_tar = binary_names(version, arch)
     target = ROOT / "target"
@@ -165,10 +177,15 @@ def stage_packages(version: str, arch: str, stage: Path, include_source: bool) -
                     recipe.with_name(".SRCINFO").write_bytes(info)
 
 
-def sign_packages(version: str, arches: list[str], stage: Path) -> None:
+def sign_packages(version: str, arches: list[str], stage: Path, desktop: bool = False) -> None:
     names = [f"patina-player-{version}.tar.gz"]
     for arch in arches:
         names.extend(binary_names(version, arch))
+    if desktop:
+        names.extend(desktop_names(version).values())
+    missing = [name for name in names if not (stage / name).is_file()]
+    if missing:
+        raise SystemExit(f"Missing from {stage}: {', '.join(missing)}")
     rows = []
     for name in sorted(names):
         digest = hashlib.sha256((stage / name).read_bytes()).hexdigest()
@@ -182,6 +199,8 @@ def main() -> None:
     parser.add_argument("version", metavar="VERSION")
     parser.add_argument("--arch", choices=DEB_ARCH, action="append",
                         help="native package architecture (repeat to sign a combined release)")
+    parser.add_argument("--desktop", action="store_true",
+                        help="with --sign-only, also sign the staged Windows and macOS packages")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--prepare-only", action="store_true", help="set source and recipe versions before building")
     modes.add_argument("--stage-only", action="store_true", help="stage unsigned native bundles (x86_64 also stages source)")
@@ -192,6 +211,8 @@ def main() -> None:
         parser.error("unsupported or duplicate architecture")
     if len(arches) != 1 and not args.sign_only:
         parser.error("only --sign-only accepts multiple architectures")
+    if args.desktop and not args.sign_only:
+        parser.error("--desktop needs --sign-only")
     version = args.version
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", version):
         parser.error(f"invalid release version: {version}")
@@ -203,7 +224,7 @@ def main() -> None:
     if not args.sign_only:
         stage_packages(version, arches[0], stage, include_source=arches[0] == "x86_64" or not args.stage_only)
     if not args.stage_only:
-        sign_packages(version, arches, stage)
+        sign_packages(version, arches, stage, args.desktop)
     print(f"Release artifacts staged in {stage.relative_to(ROOT)}")
 
 
