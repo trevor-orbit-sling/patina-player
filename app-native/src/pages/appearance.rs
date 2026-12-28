@@ -188,7 +188,8 @@ pub fn paint(ui: &MainWindow, payload: &ThemePayload, prefs: &Document) {
     };
     let index = FONTS.iter().position(|&f| f == font).unwrap_or(0);
     theme.set_font_ui(if index == 0 {
-        Default::default()
+        // Slint's own default on Windows is Arial.
+        if cfg!(windows) { "Segoe UI" } else { "" }.into()
     } else {
         fonts.get_names().row_data(index).unwrap_or_default()
     });

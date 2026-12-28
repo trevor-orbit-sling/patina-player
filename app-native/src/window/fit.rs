@@ -13,7 +13,7 @@ pub struct Screen {
 #[derive(Debug, PartialEq)]
 pub struct Fitted {
     pub size: (f32, f32),
-    /// None leaves the position to the system.
+    /// None, without a known screen, leaves the position to the system.
     pub position: Option<(i32, i32)>,
 }
 
@@ -35,12 +35,25 @@ pub fn fit(size: (f32, f32), position: Option<(i32, i32)>, screens: &[Screen]) -
     let Some(screen) = held.or(screens.first()) else {
         return Fitted { size, position };
     };
+    let size = (
+        size.0.min(screen.width),
+        size.1.min(screen.height - SYSTEM_BAR),
+    );
+    // Windows would step a new window down and right without checking that all of it fits.
+    let centred = || {
+        let menu_bar = if cfg!(target_os = "macos") {
+            SYSTEM_BAR
+        } else {
+            0.0
+        };
+        (
+            (screen.x + (screen.width - size.0) / 2.0) as i32,
+            (screen.y + menu_bar + (screen.height - SYSTEM_BAR - size.1) / 2.0) as i32,
+        )
+    };
     Fitted {
-        size: (
-            size.0.min(screen.width),
-            size.1.min(screen.height - SYSTEM_BAR),
-        ),
-        position: held.and(position),
+        size,
+        position: held.and(position).or_else(|| Some(centred())),
     }
 }
 
@@ -71,9 +84,12 @@ mod tests {
     }
 
     #[test]
-    fn lets_the_system_place_a_window_whose_screen_is_gone() {
-        for position in [(-1200, 40), (100, -400), (1900, 40), (100, 1070)] {
-            assert_eq!(fit((1000.0, 700.0), Some(position), &[MAIN]).position, None);
+    fn centres_a_new_window_or_one_whose_screen_is_gone() {
+        let bar = if cfg!(target_os = "macos") { 48 } else { 0 };
+        let lost = [(-1200, 40), (100, -400), (1900, 40), (100, 1070)];
+        for position in lost.map(Some).into_iter().chain([None]) {
+            let fitted = fit((1000.0, 700.0), position, &[MAIN]);
+            assert_eq!(fitted.position, Some((460, 166 + bar)));
         }
     }
 
@@ -87,6 +103,8 @@ mod tests {
         };
         let fitted = fit((1280.0, 800.0), None, &[small]);
         assert_eq!(fitted.size, (1366.0 / 1.5, 464.0));
+        let bar = if cfg!(target_os = "macos") { 48 } else { 0 };
+        assert_eq!(fitted.position, Some((0, bar)));
     }
 
     #[test]
