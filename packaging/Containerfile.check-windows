@@ -17,4 +17,7 @@ RUN test -n "$RUST_TOOLCHAIN" \
       -y --no-modify-path --profile minimal --component clippy \
       --default-toolchain "$RUST_TOOLCHAIN" --target x86_64-pc-windows-gnu
 
+# Use this toolchain as it is; rust-toolchain.toml would fetch rustfmt again on every run.
+ENV RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN
+
 WORKDIR /work
