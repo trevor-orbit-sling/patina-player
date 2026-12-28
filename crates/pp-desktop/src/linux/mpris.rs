@@ -1,6 +1,6 @@
+use crate::{APP_ID, Command, PlayerControl, PlayerState, Result};
 use std::{
     collections::HashMap,
-    path::PathBuf,
     sync::{Arc, Mutex, RwLock},
     time::{Duration, Instant},
 };
@@ -9,80 +9,22 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue, Str},
 };
 
-pub const APP_ID: &str = "io.github.trevororbitsling.PatinaPlayer";
 // GTK owns APP_ID when its application ID is enabled; use a separate name for forwarding.
 const INSTANCE_NAME: &str = "io.github.trevororbitsling.PatinaPlayer.Instance";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const MPRIS_NAME: &str = "org.mpris.MediaPlayer2.PatinaPlayer";
 
-/// Commands are intents; the owner updates the snapshot when playback actually changes.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Command {
-    PlayPause,
-    Play,
-    Pause,
-    Stop,
-    Next,
-    Previous,
-    Seek(i64),
-    SetPosition(OwnedObjectPath, i64),
-    Volume(f64),
-    Shuffle(bool),
-    LoopStatus(String),
-    Show,
-}
-pub trait PlayerControl: Send + Sync + 'static {
-    fn command(&self, command: Command);
-}
-
-#[derive(Debug, Clone)]
-pub struct PlayerState {
-    pub playback_status: String,
-    pub loop_status: String,
-    pub shuffle: bool,
-    pub volume: f64,
-    /// Position and length are in microseconds, as required by MPRIS.
-    pub position: i64,
-    pub length: i64,
-    pub track_id: OwnedObjectPath,
-    pub title: String,
-    pub artists: Vec<String>,
-    pub album: String,
-    pub cover: Option<PathBuf>,
-    pub can_go_next: bool,
-    pub can_go_previous: bool,
-    pub can_play: bool,
-    pub can_pause: bool,
-    pub can_seek: bool,
-}
-impl Default for PlayerState {
-    fn default() -> Self {
-        Self {
-            playback_status: "Stopped".into(),
-            loop_status: "None".into(),
-            shuffle: false,
-            volume: 1.0,
-            position: 0,
-            length: 0,
-            track_id: OwnedObjectPath::try_from("/org/mpris/MediaPlayer2/TrackList/NoTrack")
-                .expect("valid path"),
-            title: String::new(),
-            artists: vec![],
-            album: String::new(),
-            cover: None,
-            can_go_next: false,
-            can_go_previous: false,
-            can_play: false,
-            can_pause: false,
-            can_seek: false,
-        }
-    }
+/// Callers name tracks with valid paths. Anything else is reported as "no track".
+fn track_path(id: &str) -> OwnedObjectPath {
+    OwnedObjectPath::try_from(id)
+        .unwrap_or_else(|_| OwnedObjectPath::try_from(crate::NO_TRACK).expect("valid path"))
 }
 fn metadata(s: &PlayerState) -> HashMap<String, OwnedValue> {
     let mut m = HashMap::new();
     m.insert(
         "mpris:trackid".into(),
-        OwnedValue::try_from(zbus::zvariant::Value::from(s.track_id.clone())).expect("valid path"),
+        OwnedValue::try_from(zbus::zvariant::Value::from(track_path(&s.track_id)))
+            .expect("valid path"),
     );
     m.insert("mpris:length".into(), s.length.into());
     m.insert("xesam:title".into(), Str::from(s.title.clone()).into());
@@ -168,7 +110,7 @@ impl Player {
     }
     fn set_position(&self, track_id: OwnedObjectPath, position: i64) {
         self.control
-            .command(Command::SetPosition(track_id, position));
+            .command(Command::SetPosition(track_id.as_str().into(), position));
     }
     fn open_uri(&self, _uri: &str) -> zbus::fdo::Result<()> {
         Err(zbus::fdo::Error::NotSupported(
@@ -270,13 +212,8 @@ struct Instance {
 #[zbus::interface(name = "io.github.trevororbitsling.PatinaPlayer")]
 impl Instance {
     fn dispatch(&self, command: &str) -> zbus::fdo::Result<()> {
-        let command = match command {
-            "play-pause" => Command::PlayPause,
-            "next" => Command::Next,
-            "previous" => Command::Previous,
-            "show" => Command::Show,
-            _ => return Err(zbus::fdo::Error::InvalidArgs("Unknown command".into())),
-        };
+        let command = Command::parse(command)
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("Unknown command".into()))?;
         self.control.command(command);
         Ok(())
     }
@@ -289,7 +226,7 @@ pub struct Desktop {
     notification: Mutex<(u32, Option<Instant>)>,
 }
 impl Desktop {
-    pub fn start(control: Arc<dyn PlayerControl>, initial: PlayerState) -> zbus::Result<Self> {
+    pub fn start(control: Arc<dyn PlayerControl>, initial: PlayerState) -> Result<Self> {
         let state = Arc::new(RwLock::new(initial));
         let connection = Builder::session()?
             .name(INSTANCE_NAME)?
@@ -319,7 +256,7 @@ impl Desktop {
         })
     }
     /// Publish a complete snapshot and notify MPRIS clients. Call `seeked` for discontinuous seeks.
-    pub fn update(&self, state: PlayerState) -> zbus::Result<()> {
+    pub fn update(&self, state: PlayerState) -> Result<()> {
         let mut changed: HashMap<&str, OwnedValue> = HashMap::new();
         changed.insert(
             "PlaybackStatus",
@@ -335,7 +272,7 @@ impl Desktop {
         changed.insert("CanPause", state.can_pause.into());
         changed.insert("CanSeek", state.can_seek.into());
         *self.state.write().unwrap() = state;
-        self.connection.emit_signal(
+        Ok(self.connection.emit_signal(
             None::<&str>,
             PATH,
             "org.freedesktop.DBus.Properties",
@@ -345,20 +282,20 @@ impl Desktop {
                 changed,
                 Vec::<String>::new(),
             ),
-        )
+        )?)
     }
 
-    pub fn seeked(&self, position: i64) -> zbus::Result<()> {
-        self.connection.emit_signal(
+    pub fn seeked(&self, position: i64) -> Result<()> {
+        Ok(self.connection.emit_signal(
             None::<&str>,
             PATH,
             "org.mpris.MediaPlayer2.Player",
             "Seeked",
             &(position,),
-        )
+        )?)
     }
     /// Returns false when suppressed by the minimum interval.
-    pub fn notify_track(&self, minimum_interval: Duration) -> zbus::Result<bool> {
+    pub fn notify_track(&self, minimum_interval: Duration) -> Result<bool> {
         let mut last = self.notification.lock().unwrap();
         if last.1.is_some_and(|t| t.elapsed() < minimum_interval) {
             return Ok(false);
@@ -394,7 +331,7 @@ impl Desktop {
     }
 }
 /// Forward a CLI argument to the primary instance. An absent owner is returned as an error.
-pub fn forward(command: &str) -> zbus::Result<()> {
+pub fn forward(command: &str) -> Result<()> {
     let command = command.strip_prefix("--").unwrap_or(command);
     let connection = Connection::session()?;
     let proxy = Proxy::new(
@@ -403,5 +340,5 @@ pub fn forward(command: &str) -> zbus::Result<()> {
         "/io/github/trevororbitsling/PatinaPlayer",
         APP_ID,
     )?;
-    proxy.call("Dispatch", &(command,))
+    Ok(proxy.call("Dispatch", &(command,))?)
 }

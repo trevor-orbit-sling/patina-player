@@ -1,3 +1,4 @@
+use crate::{Error, Result};
 use futures_util::StreamExt;
 use std::{
     collections::HashMap,
@@ -14,18 +15,18 @@ static TOKEN: AtomicU64 = AtomicU64::new(0);
 
 /// An OpenFile request grants access to read the selected folder. A dismissed
 /// chooser returns None. An unavailable portal lets the UI offer a path field.
-pub async fn choose_music_folder() -> zbus::Result<Option<PathBuf>> {
+pub async fn choose_music_folder() -> Result<Option<PathBuf>> {
     let connection = zbus::Connection::session().await?;
     let chooser = zbus::Proxy::new(&connection, NAME, PATH, CHOOSER).await?;
     if chooser.get_property::<u32>("version").await? < 3 {
-        return Err(zbus::Error::Failure(
-            "The desktop file chooser does not support folders.".into(),
+        return Err(Error::new(
+            "The desktop file chooser does not support folders.",
         ));
     }
     let token = format!("patina_{}", TOKEN.fetch_add(1, Relaxed));
     let sender = connection
         .unique_name()
-        .ok_or_else(|| zbus::Error::Failure("No desktop bus name".into()))?
+        .ok_or_else(|| Error::new("No desktop bus name"))?
         .as_str()
         .trim_start_matches(':')
         .replace('.', "_");
@@ -41,14 +42,12 @@ pub async fn choose_music_folder() -> zbus::Result<Option<PathBuf>> {
         .call("OpenFile", &("", "Choose a music folder", options))
         .await?;
     if handle.as_str() != request_path {
-        return Err(zbus::Error::Failure(
-            "Unexpected desktop file chooser reply".into(),
-        ));
+        return Err(Error::new("Unexpected desktop file chooser reply"));
     }
     let response = responses
         .next()
         .await
-        .ok_or_else(|| zbus::Error::Failure("The desktop file chooser disconnected".into()))?;
+        .ok_or_else(|| Error::new("The desktop file chooser disconnected"))?;
     let (code, mut values): (u32, HashMap<String, OwnedValue>) = response.body().deserialize()?;
     match code {
         0 => {
@@ -59,11 +58,9 @@ pub async fn choose_music_folder() -> zbus::Result<Option<PathBuf>> {
                 .and_then(|uri| url::Url::parse(&uri).ok())
                 .and_then(|uri| uri.to_file_path().ok());
             path.map(Some)
-                .ok_or_else(|| zbus::Error::Failure("No local folder returned".into()))
+                .ok_or_else(|| Error::new("No local folder returned"))
         }
         1 => Ok(None),
-        _ => Err(zbus::Error::Failure(
-            "The desktop file chooser could not open".into(),
-        )),
+        _ => Err(Error::new("The desktop file chooser could not open")),
     }
 }

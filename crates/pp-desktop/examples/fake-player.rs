@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         album: "Demo album".into(),
         cover: std::fs::canonicalize("packaging/icons/icon.png").ok(),
         length: 180_000_000,
-        track_id: "/io/github/trevororbitsling/PatinaPlayer/track/1".try_into()?,
+        track_id: "/io/github/trevororbitsling/PatinaPlayer/track/1".into(),
         can_go_next: true,
         can_go_previous: true,
         can_play: true,
@@ -53,11 +53,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Command::Stop => state.playback_status = "Stopped".into(),
             Command::Next => {
                 state.title = "Next track".into();
-                state.track_id = "/io/github/trevororbitsling/PatinaPlayer/track/2".try_into()?;
+                state.track_id = "/io/github/trevororbitsling/PatinaPlayer/track/2".into();
             }
             Command::Previous => {
                 state.title = "First track".into();
-                state.track_id = "/io/github/trevororbitsling/PatinaPlayer/track/1".try_into()?;
+                state.track_id = "/io/github/trevororbitsling/PatinaPlayer/track/1".into();
             }
             Command::Seek(offset) => {
                 state.position = state.position.saturating_add(offset).clamp(0, state.length);
