@@ -20,6 +20,12 @@ use tokio::{runtime::Handle, sync::mpsc};
 
 /// Why the window could not be shown, for systems where nobody sees standard error.
 static WINDOW_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn window_failed(error: &str) {
+    *WINDOW_ERROR.lock().unwrap() = Some(error.to_owned());
+    let _ = slint::quit_event_loop();
+}
+
 type Job =
     Box<dyn FnOnce(App, View) -> Pin<Box<dyn Future<Output = Result<(), Failure>> + Send>> + Send>;
 #[derive(Clone)]
@@ -139,11 +145,10 @@ async fn bootstrap(
             -1
         });
         ui.global::<Shell>().set_ready(true);
-        renderer::opening();
+        renderer::opening(&ui);
         if let Err(error) = ui.show() {
             eprintln!("Window: {error}");
-            *WINDOW_ERROR.lock().unwrap() = Some(error.to_string());
-            let _ = slint::quit_event_loop();
+            window_failed(&error.to_string());
         }
     });
     pages::onboarding::accounts(&app, &view).await;
@@ -198,16 +203,6 @@ fn run(renderer: Renderer) -> Result<(), Box<dyn std::error::Error + Send + Sync
         selector.with_winit_custom_application_handler(window::Watcher::new(quit_app.clone()));
     selector.select()?;
     let ui = MainWindow::new()?;
-    // The software renderer has no rendering notifier; `renderer::redraw` answers the probe.
-    if renderer == Renderer::OpenGl && env::var_os("PATINA_FRAME_PROBE").is_some() {
-        let mut first = true;
-        ui.window().set_rendering_notifier(move |state, _| {
-            if first && matches!(state, slint::RenderingState::AfterRendering) {
-                first = false;
-                eprintln!("PATINA_FIRST_FRAME");
-            }
-        })?;
-    }
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

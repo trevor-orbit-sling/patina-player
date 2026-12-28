@@ -9,11 +9,15 @@
 //! one process.
 //!
 //! Other systems always use OpenGL and never write the note.
+use pp_ui::MainWindow;
+use slint::{ComponentHandle, Timer, TimerMode, winit_030::WinitWindowAccessor};
 use std::{
+    cell::Cell,
     env, fs,
     io::{self, Read},
     path::PathBuf,
     process::{Child, Command, Stdio, exit},
+    rc::Rc,
     sync::{
         OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -172,8 +176,31 @@ pub fn choose() -> Renderer {
     *CHOSEN.get_or_init(|| renderer)
 }
 
+/// Slint notes a window that could not be created, but keeps running without one until its event
+/// loop ends. End it, so that the reason reaches `main`.
+fn end_without_window(ui: &MainWindow) {
+    let ui = ui.as_weak();
+    let checks = Cell::new(0);
+    let timer = Rc::new(Timer::default());
+    let running = timer.clone();
+    timer.start(TimerMode::Repeated, Duration::from_millis(100), move || {
+        checks.set(checks.get() + 1);
+        let created = ui.upgrade().is_none_or(|ui| ui.window().has_winit_window());
+        // The window is made in the first turn of the loop after it is shown.
+        if created || checks.get() == 10 {
+            running.stop();
+        }
+        if !created && checks.get() == 10 {
+            crate::window_failed("The system did not create a window.");
+        }
+    });
+}
+
 /// Call on the main thread before the window is first shown.
-pub fn opening() {
+pub fn opening(ui: &MainWindow) {
+    if cfg!(any(not(target_os = "linux"), feature = "software-renderer")) {
+        end_without_window(ui);
+    }
     if !FALLBACK {
         return;
     }
@@ -195,16 +222,19 @@ pub fn opening() {
 
 /// Call for each redraw request. The first one that completes proves the renderer works.
 pub fn redraw() {
-    if !FALLBACK || DRAWN.load(Ordering::Relaxed) {
+    if DRAWN.load(Ordering::Relaxed) {
         return;
     }
-    slint::Timer::single_shot(Duration::ZERO, || {
+    // The timer runs after Slint has drawn.
+    Timer::single_shot(Duration::ZERO, || {
         if DRAWN.swap(true, Ordering::Relaxed) {
             return;
         }
-        if CHOSEN.get() == Some(&Renderer::OpenGl) {
+        if FALLBACK && CHOSEN.get() == Some(&Renderer::OpenGl) {
             write_note(WORKS);
-        } else if env::var_os("PATINA_FRAME_PROBE").is_some() {
+        }
+        // Every renderer can answer this, and the developer overlay owns the rendering notifier.
+        if env::var_os("PATINA_FRAME_PROBE").is_some() {
             eprintln!("PATINA_FIRST_FRAME");
         }
     });
